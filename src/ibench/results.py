@@ -34,7 +34,7 @@ REQUEST_FIELDS: dict[str, str] = {
     "ok": "bool", "error": "str?",
 }
 GPU_FIELDS: dict[str, str] = {
-    "run_id": "str", "t_s": "num", "gpu_idx": "int", "util_pct": "num", "mem_used_mb": "num", "power_w": "num",
+    "run_id": "str", "t_s": "num", "gpu_idx": "int", "util_pct": "num?", "mem_used_mb": "num?", "power_w": "num?",
 }
 _PANDAS = {"str": "str", "int": "int64", "num": "float64", "bool": "bool"}
 
@@ -94,7 +94,7 @@ def write_raw(results_dir: Path, run: dict, records: Iterable[RequestRecord],
     if samples:
         with (d / "gpu.jsonl").open("w") as f:
             for s in samples:
-                f.write(json.dumps(s) + "\n")
+                f.write(json.dumps({k: _jsonable(v) for k, v in s.items()}) + "\n")
     return d
 
 

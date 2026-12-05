@@ -16,6 +16,8 @@ def test_vllm_command_carries_model_precision_tp_and_features():
     assert "--model Qwen/Qwen2.5-0.5B-Instruct" in s and "--dtype float16" in s
     assert "--tensor-parallel-size 2" in s and "--port 8123" in s and "--enable-prefix-caching" in s
     assert "--host 127.0.0.1" in s
+    off = engine_command(EngineSpec("vllm", "m", prefix_cache=False))
+    assert "--no-enable-prefix-caching" in off and "--enable-prefix-caching" not in off  # vLLM defaults it on
     awq = " ".join(engine_command(EngineSpec("vllm", "m-AWQ", precision="awq")))
     assert "--quantization awq" in awq
     with pytest.raises(ValueError):
@@ -53,3 +55,18 @@ def test_engine_that_exits_early_fails_with_its_output(tmp_path):
     with pytest.raises(EngineError) as info:
         server.start()
     assert "exited with code 3" in str(info.value) and "no kernel image" in str(info.value)
+
+
+def test_an_interrupt_during_start_stops_the_engine(tmp_path, monkeypatch):
+    import ibench.server as server_mod
+
+    def boom(engine):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(server_mod, "engine_version", boom)
+    server = EngineServer(EngineSpec("mock", "mock-model", port=0), log_path=tmp_path / "e.log", health_timeout_s=30,
+                          mock_config=MockConfig(ttft_ms=1, itl_ms=1))
+    with pytest.raises(KeyboardInterrupt):
+        server.start()
+    with pytest.raises(ProcessLookupError):
+        os.kill(server.pid, 0)

@@ -39,17 +39,19 @@ def _results(tmp_path, specs):
 
 def test_spread_is_max_minus_min_over_median_per_config(tmp_path):
     # tokens/s per repeat: 3*100/10 = 30, 3*100/10.5 = 28.571, 3*100/9.5 = 31.579 -> spread (31.579-28.571)/30
+    # Uneven TTFTs, so a mean (64, 63.3, 67.7) would differ from the median (52, 51, 53).
     res = _results(tmp_path, [
-        ("a0", 0, "cfgA", 100, 10.0, [50, 52, 51]),
-        ("a1", 1, "cfgA", 100, 10.5, [50, 51, 52]),
-        ("a2", 2, "cfgA", 100, 9.5, [51, 50, 52]),
+        ("a0", 0, "cfgA", 100, 10.0, [50, 52, 90]),
+        ("a1", 1, "cfgA", 100, 10.5, [50, 51, 89]),
+        ("a2", 2, "cfgA", 100, 9.5, [53, 50, 100]),
     ])
     rep = spread_report(res, threshold_pct=5.0)
     cfg = rep["configs"]["cfgA"]
     assert cfg["repeats"] == 3 and cfg["run_ids"] == ["a0", "a1", "a2"]
     assert cfg["tokens_per_s"] == pytest.approx([30.0, 300 / 10.5, 300 / 9.5])
     assert cfg["spread_tokens_per_s_pct"] == pytest.approx((300 / 9.5 - 300 / 10.5) / 30.0 * 100)
-    assert cfg["median_ttft_ms"] == [51.0, 51.0, 51.0] and cfg["spread_ttft_pct"] == 0.0
+    assert cfg["median_ttft_ms"] == [52.0, 51.0, 53.0]
+    assert cfg["spread_ttft_pct"] == pytest.approx((53 - 51) / 52 * 100)
     assert cfg["pass"] is False  # 10.0% > 5%
     assert rep["threshold_pct"] == 5.0 and rep["all_pass"] is False
     assert (res / "spread.json").is_file()
@@ -74,3 +76,26 @@ def test_failed_requests_count_against_nothing_but_are_reported(tmp_path):
     cfg = spread_report(tmp_path, threshold_pct=5.0)["configs"]["cfgA"]
     assert cfg["tokens_per_s"] == pytest.approx([20.0, 20.0])
     assert cfg["failed_requests"] == [2, 0]
+
+
+def test_ttft_spread_alone_fails_a_config(tmp_path):
+    res = _results(tmp_path, [
+        ("a0", 0, "cfgA", 100, 10.0, [50, 50, 50]),
+        ("a1", 1, "cfgA", 100, 10.0, [60, 60, 60]),
+    ])
+    cfg = spread_report(res, threshold_pct=5.0)["configs"]["cfgA"]
+    assert cfg["spread_tokens_per_s_pct"] == 0.0 and cfg["spread_ttft_pct"] > 5.0
+    assert cfg["pass"] is False
+
+
+def test_a_repeat_with_no_successful_request_fails_and_stays_valid_json(tmp_path):
+    import json
+
+    write_raw(tmp_path, _run("a0", 0), _reqs("a0", 100, 10.0, [50, 50]))
+    write_raw(tmp_path, _run("a1", 1), _reqs("a1", 100, 10.0, [], fail=3))
+    build(tmp_path)
+    rep = spread_report(tmp_path, threshold_pct=5.0)
+    cfg = rep["configs"]["cfgA"]
+    assert cfg["pass"] is False and cfg["spread_ttft_pct"] is None and cfg["median_ttft_ms"][1] is None
+    committed = json.loads((tmp_path / "spread.json").read_text())  # strict JSON: no NaN
+    assert committed["configs"] == spread_report(tmp_path, threshold_pct=5.0, write=False)["configs"]

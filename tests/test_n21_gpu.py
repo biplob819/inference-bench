@@ -59,3 +59,21 @@ def test_no_gpu_means_no_reader_and_no_info(monkeypatch):
     monkeypatch.setattr(gpu.shutil, "which", lambda name: None)
     assert gpu.default_reader() is None
     assert gpu.detect_gpu() is None
+
+
+def test_a_missing_gpu_reading_is_stored_as_null_and_builds(tmp_path):
+    from ibench.loadgen import RequestRecord
+    from ibench.results import build, write_raw
+
+    rows = gpu.parse_smi_sample(SMI_SAMPLE, t_s=0.0)  # gpu 1 reports power "[N/A]"
+    rec = RequestRecord("g0", 0, 0.0, 10, 5, 10.0, 1.0, 1.0, 1.0, 20.0, True)
+    run = {"run_id": "g0", "project": "p", "started_at": "2026-12-05T00:00:00", "git_sha": "x", "provider": "local",
+           "gpu_name": "Tesla T4", "gpu_count": 2, "driver": "d", "cuda": "c", "engine": "mock", "engine_version": "0",
+           "model": "m", "precision": "fp16", "tp_size": 1, "prefix_cache": False, "spec_decode": "off",
+           "workload_id": "v1", "cell": "short", "mode": "closed", "concurrency": 1, "arrival_rate_rps": None,
+           "repeat": 0, "seed": 1, "config_hash": "h", "simulated": True}
+    write_raw(tmp_path, run, [rec], [{"run_id": "g0", **r} for r in rows])
+    assert "NaN" not in (tmp_path / "raw" / "g0" / "gpu.jsonl").read_text()
+    build(tmp_path)
+    df = pd.read_parquet(tmp_path / "tidy" / "gpu_samples.parquet")
+    assert df["power_w"].isna().sum() == 1

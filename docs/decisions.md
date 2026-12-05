@@ -67,6 +67,14 @@
    - `ignore_eos`, so every request produces exactly 128 tokens
 3. **Engine server.** ibench starts the engine itself (`ibench bench`), in its own process group. That way the engine version, GPU samples (1 Hz, NVML or nvidia-smi) and the log tail are recorded with every run.
 4. **vLLM version.** It is chosen from the driver's CUDA version: the latest release if CUDA ≥ 13, otherwise 0.32.0, the last CUDA 12.9 build. The version actually used is recorded in each run's `engine_version`.
+6. **Pre-run review fixes (2026-12-05, before any GPU run):**
+   - Prefix caching is switched off explicitly (`--no-enable-prefix-caching`), because vLLM turns it on by default and every repeat reuses the same prompts.
+   - The CUDA 12 fallback installs `vllm==0.32.0` from the vLLM wheel index with `--torch-backend=cu129`.
+   - A GPU reading of "[N/A]" is stored as null.
+   - An interrupt during engine start stops the engine.
+   - A configuration whose repeat had no successful request is judged FAIL, with null spread, and spread.json is strict JSON.
+   - The notebook writes `results/session.json` (versions, GPUs, hours) and `results/pip-freeze.txt` for the compute log.
+   - GPU samples cover each run's warm-up as well as its measured requests. Their `t_s` counts from the sampler's start, not from the first measured send.
 5. **The run's own proof.** `test_first_gpu_run_is_committed_with_its_spread_report` skips, visibly, only while no measured run is committed. It is IB-02's contract proof, and `proofs-run` fails any skipped proof, so N2.1 cannot converge without the real run. Without the skip, the always-failing test would block the pre-push gate, and so would block pushing the very code and tag the Kaggle notebook clones.
 **Strongest argument against:** (max − min) / median with only 3 repeats is sensitive to a single outlier run, and a coefficient of variation would be steadier.
 **Why it loses:** The prereg speaks of "spread", and readers take max − min literally. With 3 points, the CV and the range give the same ranking anyway. An outlier is exactly what a repeatability check should expose.

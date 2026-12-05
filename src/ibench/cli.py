@@ -225,13 +225,13 @@ def _bench(args: argparse.Namespace) -> list[str]:
     log_path = args.results / "logs" / f"{stamp}-{args.engine}.log"
     server = EngineServer(spec, log_path=log_path, health_timeout_s=args.health_timeout_s,
                           mock_config=MockConfig(ttft_ms=args.mock_ttft_ms, itl_ms=args.mock_itl_ms))
-    try:
-        base_url = server.start()
-    except EngineError as exc:
-        raise SystemExit(f"engine failed to start: {exc}") from None
-    print(f"{args.engine} {server.version} healthy at {base_url}; GPU: {gpu_name} x{gpu_count}", flush=True)
     run_ids = []
     try:
+        try:
+            base_url = server.start()
+        except EngineError as exc:
+            raise SystemExit(f"engine failed to start: {exc}") from None
+        print(f"{args.engine} {server.version} healthy at {base_url}; GPU: {gpu_name} x{gpu_count}", flush=True)
         for rep in range(repeats):
             for conc in levels:
                 config = {"engine": args.engine, "engine_version": server.version, "model": args.model,

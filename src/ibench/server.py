@@ -53,8 +53,8 @@ def engine_command(spec: EngineSpec, mock_config: MockConfig | None = None) -> l
         cmd = [sys.executable, "-m", "vllm.entrypoints.openai.api_server", "--model", spec.model,
                "--served-model-name", spec.model, "--host", spec.host, "--port", str(spec.port),
                "--tensor-parallel-size", str(spec.tp_size), *PRECISION_ARGS[spec.precision]]
-        if spec.prefix_cache:
-            cmd.append("--enable-prefix-caching")
+        # vLLM turns prefix caching on by default, so "off" must be explicit or every repeat reuses cached prompts.
+        cmd.append("--enable-prefix-caching" if spec.prefix_cache else "--no-enable-prefix-caching")
         return cmd + list(spec.extra_args)
     if spec.engine == "mock":
         cfg = asdict(mock_config or MockConfig())
@@ -100,6 +100,14 @@ class EngineServer:
         return self._proc.pid
 
     def start(self) -> str:
+        """Start the engine and wait for health. On any failure or interrupt the engine is stopped, never orphaned."""
+        try:
+            return self._start()
+        except BaseException:
+            self.stop()
+            raise
+
+    def _start(self) -> str:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = self.log_path.open("wb")
         self._proc = subprocess.Popen(self.command, stdout=self._log, stderr=subprocess.STDOUT,
@@ -118,7 +126,6 @@ class EngineServer:
             except httpx.HTTPError:
                 pass
             time.sleep(0.5)
-        self.stop()
         raise EngineError(f"engine not healthy after {self.health_timeout_s:g} s. Log tail:\n{_tail(self.log_path)}")
 
     def stop(self) -> None:

@@ -38,3 +38,4 @@
 - 2026-12-05: L-6: proofs-run checks each cited test by name (JUnit); test command pinned to `-c pyproject.toml -o addopts=`; exact CI steps; exact licences.
 - 2026-12-05: L-7: `conftest` gate pins every conftest.py by sha256; CI `runs-on` pinned; stricter licence notes.
 - 2026-12-05: L-8: pytest plugin autoload off in every test command; pytest11 entry points banned.
+- 2026-12-05 [N2.1]: pre-run review fixes (prefix caching off explicitly, cu129 wheel fallback, null GPU readings, engine never orphaned, strict-JSON spread, session.json); L-9.

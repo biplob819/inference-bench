@@ -104,9 +104,10 @@ GPU_SAMPLES = pa.DataFrameSchema(
         "run_id": Column(**_str),
         "t_s": Column(float, _nonneg),
         "gpu_idx": Column(int, _nonneg),
-        "util_pct": Column(float, Check.in_range(0, 100)),
-        "mem_used_mb": Column(float, _nonneg),
-        "power_w": Column(float, _nonneg),
+        # A GPU can report "[N/A]" for a reading (power on some boards): kept as null, never as a guess.
+        "util_pct": Column(float, Check.in_range(0, 100), nullable=True),
+        "mem_used_mb": Column(float, _nonneg, nullable=True),
+        "power_w": Column(float, _nonneg, nullable=True),
     },
     strict=True, name="gpu_samples",
 )
