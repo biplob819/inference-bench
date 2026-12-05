@@ -37,3 +37,4 @@
 - 2026-12-05 [N2.1] (building): GPU sampler, engine server, spread report (D-4), `ibench bench` / `ibench spread`, Kaggle notebook; ibench 0.2.0.
 - 2026-12-05: L-6: proofs-run checks each cited test by name (JUnit); test command pinned to `-c pyproject.toml -o addopts=`; exact CI steps; exact licences.
 - 2026-12-05: L-7: `conftest` gate pins every conftest.py by sha256; CI `runs-on` pinned; stricter licence notes.
+- 2026-12-05: L-8: pytest plugin autoload off in every test command; pytest11 entry points banned.
