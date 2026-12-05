@@ -12,6 +12,44 @@
 **Why it loses:** Each gate is written once and then runs for free on every node.
 **Reopen if:** The gates cost more time than the defects they catch.
 
+## D-2: Harness design choices in N1.1 (mock server, timing, shared schema fields)
+
+**Date:** 2026-12-05 · **Decided by:** builder, within Tech Spec §1-3 (engineering call; no scope change)
+
+**Context:** N1.1 had to make the load generator's timings trustworthy on CPU and fix the shared schema the other three repos pin.
+**Decision:**
+1. The mock server runs on aiohttp. Each token is due at a deadline counted from the request's arrival (`sleep_until`), finishing the last 2 ms by yielding, so `asyncio.sleep` overshoot (about 2 ms per call on macOS) never builds up across tokens.
+2. Timing tests run the mock on its own thread and event loop (`ThreadedMockServer`), the way a real engine runs in its own process. Sharing one loop charged about 2 ms of the mock's work to the client at concurrency 4.
+3. The 5 ms TTFT tolerance from Tech Spec §8 stands. What remains, about 2.3 ms at idle, is client-side HTTP overhead: connection handling, request serialisation and stream parsing in httpx. The raw socket round trip is only 0.2-0.3 ms. Any httpx-based client would see this overhead, and it leaves about 2.7 ms of headroom. (Corrected by the N1.1 verifier re-check.)
+4. Tech Spec §3 schema v1 gains these fields:
+   - `requests.start_s`: send time, needed for gpu-cluster-scheduler replay traces.
+   - `runs.cell`, `runs.mode` (closed/open) and `runs.arrival_rate_rps`, so open-loop runs are distinguishable.
+   - `runs.simulated`, with a check that a mock-engine run is always `simulated=true`.
+   Failed requests stay in the table with `ok=false` and an error.
+**Strongest argument against:** Changing the Tech Spec schema in the first node means the Tech Spec and the code now differ.
+**Why it loses:** The new fields only add to the schema, `schema_version` is "1" from the start, and nothing consumed the schema yet. The Tech Spec gets the same fields in N6.1's docs pass.
+**Reopen if:** A real engine's TTFT on GPU disagrees with the client's numbers by more than the localhost overhead.
+
+## D-3: N1.1 fixes after the verifier's FAIL (amends D-2)
+
+**Date:** 2026-12-05 · **Decided by:** builder, within Tech Spec §1-3 and §8 (engineering call; no scope change)
+
+**Context:** The N1.1 verifier failed IB-01 on nine findings, three of them high. The API key could reach raw results in an error string. The timing test was flaky under CPU load. The ITL check could not tell ITL that included the TTFT wait.
+**Decision:**
+1. **Mock in its own process.** The mock runs in a separate process (`ProcessMockServer`), replacing the thread from D-2.2. A thread shares the interpreter lock with the client, so it was never really separate. Stats come over HTTP (`/mock/stats`).
+2. **Timing tests on a busy host.** Timing tests skip, visibly and with the number, when a raw socket round trip to the mock has a p90 above 1.0 ms. On the 16-core dev machine the p90 was 0.20-0.30 ms idle and with 8 busy processes, and 1.9-3.6 ms with 16-32. The probe never calls ibench code, so a client bug that adds latency still fails the test: a +6 ms bug in TTFT fails. The 5 ms TTFT tolerance is unchanged; ITL and time per output token are held to 1 ms.
+3. **API key.** It is stripped and checked once, before any request (`check_api_key`). An unsendable key stops the run with a message that never contains it. Every request error string is also scrubbed of the key (`redact`).
+4. **Raw types before conversion.** The build checks raw JSON types field by field before it converts anything. `"false"`, `1.7` as an id and a missing `ok` all fail the build.
+5. **Stricter schema.** Latencies must be finite. An ok row must have e2e >= ttft and no error. A run's mode must match its fields: closed means concurrency >= 1 and no rate; open means concurrency 0 and a rate.
+6. **Bad responses.** A mid-stream error event, or a malformed chunk, marks that request failed. Any exception inside one request is caught there, so one request can never end the run.
+7. **Token counts and pacing.** Token counts come from the server's `usage`, falling back to chunks when it is absent. A new `tpot_ms` column (time per output token after the first) stays right when engines stream several tokens per chunk. ITL stays per chunk.
+8. **Mock always simulated.** Every mock response carries `X-Ibench-Mock: 1`. `ibench run --base-url` checks for it and records a mock endpoint as engine=mock, simulated=true, whatever `--engine` says.
+9. **v1 grid in the package.** The v1 grid ships inside the package (`ibench/workloads/v1.yaml`, `load_workload("v1")`), so every repo pinning ibench runs the same grid. Tech Spec §2's `configs/workloads/` path changes accordingly.
+10. **Open-loop timing in percentiles.** The open-loop schedule test checks never-early sends, median lateness < 3 ms and p90 < 15 ms, not a 15 ms maximum. On the dev machine an idle asyncio loop stalled up to 14.4 ms once in 20 s (15,408 wake-ups), so a maximum failed about 1 run in 20 for reasons outside ibench.
+**Strongest argument against:** Skipping a proof test on a busy host means a saturated CI runner proves nothing for that dimension.
+**Why it loses:** A skip shows up as skipped, with its reason, never as a pass. On a saturated host the benchmark's own numbers would be invalid too. The converge run that flips the row green happens on a quiet host, where the test runs.
+**Reopen if:** CI shows these tests skipped on most runs. Then move the timing tests to a dedicated quiet runner rather than raise the tolerance.
+
 ## Owner-written decisions
 
 The owner writes these entries himself, in his own words, once the evidence exists. Build sessions leave them alone and never draft them.

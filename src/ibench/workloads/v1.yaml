@@ -1,0 +1,16 @@
+# Workload grid v1 (Tech Spec §5). Token counts are approximate at synthesis time
+# (one synthetic word is about one token); measured counts come from the server's usage fields.
+workload_id: v1
+version: 1
+seed: 1234
+warmup_requests: 20
+requests_per_level: 64
+repeats: 3
+cells:
+  - {name: short, prompt_tokens: 128, output_tokens: 128}
+  - {name: medium, prompt_tokens: 512, output_tokens: 256}
+  - {name: long, prompt_tokens: 2048, output_tokens: 256}
+concurrency: [1, 2, 4, 8, 16, 32, 64]
+poisson_rates_rps: [0.5, 1.0, 2.0]
+# Prefix-caching workload: every request shares one long system prompt.
+shared_prefix: {name: shared-system-prompt, prefix_tokens: 1024, prompt_tokens: 128, output_tokens: 128}
