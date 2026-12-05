@@ -1,6 +1,6 @@
 cap_id	node	status	proof	note
-HAR-01	W0.1	spec		Harness scripts installed and their self-tests pass
-IB-00	W0.1	spec		PRD, Tech Spec, LICENSE and docs/prereg.md committed before any measured run
+HAR-01	W0.1	green	logical=tests/test_w01_harness.py›"test_harness_self_tests_pass"; contract=tests/test_w01_harness.py›"test_pre_push_hook_runs_the_gates"; safety=tests/test_w01_harness.py›"test_secret_scan_finds_nothing_in_the_repo"	Harness scripts installed and their self-tests pass
+IB-00	W0.1	green	logical=tests/test_w01_scaffold.py›"test_required_documents_exist"; contract=tests/test_w01_harness.py›"test_ci_runs_ruff_and_pytest_on_every_push"; safety=tests/test_w01_scaffold.py›"test_prereg_has_no_placeholders_now"	PRD, Tech Spec, LICENSE and docs/prereg.md committed before any measured run
 IB-01	N1.1	not-started		Harness on CPU: Workload grid, async load generator, mock OpenAI-compatible server, results schema and builder (`ibench` v0.1 tag for the other repos)
 IB-02	N2.1	not-started		First GPU run: vLLM, one model, FP16, Kaggle T4, 3 repeats within the prereg spread
 IB-03	N3.1	not-started		Full vLLM sweep: 3 models x precisions x concurrency; tensor parallel on 2x T4; prefix caching; speculative decoding
