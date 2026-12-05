@@ -1,0 +1,11 @@
+cap_id	node	status	proof	note
+HAR-01	W0.1	spec		Harness scripts installed and their self-tests pass
+IB-00	W0.1	spec		PRD, Tech Spec, LICENSE and docs/prereg.md committed before any measured run
+IB-01	N1.1	not-started		Harness on CPU: Workload grid, async load generator, mock OpenAI-compatible server, results schema and builder (`ibench` v0.1 tag for the other repos)
+IB-02	N2.1	not-started		First GPU run: vLLM, one model, FP16, Kaggle T4, 3 repeats within the prereg spread
+IB-03	N3.1	not-started		Full vLLM sweep: 3 models x precisions x concurrency; tensor parallel on 2x T4; prefix caching; speculative decoding
+IB-04	N4.1	not-started		SGLang comparison: Same grid on SGLang (T4, or a rented L4 if unsupported, logged)
+IB-05	N5.1	not-started		Quality next to speed: EvalKit score per precision
+IB-06	N5.2	not-started		Cost model and rate card: Cost per million tokens at 30/60/90% utilisation, break-even, rate card, held-out cost check
+IB-07	N6.1	not-started		Dashboard and docs: Pages dashboard, rate-card memo, serving-recipe guide, README, walkthrough GIF, diagrams, portfolio.yml
+IB-08	N7.1	not-started		Optional third engine: TensorRT-LLM or NIM run on a rented GPU within the paid cap
