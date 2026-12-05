@@ -26,3 +26,35 @@
 - Timing tests use `ProcessMockServer` plus `require_quiet_host`.
 - The mock has switches that make a careless client visible: tokens per chunk, no usage, mid-stream errors, malformed chunks.
 
+## L-4: The hook test accepted a hook that could never run, and the proof gate missed runtime skips
+
+**What happened:** The gpu-cluster-scheduler W0.1 verifier found two gaps.
+- The pre-push hook test passed for a hook whose command was commented out (`exit 0` after it), and for a hook that was not executable, which git never runs.
+- The `proofs` gate only read decorators, so a cited proof that called `pytest.skip()` at runtime still counted as "proven".
+- Smaller gaps: `[XX]`, `[n]` and `___` slipped past the prereg check; `shell:` overrides and `PYTEST_ADDOPTS` in CI could stop pytest from really running; and the PRDs still showed `[X]` where the prereg had values.
+**Why:** The tests checked that the right words were present, not that the thing would work.
+**Control:**
+- The hook test requires an executable hook whose last live line is the `exec python3 ... node_converge.py --pre-push` command.
+- A new closing gate, `proofs-run`, runs every cited proof test with `-rs` and fails on any runtime skip.
+- The prereg pattern is widened, and CI lines are checked for `shell:` and `PYTEST_ADDOPTS`.
+- The PRDs quote the prereg values.
+
+## L-5: Checks that look at text can be fooled by text; check behaviour and exact values
+
+**What happened:** The train-to-serve and voice-rag-reference W0.1 verifiers fooled the L-4 checks:
+- A hook with `exec true` or `[ 1 ] && exit 0` before the real line, a `#!/usr/bin/false` shebang, a wrong script path, or `core.hooksPath=/dev/null`.
+- `addopts = "--collect-only"` in pyproject, which made every gate "pass" with LICENSE deleted.
+- An empty prereg, or one with a threshold line deleted.
+- Data-card licences of `TBD`, `-` or `http`.
+- A truncated LICENSE.
+- Writes to `GITHUB_ENV` in CI.
+- A missing record of the NVIDIA service terms (voice-rag).
+**Why:** The tests matched patterns in files instead of running the thing or comparing it with the exact value it must have.
+**Control:**
+- The hook test runs the real hook with a stand-in `python3` and asserts the exact call and the exit code passed through.
+- `proofs-run` overrides `addopts` and requires a passed count of at least the number of cited tests, with no failures.
+- The owner's threshold strings must appear verbatim in prereg, and the PRD must quote them.
+- LICENSE is pinned by sha256.
+- Data-card rows need `https://`, a recognised licence and "No" weights redistributed.
+- CI bans `GITHUB_ENV`, `GITHUB_PATH`, `defaults:` and pytest `addopts`.
+- The data-card and threshold tests are cited as proofs.

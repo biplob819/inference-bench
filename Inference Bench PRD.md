@@ -32,9 +32,9 @@ Vendor benchmarks usually report peak throughput on top-end GPUs, without a cost
 7. **Optional, within the paid cap:** one TensorRT-LLM (or NIM) run of the 7B model on a rented GPU, for a third engine on the dashboard.
 
 ## Success thresholds (written in docs/prereg.md before the first run)
-- Repeatability: the spread across 3 repeated runs of any configuration stays within [X]%.
-- The cost model predicts a held-out configuration's measured cost per million tokens within [Y]%.
-- Every published speed number has a quality number next to it; 4-bit is labelled acceptable only if its EvalKit score is within [Z] points of FP16.
+- Repeatability: the spread across 3 repeated runs of any configuration stays within 5% (prereg).
+- The cost model predicts a held-out configuration's measured cost per million tokens within 15% (prereg).
+- Every published speed number has a quality number next to it; 4-bit is labelled acceptable only if its EvalKit score is within 2 points of FP16 (prereg).
 - If a threshold fails, the page says so.
 
 ## Scope
@@ -75,7 +75,7 @@ A static site on GitHub Pages:
 
 ## Evals
 - Every published number traces to a results file in the repo.
-- A seeded rerun reproduces the tables within the stated spread.
+- A seeded rerun reproduces the tables within the 5% prereg spread.
 - Sanity checks: throughput rises with load until latency breaks the target; cost per token falls with utilisation; the 2-GPU run's speed-up is reported against the ideal 2x.
 - Quality: the EvalKit score per precision.
 
