@@ -50,6 +50,27 @@
 **Why it loses:** A skip shows up as skipped, with its reason, never as a pass. On a saturated host the benchmark's own numbers would be invalid too. The converge run that flips the row green happens on a quiet host, where the test runs.
 **Reopen if:** CI shows these tests skipped on most runs. Then move the timing tests to a dedicated quiet runner rather than raise the tolerance.
 
+## D-4: Spread across repeats, and the first GPU run's shape (N2.1)
+
+**Date:** 2026-12-05 · **Decided by:** builder, within the owner's prereg (spread within 5%) and Tech Spec §5. This is an engineering call: it defines the metric, not the threshold.
+
+**Context:** Prereg says "the spread across 3 repeated runs of any configuration stays within 5%" but does not define spread. It had to be fixed before any run, so the definition cannot be tuned to the result.
+**Decision:**
+1. **Spread** = (max − min) / median across the repeats of one configuration (same config_hash). It is computed for two metrics, and a configuration passes only if both are within the threshold:
+   - output tokens per second: total output tokens of ok requests over the run's wall time, from the first send to the last finish
+   - median TTFT
+   Configurations that fail are reported, never dropped. Configurations with fewer than 2 repeats are not judged. Failed requests are counted per run, but they don't enter either metric.
+2. **First run:**
+   - vLLM, Qwen2.5-0.5B-Instruct (Apache-2.0), FP16, TP=1 on one Kaggle T4
+   - the v1 `short` cell, closed loop at concurrency 1, 4 and 16
+   - 64 requests plus 20 warm-up per level, 3 repeats
+   - `ignore_eos`, so every request produces exactly 128 tokens
+3. **Engine server.** ibench starts the engine itself (`ibench bench`), in its own process group. That way the engine version, GPU samples (1 Hz, NVML or nvidia-smi) and the log tail are recorded with every run.
+4. **vLLM version.** It is chosen from the driver's CUDA version: the latest release if CUDA ≥ 13, otherwise 0.32.0, the last CUDA 12.9 build. The version actually used is recorded in each run's `engine_version`.
+**Strongest argument against:** (max − min) / median with only 3 repeats is sensitive to a single outlier run, and a coefficient of variation would be steadier.
+**Why it loses:** The prereg speaks of "spread", and readers take max − min literally. With 3 points, the CV and the range give the same ranking anyway. An outlier is exactly what a repeatability check should expose.
+**Reopen if:** the owner wants a different repeatability statistic. That would be a prereg change, recorded before the next run.
+
 ## Owner-written decisions
 
 The owner writes these entries himself, in his own words, once the evidence exists. Build sessions leave them alone and never draft them.

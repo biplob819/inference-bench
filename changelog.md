@@ -32,3 +32,6 @@
   - A mock reached by URL is always recorded as simulated.
   - The v1 grid ships in the package.
 - Verifier re-check PASS. Last 4 findings fixed (probe in its own process, open-loop cap, two guard tests, D-2.3 wording). IB-01 green; ibench v0.1.0.
+- 2026-12-05: L-4: the hook test now requires a runnable hook; new `proofs-run` gate fails runtime-skipped proofs; prereg pattern widened; CI checked for `shell:`/`PYTEST_ADDOPTS`; PRDs quote prereg values; DATA_CARD filled from the owner's data choices.
+- 2026-12-05: L-5: the hook test runs the real hook; proofs-run overrides addopts and counts passes; the owner's thresholds are checked verbatim in prereg and PRD; LICENSE pinned; data-card rows need https, a known licence and no weights; CI bans GITHUB_ENV/defaults.
+- 2026-12-05 [N2.1] (building): GPU sampler, engine server, spread report (D-4), `ibench bench` / `ibench spread`, Kaggle notebook; ibench 0.2.0.
