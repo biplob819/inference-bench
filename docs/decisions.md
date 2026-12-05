@@ -67,6 +67,7 @@
    - `ignore_eos`, so every request produces exactly 128 tokens
 3. **Engine server.** ibench starts the engine itself (`ibench bench`), in its own process group. That way the engine version, GPU samples (1 Hz, NVML or nvidia-smi) and the log tail are recorded with every run.
 4. **vLLM version.** It is chosen from the driver's CUDA version: the latest release if CUDA ≥ 13, otherwise 0.32.0, the last CUDA 12.9 build. The version actually used is recorded in each run's `engine_version`.
+5. **The run's own proof.** `test_first_gpu_run_is_committed_with_its_spread_report` skips, visibly, only while no measured run is committed. It is IB-02's contract proof, and `proofs-run` fails any skipped proof, so N2.1 cannot converge without the real run. Without the skip, the always-failing test would block the pre-push gate, and so would block pushing the very code and tag the Kaggle notebook clones.
 **Strongest argument against:** (max − min) / median with only 3 repeats is sensitive to a single outlier run, and a coefficient of variation would be steadier.
 **Why it loses:** The prereg speaks of "spread", and readers take max − min literally. With 3 points, the CV and the range give the same ranking anyway. An outlier is exactly what a repeatability check should expose.
 **Reopen if:** the owner wants a different repeatability statistic. That would be a prereg change, recorded before the next run.
