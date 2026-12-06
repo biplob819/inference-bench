@@ -11,6 +11,7 @@ Delivers:
 - `ibench bench`: start the engine, detect the GPU, run the workload cell at each concurrency for N repeats with GPU sampling, write raw results (GPU samples included), stop the engine.
 - `ibench spread`: the spread report from tidy results, written to `results/spread.json`.
 - `notebooks/kaggle/n21_first_gpu_run.ipynb`: clone the repo at a tag (so docs/prereg.md is present), install, run `ibench bench` for one model in FP16 on one T4, build, check the spread, zip `results/` for download.
+- `ibench land <zip>`: checks the owner's `n21_results.zip` against the contract and copies it into `results/`, or lists every problem (D-5). It never commits, edits a catalog row, edits the compute log or pushes.
 - The first measured run, done by the owner on Kaggle, with results committed and logged in docs/compute-log.md.
 
 Does not deliver: other models, precisions, tensor parallel, SGLang (N3.1, N4.1).

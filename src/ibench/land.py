@@ -1,0 +1,679 @@
+"""`ibench land`: take the owner's `n21_results.zip` from Kaggle into `results/`, or say every reason it cannot.
+
+The zip is untrusted input. It is inspected before anything is written, extracted by this module's own streaming
+loop (never `extractall`) into a fresh temp folder, and only read as data afterwards: JSON, JSONL and parquet are
+parsed, nothing in it is imported or run. The tool never commits, never edits a catalog row or the compute log, and
+never pushes: it copies results in and prints a drafted compute-log row and the next commands (N2.1, D-4).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import zipfile
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+from .results import GPU_FIELDS, REQUEST_FIELDS, RUN_FIELDS, ResultsError, build, check_raw_row
+from .schema import SCHEMA_VERSION
+from .spread import spread_report
+
+MiB = 1024 * 1024
+TESTS_COMMAND = "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest -q -c pyproject.toml -o addopts= -p pytest_asyncio.plugin"
+
+
+@dataclass(frozen=True)
+class Limits:
+    max_zip_bytes: int = 100 * MiB
+    max_entries: int = 2000
+    max_file_bytes: int = 64 * MiB
+    max_total_bytes: int = 256 * MiB
+    max_ratio: int = 200          # uncompressed / compressed, for members over 1 MiB
+    max_name_len: int = 200
+
+
+@dataclass(frozen=True)
+class Contract:
+    """What the first N2.1 run must look like (spec, D-4, tag v0.2.0)."""
+    tag: str = "v0.2.0"
+    git_sha: str = "0b5b9cd02d2704ef7525c46b436f654a007efb70"
+    engine: str = "vllm"
+    model: str = "Qwen/Qwen2.5-0.5B-Instruct"
+    precision: str = "fp16"
+    cell: str = "short"
+    provider: str = "kaggle"
+    gpu_marker: str = "T4"
+    concurrency: tuple[int, ...] = (1, 4, 16)
+    repeats: int = 3
+    requests: int = 64
+    threshold_pct: float = 5.0
+
+    @property
+    def expected_runs(self) -> int:
+        return len(self.concurrency) * self.repeats
+
+
+N21 = Contract()
+
+
+@dataclass
+class LandResult:
+    problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    partial: bool = False
+    landed: bool = False
+    checked_only: bool = False
+    failed_step: str | None = None
+    run_ids: list[str] = field(default_factory=list)
+    log_row: str = ""
+    spread_line: str = ""
+    expected_runs: int = 0
+
+
+# What the Kaggle notebook writes to results/session.json (a test keeps this list and the notebook in step).
+SESSION_STR_KEYS = ("provider", "tag", "model", "vllm_spec", "kernel_python", "vllm", "torch", "torch_cuda",
+                    "venv_python", "finished_at")
+SESSION_NUM_KEYS = ("driver_cuda", "session_hours")
+_RID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
+_FILE_RE = re.compile(
+    rf"^results/(?:(?:manifest|spread|session)\.json|pip-freeze\.txt|tidy/(?:runs|requests|gpu_samples)\.parquet"
+    rf"|logs/[A-Za-z0-9][A-Za-z0-9._-]*\.log|raw/{_RID}/(?:run\.json|requests\.jsonl|gpu\.jsonl))$")
+_DIR_RE = re.compile(rf"^results/(?:raw/|tidy/|logs/|raw/{_RID}/)?$")
+_RAW_RE = re.compile(rf"^results/raw/({_RID})/")
+_TIDY = ("runs", "requests", "gpu_samples")
+
+
+def _clean(name: str) -> str:
+    return "".join(c if c.isprintable() else "?" for c in name)[:120]
+
+
+# ------------------------------------------------------------------ the archive
+
+def _bad_path(name: str) -> str | None:
+    if "\\" in name or re.match(r"^[A-Za-z]:", name):
+        return "backslash or drive letter"
+    if name.startswith("/"):
+        return "absolute path"
+    parts = name.rstrip("/").split("/")
+    if ".." in parts:
+        return "contains '..'"
+    if "." in parts or "" in parts:
+        return "empty or '.' path component"
+    return None
+
+
+def _header_problems(infos: list[zipfile.ZipInfo], limits: Limits, zip_size: int) -> list[str]:
+    problems: list[str] = []
+    if zip_size > limits.max_zip_bytes:
+        problems.append(f"the zip is {zip_size} bytes, over the {limits.max_zip_bytes}-byte cap")
+    if len(infos) > limits.max_entries:
+        problems.append(f"{len(infos)} entries, over the cap of {limits.max_entries}")
+    total = sum(i.file_size for i in infos)
+    if total > limits.max_total_bytes:
+        problems.append(f"total uncompressed size {total} bytes is over the {limits.max_total_bytes}-byte cap")
+    seen: set[str] = set()
+    for info in infos:
+        name, shown = info.filename, _clean(info.filename)
+        if name in seen:
+            problems.append(f"'{shown}': duplicate member")
+        seen.add(name)
+        if len(name) > limits.max_name_len:
+            problems.append(f"'{shown[:40]}...': name is longer than {limits.max_name_len} characters")
+        why = _bad_path(name)
+        if why:
+            problems.append(f"unsafe path '{shown}': {why}")
+        mode = info.external_attr >> 16
+        if stat.S_ISLNK(mode):
+            problems.append(f"'{shown}': symlink")
+        elif mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            problems.append(f"'{shown}': not a regular file")
+        if info.flag_bits & 0x1:
+            problems.append(f"'{shown}': encrypted member")
+        if info.file_size > limits.max_file_bytes:
+            problems.append(f"'{shown}': size {info.file_size} bytes is over the {limits.max_file_bytes}-byte cap")
+        if info.file_size > MiB and info.compress_size > 0 and info.file_size / info.compress_size > limits.max_ratio:
+            problems.append(f"'{shown}': compression ratio {info.file_size // info.compress_size}:1 "
+                            f"is over {limits.max_ratio}:1 (zip bomb?)")
+        if why is None and not (_DIR_RE.match(name) if name.endswith("/") else _FILE_RE.match(name)):
+            problems.append(f"'{shown}' is outside the expected layout (results/ with raw/, tidy/, logs/, "
+                            "manifest.json, spread.json, session.json, pip-freeze.txt)")
+    return problems
+
+
+def _extract(zf: zipfile.ZipFile, dest: Path, limits: Limits) -> list[str]:
+    """Write every file member under dest, counting the bytes actually written (a header can lie)."""
+    problems: list[str] = []
+    root = dest.resolve()
+    written_total = 0
+    for info in zf.infolist():
+        if info.filename.endswith("/"):
+            continue
+        target = dest.joinpath(*info.filename.split("/"))
+        if root not in target.resolve().parents:
+            problems.append(f"'{_clean(info.filename)}': would land outside the extraction folder")
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with zf.open(info) as src, target.open("xb") as out:
+                n = 0
+                while chunk := src.read(64 * 1024):
+                    n += len(chunk)
+                    written_total += len(chunk)
+                    if n > limits.max_file_bytes or written_total > limits.max_total_bytes:
+                        problems.append(f"'{_clean(info.filename)}': wrote more than the size caps allow while extracting")
+                        return problems
+                    out.write(chunk)
+        except (zipfile.BadZipFile, OSError, RuntimeError, EOFError, ValueError) as exc:
+            detail = str(exc) if isinstance(exc, (zipfile.BadZipFile, RuntimeError, EOFError)) else type(exc).__name__
+            problems.append(f"'{_clean(info.filename)}': unreadable while extracting ({detail})")
+            return problems
+    return problems
+
+
+# ------------------------------------------------------------------ reading extracted data
+
+def _reject_constant(name: str):
+    raise ValueError(f"{name} is not allowed (NaN or Infinity where a number is needed)")
+
+
+def _load_json(path: Path, label: str, problems: list[str]):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_constant)
+    except (OSError, ValueError) as exc:
+        problems.append(f"{label}: unreadable ({exc if isinstance(exc, ValueError) else type(exc).__name__})")
+        return None
+
+
+def _load_jsonl(path: Path, label: str, problems: list[str]) -> list[dict] | None:
+    rows = []
+    try:
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.strip():
+                rows.append(json.loads(line, parse_constant=_reject_constant))
+    except (OSError, ValueError) as exc:
+        problems.append(f"{label}: unreadable ({exc if isinstance(exc, ValueError) else type(exc).__name__})")
+        return None
+    return rows
+
+
+def _is_num(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _grouped(problems: list[str], what: str, bad: dict[str, list[str]], want: str) -> None:
+    for value, rids in bad.items():
+        problems.append(f"run.json {what} is {value} in {len(rids)} run(s) ({', '.join(rids[:2])}"
+                        f"{'...' if len(rids) > 2 else ''}), want {want}")
+
+
+def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool) -> tuple[list[dict], dict]:
+    """Validate every raw run folder. Returns the good run.json rows and cross-run facts."""
+    problems = res.problems
+    runs: list[dict] = []
+    failed_requests = failed_runs = 0
+    dirs = sorted(p for p in raw.iterdir() if p.is_dir()) if raw.is_dir() else []
+    for d in dirs:
+        label = f"raw/{d.name}"
+        run_file = d / "run.json"
+        if not run_file.is_file():
+            problems.append(f"{label}/run.json is missing")
+            continue
+        run = _load_json(run_file, f"{label}/run.json", problems)
+        if run is None:
+            continue
+        try:
+            check_raw_row(run, RUN_FIELDS, f"{label}/run.json")
+        except ResultsError as exc:
+            problems.append(str(exc))
+            continue
+        if run["run_id"] != d.name:
+            problems.append(f"{label}/run.json: run_id {run['run_id']!r} does not match its folder")
+            continue
+        runs.append(run)
+        reqs = _load_jsonl(d / "requests.jsonl", f"{label}/requests.jsonl", problems) \
+            if (d / "requests.jsonl").is_file() else (problems.append(f"{label}/requests.jsonl is missing") or None)
+        if reqs is not None:
+            _check_requests(reqs, d.name, label, c, res)
+            bad = sum(1 for r in reqs if isinstance(r, dict) and r.get("ok") is False)
+            failed_requests += bad
+            failed_runs += bool(bad)
+        gpu = _load_jsonl(d / "gpu.jsonl", f"{label}/gpu.jsonl", problems) if (d / "gpu.jsonl").is_file() else []
+        if gpu is not None:
+            if not gpu:
+                problems.append(f"{label}/gpu.jsonl is missing or empty (GPU samples belong to every run)")
+            for n, row in enumerate(gpu, 1):
+                try:
+                    check_raw_row(row, GPU_FIELDS, f"{label}/gpu.jsonl:{n}")
+                except ResultsError as exc:
+                    problems.append(str(exc))
+                    break
+                if row["run_id"] != d.name:
+                    problems.append(f"{label}/gpu.jsonl:{n}: row belongs to run {row['run_id']!r}")
+                    break
+    if failed_requests:
+        res.warnings.append(f"{failed_requests} failed request(s) in {failed_runs} run(s): kept in the results and "
+                            "counted per run, never dropped (D-4)")
+    _check_provenance(runs, c, res)
+    _check_shape(runs, c, res, partial)
+    return runs, {}
+
+
+def _check_requests(reqs: list[dict], rid: str, label: str, c: Contract, res: LandResult) -> None:
+    where = f"{label}/requests.jsonl"
+    if len(reqs) != c.requests:
+        res.problems.append(f"{where} has {len(reqs)} rows, want {c.requests} requests")
+    seen: set = set()
+    for n, row in enumerate(reqs, 1):
+        try:
+            check_raw_row(row, REQUEST_FIELDS, f"{where}:{n}")
+        except ResultsError as exc:
+            res.problems.append(str(exc))
+            return
+        if row["run_id"] != rid:
+            res.problems.append(f"{where}:{n}: row belongs to run {row['run_id']!r}")
+            return
+        if row["req_id"] in seen:
+            res.problems.append(f"{where}:{n}: duplicate req_id {row['req_id']}")
+            return
+        seen.add(row["req_id"])
+        if row["ok"] and not (_is_num(row["ttft_ms"]) and _is_num(row["e2e_ms"])):
+            res.problems.append(f"{where}:{n}: an ok request has no ttft_ms or e2e_ms number")
+            return
+
+
+def _check_provenance(runs: list[dict], c: Contract, res: LandResult) -> None:
+    def bad_values(field_: str, ok) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for r in runs:
+            if not ok(r[field_]):
+                out.setdefault(repr(r[field_]), []).append(r["run_id"])
+        return out
+
+    p = res.problems
+    _grouped(p, "git_sha", bad_values("git_sha", lambda v: v == c.git_sha), f"{c.git_sha} (tag {c.tag})")
+    _grouped(p, "engine", bad_values("engine", lambda v: v == c.engine), repr(c.engine))
+    _grouped(p, "simulated", bad_values("simulated", lambda v: v is False), "false")
+    _grouped(p, "precision", bad_values("precision", lambda v: v == c.precision), repr(c.precision))
+    _grouped(p, "model", bad_values("model", lambda v: v == c.model), repr(c.model))
+    _grouped(p, "provider", bad_values("provider", lambda v: v == c.provider), repr(c.provider))
+    _grouped(p, "cell", bad_values("cell", lambda v: v == c.cell), repr(c.cell))
+    _grouped(p, "mode", bad_values("mode", lambda v: v == "closed"), "'closed'")
+    _grouped(p, "tp_size", bad_values("tp_size", lambda v: v == 1), "1")
+    _grouped(p, "prefix_cache", bad_values("prefix_cache", lambda v: v is False), "false (D-4.6)")
+    _grouped(p, "spec_decode", bad_values("spec_decode", lambda v: v == "off"), "'off'")
+    _grouped(p, "engine_version", bad_values("engine_version", lambda v: v.strip() not in ("", "unknown", "n/a")),
+             "the engine's real version")
+    _grouped(p, "gpu_name", bad_values("gpu_name", lambda v: c.gpu_marker in v), f"a {c.gpu_marker} (not 'none')")
+    _grouped(p, "gpu_count", bad_values("gpu_count", lambda v: v >= 1), ">= 1")
+    _grouped(p, "driver", bad_values("driver", lambda v: v.strip() not in ("", "n/a", "unknown")), "a driver version")
+    _grouped(p, "cuda", bad_values("cuda", lambda v: v.strip() not in ("", "n/a", "unknown")), "a CUDA version")
+    _grouped(p, "concurrency", bad_values("concurrency", lambda v: v in c.concurrency), str(list(c.concurrency)))
+    _grouped(p, "repeat", bad_values("repeat", lambda v: 0 <= v < c.repeats), f"0..{c.repeats - 1}")
+    for key in ("engine_version", "driver", "cuda", "gpu_name"):
+        values = sorted({r[key] for r in runs})
+        if len(values) > 1:
+            p.append(f"run.json {key} differs between runs: {values}")
+    by_conc: dict[int, set[str]] = {}
+    for r in runs:
+        by_conc.setdefault(r["concurrency"], set()).add(r["config_hash"])
+    if any(len(v) > 1 for v in by_conc.values()) or len({h for v in by_conc.values() for h in v}) != len(by_conc):
+        p.append("run.json config_hash: runs of one concurrency must share a hash and levels must differ")
+
+
+def _check_shape(runs: list[dict], c: Contract, res: LandResult, partial: bool) -> None:
+    cells = [(r["concurrency"], r["repeat"]) for r in runs]
+    for dup in sorted({x for x in cells if cells.count(x) > 1}):
+        res.problems.append(f"run.json: concurrency {dup[0]} repeat {dup[1]} appears more than once")
+    res.expected_runs = c.expected_runs
+    if not partial and len(set(cells)) != c.expected_runs:
+        res.problems.append(
+            f"a complete run needs {c.expected_runs} runs ({len(c.concurrency)} concurrency levels x {c.repeats} "
+            f"repeats), found {len(set(cells))}; if the run failed part-way, land it as partial with "
+            "--failed-step TEXT")
+
+
+# ------------------------------------------------------------------ session, tables, spread
+
+def _check_session(path: Path, c: Contract, runs: list[dict], res: LandResult) -> dict | None:
+    p = res.problems
+    s = _load_json(path, "session.json", p)
+    if s is None:
+        return None
+    if not isinstance(s, dict):
+        p.append("session.json: not a JSON object")
+        return None
+    for key in SESSION_STR_KEYS:
+        if key not in s:
+            p.append(f"session.json: field {key} is missing")
+        elif not isinstance(s[key], str) or not s[key].strip():
+            p.append(f"session.json: {key} must be a non-empty string, got {s[key]!r}")
+    for key in SESSION_NUM_KEYS:
+        if key not in s:
+            p.append(f"session.json: field {key} is missing")
+        elif not _is_num(s[key]) or (key == "session_hours" and s[key] < 0):
+            p.append(f"session.json: {key} must be a finite number{' >= 0' if key == 'session_hours' else ''}, "
+                     f"got {s[key]!r}")
+    for key, want in (("provider", c.provider), ("tag", c.tag), ("model", c.model)):
+        if isinstance(s.get(key), str) and s[key] != want:
+            p.append(f"session.json: {key} is {s[key]!r}, want {want!r}")
+    if isinstance(s.get("finished_at"), str):
+        try:
+            datetime.strptime(s["finished_at"], "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            p.append(f"session.json: finished_at {s['finished_at']!r} is not YYYY-MM-DDTHH:MM:SSZ")
+    gpus = s.get("gpus")
+    drivers: set[str] = set()
+    if "gpus" not in s:
+        p.append("session.json: field gpus is missing")
+    elif not isinstance(gpus, list) or not gpus or not all(isinstance(g, str) for g in gpus):
+        p.append("session.json: gpus must be a non-empty list of 'name, driver, memory' strings")
+    else:
+        for g in gpus:
+            parts = [x.strip() for x in g.split(",")]
+            if len(parts) < 3 or not all(parts):
+                p.append(f"session.json: gpus entry {g!r} is not 'name, driver, memory'")
+            else:
+                drivers.add(parts[1])
+        if not any(c.gpu_marker in g for g in gpus):
+            p.append(f"session.json: gpus has no {c.gpu_marker}: {gpus}")
+    versions = {r["engine_version"] for r in runs}
+    if isinstance(s.get("vllm"), str) and versions and versions != {s["vllm"]}:
+        p.append(f"session.json: vllm {s['vllm']!r} differs from the runs' engine_version {sorted(versions)}")
+    if drivers and any(r["driver"] not in drivers for r in runs):
+        p.append(f"run.json driver {sorted({r['driver'] for r in runs})} is not among session.json gpus drivers "
+                 f"{sorted(drivers)}")
+    fs = s.get("failed_step")
+    if "failed_step" in s and fs is not None and (not isinstance(fs, str) or not fs.strip()):
+        p.append(f"session.json: failed_step must be a non-empty string or null, got {fs!r}")
+    return s
+
+
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess | None:
+    if not (repo / ".git").exists():
+        return None
+    try:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _check_prereg(repo: Path, c: Contract, session: dict | None, res: LandResult) -> str:
+    """The prereg sha256 the run used: from the repo at the run's commit; the working-tree file when the commit
+    is not here. A prereg_sha in session.json, when present, must equal it."""
+    tree = repo / "docs" / "prereg.md"
+    working = tree.read_bytes() if tree.is_file() else None
+    shown = _git(repo, "show", f"{c.git_sha}:docs/prereg.md")
+    at_commit = shown.stdout if shown is not None and shown.returncode == 0 else None
+    used = at_commit if at_commit is not None else working
+    if used is None:
+        res.warnings.append("docs/prereg.md not found: prereg sha256 could not be derived")
+        return ""
+    sha = hashlib.sha256(used).hexdigest()
+    if at_commit is not None and working is not None and at_commit != working:
+        res.warnings.append(f"docs/prereg.md differs from the version at commit {c.git_sha[:7]} that the run used")
+    claimed = session.get("prereg_sha") if session else None
+    if claimed is None:
+        res.warnings.append(f"session.json has no prereg_sha (the v0.2.0 notebook does not record one); derived "
+                            f"sha256 {sha[:12]} from docs/prereg.md at "
+                            f"{'commit ' + c.git_sha[:7] if at_commit is not None else 'the working tree'}")
+    elif claimed != sha:
+        res.problems.append(f"session.json prereg_sha {str(claimed)[:16]!r} is not the sha256 of the prereg the run "
+                            f"used ({sha[:12]}...)")
+    return sha
+
+
+def _check_tables(root: Path, runs: list[dict], c: Contract, res: LandResult, partial: bool, work: Path) -> dict | None:
+    """manifest.json, tidy tables and spread.json must agree with the raw runs. Returns the spread report."""
+    p = res.problems
+    have = {n: (root / n).is_file() for n in ("manifest.json", "spread.json")}
+    have.update({f"tidy/{t}.parquet": (root / "tidy" / f"{t}.parquet").is_file() for t in _TIDY})
+    for name, present in have.items():
+        if not present and not partial:
+            p.append(f"{name} is missing")
+    if not runs or not any(have.values()):
+        return None
+    rebuilt = work / "rebuilt"
+    shutil.copytree(root / "raw", rebuilt / "raw")
+    try:
+        build(rebuilt)
+    except Exception as exc:  # noqa: BLE001 - any failure here is a reason to refuse, reported in full
+        p.append(f"the raw runs do not build into tidy tables ({type(exc).__name__}: "
+                 f"{str(exc).replace(str(work), '<tmp>')[:300]})")
+        return None
+    manifest = _load_json(root / "manifest.json", "manifest.json", p) if have["manifest.json"] else None
+    if isinstance(manifest, dict):
+        if manifest.get("schema_version") != SCHEMA_VERSION:
+            p.append(f"manifest.json schema_version {manifest.get('schema_version')!r} is not {SCHEMA_VERSION!r}")
+        if manifest.get("runs") != sorted(r["run_id"] for r in runs):
+            p.append("manifest.json runs differ from the raw runs")
+        if manifest.get("simulated_runs") != []:
+            p.append("manifest.json lists simulated runs")
+    elif manifest is not None:
+        p.append("manifest.json: not a JSON object")
+    for t in _TIDY:
+        rel = f"tidy/{t}.parquet"
+        if not have[rel]:
+            continue
+        data = (root / rel).read_bytes()
+        entry = (manifest or {}).get("tables", {}).get(t) if isinstance(manifest, dict) else None
+        if isinstance(entry, dict) and entry.get("sha256") != hashlib.sha256(data).hexdigest():
+            p.append(f"{rel} sha256 differs from manifest.json")
+            continue
+        try:
+            same = _frames_equal(pd.read_parquet(root / rel), pd.read_parquet(rebuilt / rel))
+        except Exception as exc:  # noqa: BLE001
+            p.append(f"{rel}: unreadable ({type(exc).__name__}: {str(exc).replace(str(work), '<tmp>')[:200]})")
+            continue
+        if not same:
+            p.append(f"{rel} does not match the tables rebuilt from the raw runs")
+    if not have["spread.json"]:
+        return None
+    committed = _load_json(root / "spread.json", "spread.json", p)
+    if not isinstance(committed, dict):
+        if committed is not None:
+            p.append("spread.json: not a JSON object")
+        return None
+    if committed.get("threshold_pct") != c.threshold_pct:
+        p.append(f"spread.json threshold_pct is {committed.get('threshold_pct')!r}, the prereg says {c.threshold_pct}")
+    expected = json.loads(json.dumps(spread_report(rebuilt, threshold_pct=c.threshold_pct, write=False)))
+    if committed.get("configs") != expected["configs"] or committed.get("all_pass") != expected["all_pass"]:
+        p.append("spread.json does not match the spread recomputed from the raw runs")
+    return expected
+
+
+def _frames_equal(a: pd.DataFrame, b: pd.DataFrame) -> bool:
+    try:
+        pd.testing.assert_frame_equal(a, b, check_dtype=False)
+    except AssertionError:
+        return False
+    return True
+
+
+# ------------------------------------------------------------------ the draft row
+
+def _flat(text: str) -> str:
+    return " ".join(text.replace("|", "/").split())
+
+
+def _spread_line(report: dict | None) -> str:
+    if report is None:
+        return "spread not computed"
+    judged = [v for v in report["configs"].values() if v["pass"] is not None]
+    if not judged:
+        return "spread not judged (fewer than 2 repeats)"
+    parts = [v for v in judged if v["spread_tokens_per_s_pct"] is not None]
+    worst = (f"; worst tokens/s {max(v['spread_tokens_per_s_pct'] for v in parts):.2f}%, TTFT "
+             f"{max((v['spread_ttft_pct'] or 0) for v in parts):.2f}% of {report['threshold_pct']:g}% allowed"
+             if parts else "")
+    return f"spread {'PASS' if report['all_pass'] else 'FAIL'}{worst}"
+
+
+def _draft_row(res: LandResult, runs: list[dict], session: dict | None, c: Contract, prereg: str) -> str:
+    first = min(runs, key=lambda r: r["started_at"]) if runs else None
+    date = session["finished_at"][:10] if session and isinstance(session.get("finished_at"), str) \
+        else (first["started_at"][:10] if first else "TBD")
+    gpu = f"{first['gpu_name']} x{first['gpu_count']} (TP=1, one used)" if first else "unknown"
+    hours = f"{session['session_hours']:g}" if session and _is_num(session.get("session_hours")) else "?"
+    what = (f"N2.1 first GPU run: {c.engine} {first['engine_version'] if first else '?'}, {c.model}, FP16, "
+            f"{c.cell} cell, concurrency {'/'.join(map(str, c.concurrency))} x{c.repeats} repeats; git "
+            f"{c.git_sha[:7]} (tag {c.tag}); prereg sha256 {prereg[:12] or '?'}; "
+            f"driver {first['driver'] if first else '?'}; {res.spread_line}")
+    if res.partial:
+        what = (f"PARTIAL ({len(runs)} of {res.expected_runs} runs; failed at: {res.failed_step}). " + what)
+    return (f"| {date} | Kaggle | {_flat(gpu)} | {hours} | 0 | {_flat(what)} | "
+            f"{', '.join(sorted(r['run_id'] for r in runs))} |")
+
+
+# ------------------------------------------------------------------ landing
+
+def _repo_problems(repo: Path, run_ids: list[str], c: Contract, res: LandResult) -> None:
+    results = repo / "results"
+    for rid in run_ids:
+        if (results / "raw" / rid).exists():
+            res.problems.append(f"run_id {rid} already exists in results/raw (never overwritten)")
+    if results.is_symlink() or (results.exists() and not results.is_dir()):
+        res.problems.append("results/ exists and is not a plain folder")
+    elif results.is_dir() and any(results.iterdir()):
+        res.problems.append("results/ is not empty: landing a second run needs a merge and a rebuild of the tidy "
+                            "tables, which this tool does not do (move the old results away or land into a clean "
+                            "checkout)")
+    log = repo / "docs" / "compute-log.md"
+    text = log.read_text(encoding="utf-8") if log.is_file() else ""
+    for rid in run_ids:
+        if rid in text:
+            res.problems.append(f"docs/compute-log.md already names run_id {rid}")
+    tag = _git(repo, "rev-parse", "--verify", "-q", f"{c.tag}^{{commit}}")
+    if tag is not None and tag.returncode == 0 and tag.stdout.decode().strip() != c.git_sha:
+        res.problems.append(f"local tag {c.tag} is commit {tag.stdout.decode().strip()[:10]}, not {c.git_sha[:10]}: "
+                            "the tag moved")
+
+
+def _copy_in(src: Path, repo: Path, marker: dict | None) -> None:
+    results = repo / "results"
+    stage = Path(tempfile.mkdtemp(prefix=".ibench-land-", dir=repo))
+    try:
+        staged = stage / "results"
+        shutil.copytree(src, staged, copy_function=shutil.copyfile)
+        if marker is not None:
+            (staged / "partial.json").write_text(json.dumps(marker, indent=2, sort_keys=True) + "\n")
+        staged.rename(results)  # an empty results/ is replaced; a non-empty one was refused before this point
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def land(zip_path: Path, repo_root: Path, *, contract: Contract = N21, limits: Limits = Limits(),
+         apply: bool = True, failed_step: str | None = None, tmp_parent: Path | None = None) -> LandResult:
+    """Validate the zip and, on PASS with apply=True, copy its results into repo_root/results."""
+    res = LandResult(checked_only=not apply)
+    zip_path, repo = Path(zip_path), Path(repo_root)
+    if not zip_path.is_file():
+        res.problems.append(f"no such file: {zip_path}")
+        return res
+    work = Path(tempfile.mkdtemp(prefix="ibench-land-", dir=tmp_parent))
+    try:
+        _land(zip_path, repo, contract, limits, apply, failed_step, work, res)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return res
+
+
+def _land(zip_path: Path, repo: Path, c: Contract, limits: Limits, apply: bool, failed_step: str | None,
+          work: Path, res: LandResult) -> None:
+    p = res.problems
+    try:
+        zf = zipfile.ZipFile(zip_path)
+    except (zipfile.BadZipFile, OSError) as exc:
+        p.append(f"not a readable zip: {exc}")
+        return
+    with zf:
+        p.extend(_header_problems(zf.infolist(), limits, zip_path.stat().st_size))
+        if p:
+            return
+        dest = work / "extracted"
+        dest.mkdir()
+        p.extend(_extract(zf, dest, limits))
+    if p:
+        return
+    root = dest / "results"
+    if not root.is_dir():
+        p.append("the zip has no results/ folder")
+        return
+
+    session_file = root / "session.json"
+    claimed_step = failed_step
+    session = None
+    if session_file.is_file():
+        probe = _load_json(session_file, "session.json", [])
+        if claimed_step is None and isinstance(probe, dict) and isinstance(probe.get("failed_step"), str):
+            claimed_step = probe["failed_step"].strip() or None
+    res.partial = claimed_step is not None
+    res.failed_step = claimed_step
+    runs, _ = _check_runs(root / "raw", c, res, res.partial)
+    if session_file.is_file():
+        session = _check_session(session_file, c, runs, res)
+    elif res.partial:
+        res.warnings.append("session.json is missing: hours and versions cannot be checked or logged")
+    else:
+        p.append("session.json is missing")
+    if not (root / "logs").is_dir() or not any((root / "logs").glob("*.log")):
+        p.append("logs/ has no engine log (*.log)")
+    if not (root / "pip-freeze.txt").is_file():
+        res.warnings.append("pip-freeze.txt is missing")
+    if res.partial and session and isinstance(session.get("failed_step"), str) and len(runs) == c.expected_runs:
+        res.warnings.append("failed_step is set but all runs are present: landing as partial")
+    prereg = _check_prereg(repo, c, session, res)
+    report = _check_tables(root, runs, c, res, res.partial, work)
+    res.spread_line = _spread_line(report)
+    res.run_ids = sorted(r["run_id"] for r in runs)
+    _repo_problems(repo, res.run_ids, c, res)
+    if p:
+        return
+    res.log_row = _draft_row(res, runs, session, c, prereg)
+    if apply:
+        marker = None
+        if res.partial:
+            marker = {"partial": True, "failed_step": res.failed_step, "run_ids": res.run_ids,
+                      "expected_runs": c.expected_runs, "landed_by": "ibench land",
+                      "note": "This run did not complete. Results are published pass or fail; the numbers here "
+                              "are partial and do not satisfy the node's repeat requirement."}
+        _copy_in(root, repo, marker)
+        res.landed = True
+
+
+# ------------------------------------------------------------------ the report
+
+def render(res: LandResult) -> str:
+    if res.problems:
+        lines = [f"REFUSED: {len(res.problems)} problem(s); nothing was copied.", ""]
+        lines += [f"  {i}. {p}" for i, p in enumerate(res.problems, 1)]
+        if res.warnings:
+            lines += ["", "Warnings:"] + [f"  - {w}" for w in res.warnings]
+        return "\n".join(lines)
+    tags = ([f"PARTIAL: failed at {res.failed_step}"] if res.partial else []) + \
+        (["check only; nothing copied"] if res.checked_only else [])
+    head = "PASS" + (f" ({'; '.join(tags)})" if tags else "")
+    where = "would land" if res.checked_only else "landed"
+    lines = [f"{head}: {len(res.run_ids)} run(s) {where} in results/.", f"  {res.spread_line}"]
+    if res.warnings:
+        lines += ["", "Warnings:"] + [f"  - {w}" for w in res.warnings]
+    lines += ["", "Draft docs/compute-log.md row (paste it; this tool does not edit the log):", "", res.log_row, "",
+              "Next steps. This tool never commits, edits a catalog row or pushes; those are yours:"]
+    if res.partial:
+        lines += ["  1. Paste the row above into the table in docs/compute-log.md.",
+                  ("  2. This run is partial: the contract test and node_converge will not pass on it, and N2.1 "
+                   "stays building. Record it in specs/N2.1-first-gpu-run/RUN-STATE.md."),
+                  "  3. git add results docs/compute-log.md && git commit -m \"N2.1: partial Kaggle run (published, labelled)\""]
+    else:
+        lines += ["  1. Paste the row above into the table in docs/compute-log.md (the contract test looks for the run ids).",
+                  f"  2. {TESTS_COMMAND} tests/test_n21_first_run.py -rs",
+                  "  3. python3 harness/node_converge.py N2.1",
+                  "  4. git add results docs/compute-log.md && git commit -m \"N2.1: first GPU run results\""]
+    return "\n".join(lines)

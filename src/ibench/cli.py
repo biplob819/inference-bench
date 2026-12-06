@@ -1,4 +1,4 @@
-"""`ibench mock | run | bench | build | spread`."""
+"""`ibench mock | run | bench | build | spread | land`."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__, gpu
+from .land import land, render
 from .loadgen import ApiKeyError, check_api_key, is_mock_endpoint, run_closed_loop, run_open_loop
 from .mock_server import MockConfig, MockServer, ProcessMockServer
 from .prereg import prereg_unfilled
@@ -108,6 +109,12 @@ def _parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("build", help="raw results → tidy parquet + manifest")
     b.add_argument("--results", type=Path, default=Path("results"))
+
+    ld = sub.add_parser("land", help="validate the Kaggle n21_results.zip and copy it into results/ (never commits)")
+    ld.add_argument("zip", type=Path)
+    ld.add_argument("--repo-root", type=Path, default=Path("."), help="the checkout to land into")
+    ld.add_argument("--check-only", action="store_true", help="validate and draft the row; copy nothing")
+    ld.add_argument("--failed-step", help="the run failed: name the step; lands the results marked partial")
 
     sp = sub.add_parser("spread", help="spread across repeats per configuration (D-4) → results/spread.json")
     sp.add_argument("--results", type=Path, default=Path("results"))
@@ -284,6 +291,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "bench":
         _bench(args)
         return 0
+    if args.cmd == "land":
+        res = land(args.zip, args.repo_root, apply=not args.check_only, failed_step=args.failed_step)
+        print(render(res))
+        return 1 if res.problems else 0
     if args.cmd == "spread":
         report = spread_report(args.results, threshold_pct=args.threshold_pct)
         for h, c in report["configs"].items():

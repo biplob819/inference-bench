@@ -80,6 +80,22 @@
 **Why it loses:** The prereg speaks of "spread", and readers take max − min literally. With 3 points, the CV and the range give the same ranking anyway. An outlier is exactly what a repeatability check should expose.
 **Reopen if:** the owner wants a different repeatability statistic. That would be a prereg change, recorded before the next run.
 
+## D-5: Landing the Kaggle zip (N2.1)
+
+**Date:** 2026-12-07 · **Decided by:** builder, within N2.1's spec and the prereg (engineering call; no scope change)
+
+**Context:** The owner brings back `n21_results.zip` from a free Kaggle session. Landing it by hand risks a typo in a run id, a missing provenance field, or an unsafe archive. Results are published pass or fail.
+**Decision:**
+1. `ibench land <zip>` treats the zip as untrusted: it reads the member list first, extracts with its own size-counting loop into a fresh temp folder, and only parses JSON, JSONL and parquet. It refuses absolute paths, `..`, backslashes, symlinks, special files, encrypted members, duplicate names, more than the size, entry and compression-ratio caps, and any member outside the notebook's `results/` layout.
+2. It re-derives the tidy tables and the spread report from the raw run files and refuses when the zip's tables, manifest hashes or `spread.json` differ. It checks every run's git_sha against tag v0.2.0's commit (0b5b9cd, and the local tag if present), engine, model, precision, provider, T4, driver, CUDA, engine version, prefix cache off, 9 runs (3 levels x 3 repeats), 64 requests, GPU samples, and no NaN. Every problem is listed.
+3. The prereg sha256 is taken from the repo at the run's commit. The v0.2.0 notebook does not record one, so a missing `prereg_sha` in session.json is a warning; a wrong one is a problem.
+4. A run that failed lands as partial: `failed_step` in session.json (or `--failed-step`), a `results/partial.json` marker, and PARTIAL in the compute-log row. Its tables are optional. A zip with fewer than 9 runs and no failed_step is refused with the way to land it.
+5. It refuses to land into a non-empty `results/` or over any existing run id. Merging a second session needs a rebuild of the tidy tables and is left to a later change.
+6. The compute-log hours come from `session_hours` in session.json (run.json has a start time but no duration). The tool prints the row and the next commands; it never commits, edits the catalog or compute log, or pushes.
+**Strongest argument against:** A strict contract check can refuse an honest run for a small deviation, which looks like hiding a failed result.
+**Why it loses:** The refusal lists the problem and names the escape: land it as partial, with the failed step in the record. A deviation is published, labelled, never silently accepted or dropped.
+**Reopen if:** The notebook changes what it writes (the tool and a test read the same session keys), or the owner wants second sessions merged.
+
 ## Owner-written decisions
 
 The owner writes these entries himself, in his own words, once the evidence exists. Build sessions leave them alone and never draft them.
