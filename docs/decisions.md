@@ -65,7 +65,7 @@
    - the v1 `short` cell, closed loop at concurrency 1, 4 and 16
    - 64 requests plus 20 warm-up per level, 3 repeats
    - `ignore_eos`, so every request produces exactly 128 tokens
-3. **Engine server.** ibench starts the engine itself (`ibench bench`), in its own process group. That way the engine version, GPU samples (1 Hz, NVML or nvidia-smi) and the log tail are recorded with every run.
+3. **Engine server.** ibench starts the engine itself (`ibench bench`), in its own process group. That way the engine version and GPU samples (1 Hz, NVML or nvidia-smi) are recorded with every run, the engine's log is kept under `results/logs/`, and its tail is in the error when the engine fails to start. (Wording corrected 2026-12-07: it said the log tail was recorded with every run; the claims are now tested in tests/test_n21_claims.py, L-10.)
 4. **vLLM version.** It is chosen from the driver's CUDA version: the latest release if CUDA ≥ 13, otherwise 0.32.0, the last CUDA 12.9 build. The version actually used is recorded in each run's `engine_version`.
 6. **Pre-run review fixes (2026-12-05, before any GPU run):**
    - Prefix caching is switched off explicitly (`--no-enable-prefix-caching`), because vLLM turns it on by default and every repeat reuses the same prompts.

@@ -21,3 +21,14 @@ Does not deliver: other models, precisions, tensor parallel, SGLang (N3.1, N4.1)
 - GPU samples are written per run (`gpu.jsonl`), so every measured run carries its GPU utilisation and memory.
 - Spread (D-4): for each configuration (config_hash) with 2 or more repeats, compute output tokens/s per repeat (output tokens over the run's wall time) and median TTFT per repeat. Spread = (max - min) / median, for each metric. The configuration passes only when both are at or under the threshold. A failing configuration is reported and kept, never dropped (prereg: results are published pass or fail).
 - Rejected alternative: coefficient of variation. It is less readable for 3 repeats and is not the "spread" the prereg names.
+
+## Metrics on retry, timeout and error (L-13)
+Each claim has a test in `tests/test_n21_claims.py` unless another file is named.
+- **Retry:** none. One request is one attempt and one record; a failed attempt is a failed record, and the server sees exactly one request per record. Warm-up requests are also single attempts.
+- **Timeout:** `--timeout-s` is a per-read limit (httpx), not an end-to-end limit. A stream that keeps producing tokens may run longer than the timeout and still be `ok`; silence for longer than the timeout fails the request with a `Timeout` error (tests/test_n11_loadgen.py for the hang case).
+- **Per-request fields on failure** (`ok=false`, `error` set; tests/test_n11_loadgen.py and this file): `output_tokens` is 0 even if some tokens arrived; `ttft_ms` is kept when a first token arrived before the failure and is NaN otherwise; `itl_ms_*`, `tpot_ms` and `e2e_ms` are NaN. The row stays in `requests`.
+- **Per-run metrics** (D-4.1): output tokens/s and median TTFT use ok requests only. Wall time runs from the first send of any request to the last finish of an ok request, so a failed request starts the clock but never extends it. Failed requests are counted per run (`failed_requests` in spread.json) and never dropped.
+- **Warm-up:** warm-up requests are discarded, failures included; a failed warm-up neither stops the run nor appears in the results.
+- **GPU samples:** one row per second per GPU. A reading the GPU cannot give is stored as null (D-4.6). A sampler that cannot read at all leaves its run with no samples; the reason is printed during the run and is not stored in the results (open gap).
+- **Engine dying mid-run:** later requests fail with connection errors and are recorded as failed; `ibench bench` does not stop early (open gap).
+

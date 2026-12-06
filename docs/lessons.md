@@ -106,3 +106,47 @@ It also found:
 **Control:**
 - Every GPU node gets a pre-run review before the owner spends GPU hours.
 - Engine features the run records (prefix cache, quantisation) are set explicitly in both directions, never left to the engine's defaults.
+
+## L-10: A decision promised an output that was never published
+
+*Carried over from gpu-cluster-scheduler (its L-13).*
+
+**What happened:** In gpu-cluster-scheduler, D-19 ("Why it loses", objection 1) and the N3.1 spec said the down-time split (down before bind, and from bind to start) was published. It was not in any run summary, set summary, verdict file or README line until the N3.1 verifier found the gap.
+**Why:** The promise was written while the model was designed. Tests checked the outputs that the code produced, not the claims made in the prose, so nothing linked the two.
+**Control:**
+- Every "is published", "shows" or "is reported" claim in a decision or spec gets a test that finds it in the outputs: the field in the committed results and, where the claim says so, the line in the README.
+- When such a claim is reworded, the test changes in the same commit.
+- Applied here: D-4.3 said the engine log tail was recorded with every run. Only the engine log file is kept (and the tail appears in a start-up error). The wording is corrected and `tests/test_n21_claims.py::test_bench_records_the_engine_version_and_keeps_the_engine_log` finds what is true. The notebook claims (D-4.2, D-4.4, D-4.6) are checked against the notebook text in the same file.
+
+## L-11: A mutation count was claimed for a guard that had an untested key
+
+*Carried over from gpu-cluster-scheduler (its L-14).*
+
+**What happened:** gpu-cluster-scheduler's N3.1 RUN-STATE said "64 of 64 mutations caught". Dropping only `inqueue` from the Volcano queue refusal (`running`, `pending`, `inqueue`, `unknown`) survived the full suite. The listed mutation had dropped three keys at once, and the `running` case caught it.
+**Why:** The mutations were written per guard, not per key. A mutation that removes several keys is caught by any one of them, so it hides the keys that have no test.
+**Control:**
+- A mutation count is claimed only after a single-key mutation for every key in every refusal set (every tuple or set a guard loops over).
+- The parametrised refusal tests list one case per key.
+- Applied here: `ibench.prereg.PLACEHOLDER` refuses 8 kinds of unfilled slot, and only `[X]`, a missing file and a no-digit text were tested against it (`tests/test_w01_scaffold.py` tests a copy of the regex). `tests/test_n21_claims.py::test_every_kind_of_unfilled_slot_blocks_a_measured_run` now has one case per kind. The `ibench land` tests have one case per key of every set the guards loop over, and RUN-STATE says which mutations were run.
+
+## L-12: A reviewer's numbers went into the repo without being reproduced
+
+*Carried over from gpu-cluster-scheduler (its L-15).*
+
+**What happened:** In gpu-cluster-scheduler the first N3.1 review said the strict bind rule changes no committed number. It moves one job (j013-train in quota-preempt r1). The same review's placement counts (22/30, 15/32, 11/21) could not be reproduced and were quoted in the README. The re-review's explanation of the long quota-preempt admission waits ("victims terminating") did not hold either: the victims' pods were gone within 1.8 trace s.
+**Why:** Numbers from a reviewer were treated as checked because a reviewer wrote them.
+**Control:**
+- A reviewer's number, count or explanation goes into the repo only after the builder reproduces it from the committed events with a test.
+- A number that cannot be reproduced is left out, and the report says so.
+- Applied here: see the L-12 findings in the N2.1 RUN-STATE (2026-12-07). The reviewer claims that cannot be reproduced without a GPU (the CUDA 13 torch pulled by `vllm==0.32.0` from PyPI, vLLM's prefix-cache default) are stated as the reviewer's, and the run's own `engine_version`, `session.json` and engine log are what will confirm them.
+
+## L-13: A per-run metric was cut off for runs that failed or ran more than once
+
+*Carried over from gpu-cluster-scheduler (its L-16, "A per-job metric was cut off for jobs that ran more than once").*
+
+**What happened:** In gpu-cluster-scheduler, partial-gang GPU time was defined in N2.1 as "GPUs held by members while another member waited". When N3.1 added re-run jobs, the code stopped counting at the first full placement, so a gang partly placed again after a Kueue re-admission added nothing (quota-preempt r1 j013-train: 1684.856 GPU-s missing). The median moved from 0.35 to 0.81 GPU-h once it was corrected.
+**Why:** The N2.1 formula assumed one attempt per pod. The N3.1 extension kept that formula's cut-off and wrote a test ("later attempts add nothing") that pinned the gap as intended behaviour.
+**Control:**
+- Every per-request or per-run metric states, in the spec, what it does on retry, timeout and error ("Metrics on retry, timeout and error" in the N2.1 spec).
+- A test with a failed, timed-out or retried case checks each metric.
+- Applied here: the N2.1 spec section lists, per metric, what happens; `tests/test_n21_claims.py` covers no retry, per-read timeout, a failure after the first token, discarded warm-up failures and the wall-time rule. Two gaps are left open and written into that section: a sampler failure is not stored in the results, and `ibench bench` does not stop when the engine dies mid-run.
