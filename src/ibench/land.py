@@ -108,6 +108,8 @@ SESSION_STR_KEYS = ("provider", "tag", "commit", "model", "model_revision", "vll
                     "finished_at", "bench_stop_reason")
 SESSION_NUM_KEYS = ("driver_cuda", "session_hours", "deadline_s")
 SESSION_NULLABLE_KEYS = ("failed_step", "error", "error_tail")      # present always; null when nothing failed
+# A run may have this share of failed GPU reads (of failed + successful reads) and still land, with a warning (D-7.10).
+SAMPLER_FAILURE_LIMIT = 0.05
 _RID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
 _FILE_RE = re.compile(
     rf"^results/(?:(?:manifest|spread|session)\.json|pip-freeze\.txt|tidy/(?:runs|requests|gpu_samples)\.parquet"
@@ -240,10 +242,13 @@ def _grouped(problems: list[str], what: str, bad: dict[str, list[str]], want: st
                         f"{'...' if len(rids) > 2 else ''}), want {want}")
 
 
-def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool) -> tuple[list[dict], dict]:
-    """Validate every raw run folder. Returns the good run.json rows and cross-run facts."""
+def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool,
+                cut: tuple[str, str] | None = None) -> tuple[list[dict], dict]:
+    """Validate every raw run folder. Returns the good run.json rows and cross-run facts. `cut` is (run id, stop
+    reason) of the run the bench record says was cut short, in a partial session."""
     problems = res.problems
     runs: list[dict] = []
+    reads: dict[str, int] = {}
     failed_requests = failed_runs = 0
     dirs = sorted(p for p in raw.iterdir() if p.is_dir()) if raw.is_dir() else []
     for d in dirs:
@@ -267,12 +272,13 @@ def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool) -> tuple
         reqs = _load_jsonl(d / "requests.jsonl", f"{label}/requests.jsonl", problems) \
             if (d / "requests.jsonl").is_file() else (problems.append(f"{label}/requests.jsonl is missing") or None)
         if reqs is not None:
-            _check_requests(reqs, d.name, label, c, res)
+            _check_requests(reqs, d.name, label, c, res, cut)
             bad = sum(1 for r in reqs if isinstance(r, dict) and r.get("ok") is False)
             failed_requests += bad
             failed_runs += bool(bad)
         gpu = _load_jsonl(d / "gpu.jsonl", f"{label}/gpu.jsonl", problems) if (d / "gpu.jsonl").is_file() else []
         if gpu is not None:
+            reads[d.name] = len({row.get("t_s") for row in gpu if isinstance(row, dict)})
             if not gpu:
                 why = run.get("gpu_sampler_error")
                 text = (f"{label}/gpu.jsonl is missing or empty (GPU samples belong to every run)"
@@ -298,14 +304,18 @@ def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool) -> tuple
     if warm:
         res.warnings.append(f"{sum(n for _, n in warm)} failed warm-up request(s) in {len(warm)} run(s) "
                             f"({', '.join(rid for rid, _ in warm[:2])}): published in run.json warmup_failed")
-    _check_provenance(runs, c, res)
+    _check_provenance(runs, c, res, cut, reads)
     _check_shape(runs, c, res, partial)
     return runs, {}
 
 
-def _check_requests(reqs: list[dict], rid: str, label: str, c: Contract, res: LandResult) -> None:
+def _check_requests(reqs: list[dict], rid: str, label: str, c: Contract, res: LandResult,
+                    cut: tuple[str, str] | None = None) -> None:
     where = f"{label}/requests.jsonl"
-    if len(reqs) != c.requests:
+    if cut is not None and rid == cut[0] and len(reqs) < c.requests:
+        res.warnings.append(f"{where} has {len(reqs)} rows of {c.requests}: the run was cut short ({cut[1]}) and is "
+                            "published, labelled partial")
+    elif len(reqs) != c.requests:
         res.problems.append(f"{where} has {len(reqs)} rows, want {c.requests} requests")
     seen: set = set()
     for n, row in enumerate(reqs, 1):
@@ -326,7 +336,8 @@ def _check_requests(reqs: list[dict], rid: str, label: str, c: Contract, res: La
             return
 
 
-def _check_provenance(runs: list[dict], c: Contract, res: LandResult) -> None:
+def _check_provenance(runs: list[dict], c: Contract, res: LandResult, cut: tuple[str, str] | None = None,
+                      reads: dict[str, int] | None = None) -> None:
     def bad_values(field_: str, ok) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}
         for r in runs:
@@ -382,13 +393,18 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult) -> None:
     check("gpu_index", lambda v: v == c.cuda_visible_devices, repr(c.cuda_visible_devices))
     check("host_gpu_count", lambda v: isinstance(v, int) and v >= c.gpus_used, f">= {c.gpus_used}")
     check("warmup_failed", lambda v: isinstance(v, int), "a count")
-    check("stop_reason", lambda v: v == "completed", "'completed'")
+    cut_run = [r for r in have if cut is not None and r["run_id"] == cut[0] and r["stop_reason"] == cut[1]]
+    for r in cut_run:
+        res.warnings.append(f"run.json {r['run_id']}: stop_reason {r['stop_reason']!r}: the run was cut short and is "
+                            "published, labelled partial")
+    stopped: dict[str, list[str]] = {}
+    for r in have:
+        if r not in cut_run and r["stop_reason"] != "completed":
+            stopped.setdefault(repr(r["stop_reason"]), []).append(r["run_id"])
+    _grouped(p, "stop_reason", stopped, "'completed'")
     for key in ("measured_t0_unix", "sampler_t0_unix", "measured_offset_s"):
         check(key, _is_num, "a number (GPU samples and requests on one clock, D-7)")
-    # A partial session publishes its sampler trouble, labelled; a complete one may not have any.
-    sampler = res.warnings if res.partial else p
-    check("gpu_sampler_error", lambda v: v is None, "null (a sampler error means missing GPU readings)", sampler)
-    check("gpu_sampler_failures", lambda v: v == 0, "0", sampler)
+    _check_sampler(have, reads or {}, res)
     for key in ("engine_version", "driver", "cuda", "gpu_name"):
         values = sorted({r[key] for r in runs})
         if len(values) > 1:
@@ -398,6 +414,30 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult) -> None:
         by_conc.setdefault(r["concurrency"], set()).add(r["config_hash"])
     if any(len(v) > 1 for v in by_conc.values()) or len({h for v in by_conc.values() for h in v}) != len(by_conc):
         p.append("run.json config_hash: runs of one concurrency must share a hash and levels must differ")
+
+
+def _check_sampler(runs: list[dict], reads: dict[str, int], res: LandResult) -> None:
+    """Failed GPU reads: a warning while they are at most SAMPLER_FAILURE_LIMIT of the run's reads and the run has
+    samples; more is a problem (a warning in a partial session). A run with no samples is reported with gpu.jsonl."""
+    for r in runs:
+        rid, fails, err = r["run_id"], r["gpu_sampler_failures"], r["gpu_sampler_error"]
+        if fails is not None and (not isinstance(fails, int) or isinstance(fails, bool) or fails < 0):
+            res.problems.append(f"run.json {rid}: gpu_sampler_failures {fails!r} is not a count")
+            continue
+        fails = fails or 0
+        if not fails and err is None:
+            continue
+        ok = reads.get(rid, 0)
+        if not ok:
+            continue
+        share = fails / (fails + ok)
+        if share <= SAMPLER_FAILURE_LIMIT:
+            res.warnings.append(f"run.json {rid}: {fails} failed GPU read(s), {share:.1%} of {fails + ok} reads, within "
+                                f"the {SAMPLER_FAILURE_LIMIT:.0%} limit; last error: {err}")
+        else:
+            (res.warnings if res.partial else res.problems).append(
+                f"run.json {rid}: {share:.1%} of its GPU reads failed ({fails} of {fails + ok}), over the "
+                f"{SAMPLER_FAILURE_LIMIT:.0%} limit; last error: {err}")
 
 
 def _check_shape(runs: list[dict], c: Contract, res: LandResult, partial: bool) -> None:
@@ -515,11 +555,11 @@ def _check_bench_record(root: Path, c: Contract, runs: list[dict], session: dict
     for problem in _command_problems(rec["engine_command"], c):
         p.append(f"bench record engine_command {problem}")
     if not res.partial:
-        if rec.get("stop_reason") != "completed":
+        if rec.get("stop_reason") != "completed":   # one that stopped early made the session partial already
             p.append(f"bench record stop_reason is {rec.get('stop_reason')!r}, want 'completed'")
         if rec.get("planned_runs") != c.expected_runs:
             p.append(f"bench record planned_runs is {rec.get('planned_runs')!r}, want {c.expected_runs}")
-        if rec.get("run_ids") != sorted(r["run_id"] for r in runs):
+        if not isinstance(rec.get("run_ids"), list) or sorted(rec["run_ids"]) != sorted(r["run_id"] for r in runs):
             p.append("bench record run_ids differ from the raw runs")
     if isinstance(session, dict):
         if isinstance(session.get("engine_command"), list) and session["engine_command"] != rec["engine_command"]:
@@ -528,6 +568,16 @@ def _check_bench_record(root: Path, c: Contract, runs: list[dict], session: dict
         if isinstance(stop, str) and stop.strip() and stop != rec.get("stop_reason"):
             p.append(f"session.json bench_stop_reason {stop!r} differs from the bench record's "
                      f"{rec.get('stop_reason')!r}")
+
+
+def _peek_bench_record(root: Path) -> dict | None:
+    """The single bench record, read before the runs are checked (it says whether a run was cut short).
+    Everything about it is validated later in _check_bench_record."""
+    files = sorted((root / "logs").glob("*.json")) if (root / "logs").is_dir() else []
+    if len(files) != 1:
+        return None
+    rec = _load_json(files[0], "bench record", [])
+    return rec if isinstance(rec, dict) else None
 
 
 def _check_engine_log(root: Path, c: Contract, res: LandResult) -> None:
@@ -801,9 +851,19 @@ def _land(zip_path: Path, repo: Path, c: Contract, limits: Limits, apply: bool, 
         probe = _load_json(session_file, "session.json", [])
         if claimed_step is None and isinstance(probe, dict) and isinstance(probe.get("failed_step"), str):
             claimed_step = probe["failed_step"].strip() or None
+    record = _peek_bench_record(root)
+    record_stop = record.get("stop_reason") if record is not None else None
+    stopped_early = isinstance(record_stop, str) and record_stop != "completed"
+    if claimed_step is None and stopped_early:
+        claimed_step = f"bench stopped early: {record_stop}"
     res.partial = claimed_step is not None
     res.failed_step = claimed_step
-    runs, _ = _check_runs(root / "raw", c, res, res.partial)
+    # The run the bench was in when it stopped: the last one its record lists, cut short for the record's reason.
+    cut = None
+    if res.partial and stopped_early and isinstance(record.get("run_ids"), list) and record["run_ids"] \
+            and isinstance(record["run_ids"][-1], str):
+        cut = (record["run_ids"][-1], record_stop)
+    runs, _ = _check_runs(root / "raw", c, res, res.partial, cut)
     if session_file.is_file():
         session = _check_session(session_file, c, runs, res)
     elif res.partial:

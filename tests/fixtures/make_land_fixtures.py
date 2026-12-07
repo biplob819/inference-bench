@@ -57,7 +57,7 @@ def _run_files(conc: int, rep: int, ttft_step: float = 0.5) -> tuple[dict, list[
              "ttft_ms": 40.0 + rep * ttft_step, "itl_ms_mean": 7.0, "itl_ms_p95": 8.0, "tpot_ms": 7.0,
              "e2e_ms": 900.0 + rep * 5, "ok": True, "error": None} for i in range(REQUESTS)]
     gpu = [{"run_id": rid, "t_s": float(t), "gpu_idx": 0, "util_pct": 90.0, "mem_used_mb": 9000.0, "power_w": 60.0}
-           for t in range(4)]
+           for t in range(40)]
     return run, reqs, gpu
 
 
@@ -88,8 +88,9 @@ def session(failed_step: str | None = None) -> dict:
 
 def bench_record(run_ids: list[str], failed_step: str | None = None) -> dict:
     """What `ibench bench` writes next to its engine log."""
-    return {"engine_command": ENGINE_COMMAND, "stop_reason": stop_reason(failed_step), "deadline_s": 10800.0,
-            "max_consecutive_failures": 3, "planned_runs": len(FULL), "run_ids": sorted(run_ids),
+    return {"engine_command": ENGINE_COMMAND, "engine_pgid": 4242, "engine_stopped": True,
+            "stop_reason": stop_reason(failed_step), "deadline_s": 10800.0,
+            "max_consecutive_failures": 3, "planned_runs": len(FULL), "run_ids": list(run_ids),  # execution order
             "started_at": "2000-01-02T00:00:00+00:00", "finished_at": "2000-01-02T00:20:00+00:00"}
 
 
@@ -134,6 +135,40 @@ def _build_entries(runs: tuple, failed_step: str | None, tidy: bool, ttft_step: 
     return entries
 
 
+# The three ways `ibench bench` cuts a run short (D-7.5). The session stops at (4, 1): repeats 0 complete, then
+# concurrency 1 of repeat 1, then the cut-short run. Build and spread never ran (the notebook skips them).
+CUT_RUNS = [(1, 0), (4, 0), (16, 0), (1, 1), (4, 1)]
+CUT = {
+    "deadline": {"stop": "deadline reached", "keep": 40, "fail": 0, "error": None},
+    "failures": {"stop": "3 consecutive failed requests", "keep": 50, "fail": 3, "error": "ReadTimeout: timed out"},
+    "engine_died": {"stop": "engine process exited", "keep": 30, "fail": 2,
+                    "error": "RemoteProtocolError: Server disconnected without sending a response."},
+}
+
+
+def cut_short_entries(kind: str) -> dict[str, bytes]:
+    """A partial session whose last run was cut short `kind`'s way, as the v0.2.1 notebook and bench write it."""
+    how = CUT[kind]
+    e = build_entries(CUT_RUNS, failed_step="bench", tidy=False)
+    rid = run_id_for(*CUT_RUNS[-1])
+    run = json.loads(e[f"results/raw/{rid}/run.json"])
+    run["stop_reason"] = how["stop"]
+    reqs = [json.loads(ln) for ln in e[f"results/raw/{rid}/requests.jsonl"].decode().splitlines()][:how["keep"]]
+    for r in reqs[len(reqs) - how["fail"]:] if how["fail"] else []:
+        r.update(ok=False, error=how["error"], ttft_ms=None, itl_ms_mean=None, itl_ms_p95=None, tpot_ms=None,
+                 e2e_ms=None, output_tokens=0)
+    e[f"results/raw/{rid}/run.json"] = json.dumps(run, indent=2, sort_keys=True).encode()
+    e[f"results/raw/{rid}/requests.jsonl"] = _jsonl(reqs)
+    session_ = json.loads(e["results/session.json"])
+    session_["bench_stop_reason"] = how["stop"]
+    e["results/session.json"] = json.dumps(session_, indent=2).encode()
+    name = f"results/logs/{STAMP}-vllm.json"
+    record = json.loads(e[name])
+    record["stop_reason"] = how["stop"]
+    e[name] = json.dumps(record, indent=2).encode()
+    return e
+
+
 def write_zip(path: Path, entries: dict[str, bytes], *, extra: list[tuple[zipfile.ZipInfo, bytes]] = ()) -> Path:
     """Deterministic zip: fixed timestamps and modes, sorted members."""
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -174,6 +209,8 @@ def main() -> None:
     write_zip(OUT / "n21_valid.zip", good)
     write_zip(OUT / "n21_failed_step.zip",
               build_entries(PARTIAL, failed_step="bench: engine exited during repeat 1 at concurrency 4"))
+    for kind in CUT:
+        write_zip(OUT / f"n21_cut_{kind}.zip", cut_short_entries(kind))
     write_zip(OUT / "n21_traversal.zip", good, extra=[(raw_info("results/../../evil.txt"), b"x"),
                                                       (raw_info("../evil2.txt"), b"x")])
     write_zip(OUT / "n21_absolute.zip", good, extra=[(raw_info("/tmp/ibench-evil.txt"), b"x")])

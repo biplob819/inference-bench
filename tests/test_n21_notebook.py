@@ -1,6 +1,8 @@
 """N2.1 Kaggle notebook (tag v0.2.1): the step helper records every failure and kills the whole process group, the
 session record is always written, the zip is always made, and the notebook raises only at the very end. The cells are
-run here for real, with Kaggle's paths moved into a temp folder and no GPU (pre-run review 2, findings 2, 5, 10, 11)."""
+run here for real, with Kaggle's paths moved into a temp folder and no GPU (pre-run review 2, findings 2, 5, 10, 11).
+After the re-review: the last cell prints a FAILED banner instead of raising (Kaggle may drop the output of a version
+that errors), and a budget kill sends SIGTERM, then SIGKILL to the step and to any engine group bench names."""
 from __future__ import annotations
 
 import hashlib
@@ -183,6 +185,78 @@ def test_a_step_over_budget_is_killed_with_its_whole_process_group(tmp_path):
     assert not alive, "the grandchild outlived its step"
 
 
+def test_the_last_cell_never_raises():
+    """Kaggle may not keep the output of a version whose Run All errors. run() raises inside measured(), which
+    catches it; the package cell catches its own failure and prints the banner instead."""
+    code = [ln for ln in _cell('run("package"').splitlines() if not ln.lstrip().startswith("#")]
+    assert not [ln for ln in code if re.match(r"\s*raise\b", ln)]
+
+
+def test_the_markdown_says_how_to_run_and_where_the_zip_is():
+    md = "".join(json.loads(NB.read_text())["cells"][0]["source"])
+    assert "Save Version → Save & Run All" in md and "the saved version's Output tab" in md
+    assert "SIGTERM" in md and "SIGKILL" in md
+
+
+def test_a_budget_kill_sends_sigterm_first(tmp_path):
+    """bench stops its engine on SIGTERM; the helper gives it KILL_GRACE_S before SIGKILL."""
+    ns = _ns(tmp_path)
+    ns["BUDGET_MIN"]["bench"] = 1 / 60
+    ns["KILL_GRACE_S"] = 5
+    # The handler takes a second, as bench does to stop its engine: it finishes only if SIGKILL waits for it.
+    assert ns["measured"]("bench", "trap 'sleep 1; echo got-term; exit 7' TERM; sleep 30 & wait",
+                          cwd=str(tmp_path)) is False
+    assert "got-term" in ns["FAILED"]["tail"] and ns["EXIT"]["bench"] == 7
+
+
+def test_a_budget_kill_reaches_an_engine_group_that_bench_left_running(tmp_path):
+    """The engine runs in its own process group (so bench can stop all its workers). If bench cannot stop it
+    (it ignores SIGTERM, or is SIGKILLed), the helper kills every engine group the bench record names and has not
+    marked stopped."""
+    import sys
+
+    ns = _ns(tmp_path)
+    logs = Path(ns["REPO"]) / "results" / "logs"
+    logs.mkdir(parents=True)
+    spawn = (f"{shlex.quote(sys.executable)} -c \"import json, subprocess; p = subprocess.Popen(['sleep', '60'], "
+             f"start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); json.dump({{'engine_pgid': p.pid, 'engine_stopped': False}}, "
+             f"open('{logs}/x-vllm.json', 'w'))\"")
+    ns["BUDGET_MIN"]["bench"] = 0.25                                 # room for the spawn on a loaded host
+    ns["KILL_GRACE_S"] = 1
+    start = time.time()
+    assert ns["measured"]("bench", f"trap '' TERM; {spawn}; sleep 60", cwd=str(tmp_path)) is False
+    assert time.time() - start < 45, "the step ran until its sleeps ended by themselves"
+    pgid = json.loads((logs / "x-vllm.json").read_text())["engine_pgid"]
+    end = time.time() + 20
+    gone = False
+    while not gone and time.time() < end:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pgid)], capture_output=True,
+                               text=True, check=False).stdout.strip()
+        gone = state == "" or state.startswith("Z")
+        time.sleep(0.05)
+    assert gone, "the engine group outlived the step's budget kill"
+
+
+def test_a_stopped_engine_group_is_left_alone(tmp_path):
+    """A bench record that marks its engine stopped is not killed again (its pgid may belong to someone else)."""
+    ns = _ns(tmp_path)
+    logs = Path(ns["REPO"]) / "results" / "logs"
+    logs.mkdir(parents=True)
+    other = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        (logs / "x-vllm.json").write_text(json.dumps({"engine_pgid": other.pid, "engine_stopped": True}))
+        assert ns["measured"]("build", "true", cwd=str(tmp_path)) is True
+        try:                                   # a SIGKILL lands asynchronously: give it time to show
+            other.wait(timeout=2)
+            died = True
+        except subprocess.TimeoutExpired:
+            died = False
+        assert not died, "an engine group the record marks stopped was killed"
+    finally:
+        other.kill()
+        other.wait()
+
+
 def test_a_step_that_ends_still_takes_its_background_children_with_it(tmp_path):
     """A step that exits 0 but leaves a child running (an engine left behind) must not leave it on the GPU."""
     ns = _ns(tmp_path)
@@ -211,40 +285,43 @@ def _fake_repo(ns: dict) -> Path:
     return repo
 
 
-def _finish(ns: dict):
-    """Cells 7 (session record) and 8 (zip). Returns the session dict and the error the last cell raised."""
+def _finish(ns: dict, capsys):
+    """Cells 7 (session record) and 8 (zip). They never raise. Returns the session dict and the last cell's output."""
     _exec(ns, '"failed_step"')
-    raised = None
-    try:
-        _exec(ns, 'run("package"')
-    except RuntimeError as exc:
-        raised = exc
+    capsys.readouterr()
+    _exec(ns, 'run("package"')
+    printed = capsys.readouterr().out
     zip_path = Path(ns["WORK"]) / "n21_results.zip"
     assert zip_path.is_file(), "the zip is always made"
     with zipfile.ZipFile(zip_path) as z:
         session = json.loads(z.read("results/session.json"))
-    return session, raised
+    return session, printed
 
 
-def test_a_failed_bench_is_recorded_in_session_json_zipped_and_raised_only_at_the_end(tmp_path):
+BANNER = "!! FAILED"
+
+
+def test_a_failed_bench_is_recorded_zipped_and_announced_by_a_banner_without_raising(tmp_path, capsys):
     ns = _ns(tmp_path)
     repo = _fake_repo(ns)
     ns.update(cuda=12.2, VLLM_SPEC="vllm==0.32.0", EXTRA="x")
     ns["measured"]("bench", "echo engine died; exit 4", cwd=str(repo))
     ns["measured"]("build", "touch built", cwd=str(repo))
-    session, raised = _finish(ns)
-    assert raised is not None and "bench" in str(raised)
+    session, printed = _finish(ns, capsys)
+    banner = [ln for ln in printed.splitlines() if ln.startswith(BANNER)]
+    assert banner and "bench" in banner[0] and "exit 4" in banner[0]
+    assert "n21_results.zip" in printed
     assert session["failed_step"] == "bench" and "exit 4" in session["error"]
     assert "engine died" in session["error_tail"]
     assert not (repo / "built").exists()
 
 
-def test_a_clean_session_records_null_failure_fields_and_does_not_raise(tmp_path):
+def test_a_clean_session_records_null_failure_fields_and_prints_no_banner(tmp_path, capsys):
     ns = _ns(tmp_path)
     repo = _fake_repo(ns)
     ns.update(cuda=13.0, VLLM_SPEC="vllm==0.34.0", EXTRA="")
-    session, raised = _finish(ns)
-    assert raised is None
+    session, printed = _finish(ns, capsys)
+    assert BANNER not in printed
     assert session["failed_step"] is None and session["error"] is None and session["error_tail"] is None
     assert session["prereg_sha256"] == hashlib.sha256((repo / "docs" / "prereg.md").read_bytes()).hexdigest()
     assert session["engine_command"][-2:] == ["--generation-config", "vllm"]
@@ -253,17 +330,17 @@ def test_a_clean_session_records_null_failure_fields_and_does_not_raise(tmp_path
     assert session["session_hours"] >= 0 and session["started_at"] <= session["finished_at"]
 
 
-def test_the_session_record_has_every_key_landing_reads(tmp_path):
+def test_the_session_record_has_every_key_landing_reads(tmp_path, capsys):
     ns = _ns(tmp_path)
     _fake_repo(ns)
     ns.update(cuda=13.0, VLLM_SPEC="vllm==0.34.0", EXTRA="")
-    session, _ = _finish(ns)
+    session, _ = _finish(ns, capsys)
     for key in (*land.SESSION_STR_KEYS, *land.SESSION_NUM_KEYS, *land.SESSION_NULLABLE_KEYS, "gpus", "steps_min",
                 "step_exit"):
         assert key in session, key
 
 
-def test_a_session_with_no_gpu_still_writes_its_record_and_zip(tmp_path, monkeypatch):
+def test_a_session_with_no_gpu_still_writes_its_record_and_zip(tmp_path, monkeypatch, capsys):
     ns = _ns(tmp_path)
 
     def gone(*a, **k):
@@ -275,6 +352,6 @@ def test_a_session_with_no_gpu_still_writes_its_record_and_zip(tmp_path, monkeyp
     monkeypatch.setattr(subprocess, "run", real)
     _exec(ns, 'measured("setup"')                                    # skipped: no clone, no install
     assert not Path(ns["REPO"]).exists()
-    session, raised = _finish(ns)
-    assert raised is not None and session["failed_step"] == "detect-gpu"
+    session, printed = _finish(ns, capsys)
+    assert BANNER in printed and session["failed_step"] == "detect-gpu"
     assert session["prereg_sha256"] is None and session["driver_cuda"] is None

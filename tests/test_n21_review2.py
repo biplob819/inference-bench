@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import time
 from pathlib import Path
@@ -418,8 +419,10 @@ def _bench_record(res):
 
 
 def test_bench_stops_when_the_engine_dies_and_records_why(tmp_path, no_gpu):
+    """The engine dies at request 13, early in repeat 1 (10 requests per run), so that run still has requests to
+    send when the stop rule sees the failures or the dead process: it is cut short, with the reason."""
     with pytest.raises(SystemExit, match="stopped early"):
-        _bench(tmp_path, "--repeats", "3", "--requests", "4", "--mock-die-after", "6")
+        _bench(tmp_path, "--repeats", "3", "--requests", "10", "--mock-die-after", "12")
     res = tmp_path / "results"
     runs = _run_jsons(res)
     assert len(runs) == 2                                     # repeat 2 never started
@@ -481,8 +484,8 @@ def test_a_completed_bench_writes_its_record_with_the_engine_command(tmp_path, n
 class _VllmStandIn(EngineServer):
     """The real vLLM command and flags, served by the mock: the vLLM path of `ibench bench` without a GPU."""
 
-    def __init__(self, spec, log_path, health_timeout_s=900.0, command=None, mock_config=None):
-        super().__init__(spec, log_path, health_timeout_s, command, mock_config)
+    def __init__(self, spec, log_path, health_timeout_s=900.0, command=None, mock_config=None, on_spawn=None):
+        super().__init__(spec, log_path, health_timeout_s, command, mock_config, on_spawn)
         self.vllm_command = engine_command(spec)
         self.command = server.engine_command(EngineSpec("mock", spec.model, port=spec.port), mock_config)
 
@@ -663,3 +666,96 @@ def test_every_documented_field_exists_in_the_tables_bench_writes(tmp_path, no_g
         table = cells[1].strip("`")
         assert name in tables[table], (name, table)
 
+
+# ---------------------------------------------------------------- re-review: the deadline in flight, SIGTERM, the pgid
+
+def test_a_deadline_passing_while_the_last_runs_requests_are_in_flight_leaves_it_complete(tmp_path, no_gpu,
+                                                                                         monkeypatch):
+    """All of the last run's requests are sent at once (concurrency = requests); the deadline passes while they
+    are in flight. Nothing was left to send, so the run is complete and valid, and so is the session."""
+    real = cli.closed_loop
+    calls = []
+
+    async def spy(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:                                    # the last run
+            kwargs["stop"].deadline = time.monotonic() + 0.3
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "closed_loop", spy)
+    res = _bench(tmp_path, "--repeats", "2", "--concurrency", "2", "--requests", "2", "--mock-ttft-ms", "1200")
+    runs = _run_jsons(res)
+    assert [r["stop_reason"] for r in runs] == ["completed", "completed"]
+    assert _bench_record(res)["stop_reason"] == "completed"
+    build(res)
+    rep = spread_report(res, threshold_pct=1000.0, expect_concurrency=(2,), min_repeats=2)
+    assert all(next(iter(rep["configs"].values()))["valid"])
+
+
+def _wait_for(predicate, timeout=120.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        got = predicate()
+        if got:
+            return got
+        time.sleep(0.1)
+    raise AssertionError("timed out waiting")
+
+
+def _group_gone(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def test_sigterm_makes_bench_stop_its_engine_and_record_why(tmp_path):
+    """The notebook's budget kill sends SIGTERM first: bench stops the engine (its own process group) before it
+    exits, so nothing is left on the GPU."""
+    import signal
+    import subprocess
+    import sys
+
+    res = tmp_path / "results"
+    cmd = [sys.executable, "-m", "ibench.cli", "bench", "--engine", "mock", "--model", "m", "--cell", "short",
+           "--concurrency", "1", "--requests", "20", "--warmup", "0", "--repeats", "500", "--mock-ttft-ms", "20",
+           "--results", str(res), "--repo-root", str(tmp_path)]
+    bench = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        def started():
+            files = list((res / "logs").glob("*.json")) if (res / "logs").is_dir() else []
+            rec = json.loads(files[0].read_text()) if files else {}
+            return rec if rec.get("engine_pgid") and (res / "raw").is_dir() else None
+
+        rec = _wait_for(started)
+        pgid = rec["engine_pgid"]
+        assert not _group_gone(pgid) and rec["engine_stopped"] is False
+        bench.send_signal(signal.SIGTERM)
+        assert bench.wait(timeout=120) != 0
+        rec = _bench_record(res)
+        assert "SIGTERM" in rec["stop_reason"] and rec["engine_stopped"] is True
+        assert _wait_for(lambda: _group_gone(pgid), timeout=30)
+    finally:
+        try:
+            os.killpg(bench.pid, 9)
+        except ProcessLookupError:
+            pass
+        bench.wait(timeout=30)
+
+
+def test_the_bench_record_names_the_engine_process_group_as_soon_as_it_is_spawned(tmp_path, no_gpu, monkeypatch):
+    """Written before the health wait, so a budget kill during a slow model load still finds the engine."""
+    seen = []
+    real = server.httpx.get
+
+    def first_health_poll(*args, **kwargs):
+        if not seen:
+            seen.append(json.loads(next((tmp_path / "results" / "logs").glob("*.json")).read_text()))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(server.httpx, "get", first_health_poll)
+    res = _bench(tmp_path)
+    assert seen and isinstance(seen[0]["engine_pgid"], int) and seen[0]["engine_stopped"] is False
+    final = _bench_record(res)
+    assert final["engine_pgid"] == seen[0]["engine_pgid"] and final["engine_stopped"] is True

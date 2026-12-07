@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Self
@@ -127,7 +128,8 @@ class EngineServer:
     """Runs the engine in its own process group; stop() ends the group, so engine workers go with it."""
 
     def __init__(self, spec: EngineSpec, log_path: Path, health_timeout_s: float = 900.0,
-                 command: list[str] | None = None, mock_config: MockConfig | None = None):
+                 command: list[str] | None = None, mock_config: MockConfig | None = None,
+                 on_spawn: Callable[[int], None] | None = None):
         if spec.port == 0:
             spec.port = _free_port(spec.host)
         self.spec, self.log_path, self.health_timeout_s = spec, Path(log_path), health_timeout_s
@@ -136,6 +138,7 @@ class EngineServer:
         self.version = ""
         self._proc: subprocess.Popen[bytes] | None = None
         self._log = None
+        self.on_spawn = on_spawn        # called with the engine's process group id as soon as it is spawned
 
     @property
     def pid(self) -> int:
@@ -162,6 +165,8 @@ class EngineServer:
         self._log = self.log_path.open("wb")
         self._proc = subprocess.Popen(self.command, stdout=self._log, stderr=subprocess.STDOUT,
                                       start_new_session=True)
+        if self.on_spawn is not None:
+            self.on_spawn(self._proc.pid)   # its own session: the pgid is the pid
         deadline = time.monotonic() + self.health_timeout_s
         while time.monotonic() < deadline:
             code = self._proc.poll()

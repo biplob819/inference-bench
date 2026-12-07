@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -24,6 +25,7 @@ from .spread import spread_report
 from .workload import load_workload, prompts_for
 
 WARMUP_INDEX_OFFSET = 1_000_000  # warm-up prompts never repeat a measured prompt
+SIGTERM_REASON = "terminated by SIGTERM (the notebook's step budget); the engine was stopped"
 
 # The run.json fields `ibench bench` hashes into config_hash: everything that shapes the result, nothing about the
 # session (time, git sha, driver). The hash is reproducible from run.json alone (D-7).
@@ -281,17 +283,32 @@ def _bench(args: argparse.Namespace) -> list[str]:
                       max_model_len=args.max_model_len, gpu_memory_utilization=args.gpu_memory_utilization)
     log_path = args.results / "logs" / f"{stamp}-{args.engine}.log"
     record_path = log_path.with_suffix(".json")
+    record: dict = {}
+
+    def spawned(pgid: int) -> None:
+        # Written before the health wait: a budget kill during a slow model load can still find the engine.
+        record.update(engine_pgid=pgid, engine_stopped=False)
+        _write_record(record_path, record)
+
     server = EngineServer(spec, log_path=log_path, health_timeout_s=args.health_timeout_s,
                           mock_config=MockConfig(ttft_ms=args.mock_ttft_ms, itl_ms=args.mock_itl_ms,
-                                                 fail_every=args.mock_fail_every, die_after=args.mock_die_after))
+                                                 fail_every=args.mock_fail_every, die_after=args.mock_die_after),
+                          on_spawn=spawned)
     deadline = session_start + args.deadline_s if args.deadline_s is not None else None
     stop = StopRule(max_consecutive_failures=args.max_consecutive_failures, deadline=deadline, alive=server.alive)
     planned = [(rep, conc) for rep in range(repeats) for conc in levels]
-    record = {"engine_command": list(server.command), "stop_reason": None, "deadline_s": args.deadline_s,
-              "max_consecutive_failures": args.max_consecutive_failures, "planned_runs": len(planned),
-              "run_ids": [], "started_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None}
+    record.update({"engine_command": list(server.command), "engine_pgid": None, "engine_stopped": None,
+                   "stop_reason": None, "deadline_s": args.deadline_s,
+                   "max_consecutive_failures": args.max_consecutive_failures, "planned_runs": len(planned),
+                   "run_ids": [], "started_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None})
     _write_record(record_path, record)
     run_ids: list[str] = record["run_ids"]
+
+    def terminated(signum, frame) -> None:
+        raise SystemExit(SIGTERM_REASON)
+
+    # The notebook's step budget sends SIGTERM first: stop the engine (its own process group) before exiting.
+    previous = signal.signal(signal.SIGTERM, terminated)
     try:
         try:
             base_url = server.start()
@@ -312,11 +329,14 @@ def _bench(args: argparse.Namespace) -> list[str]:
             if stop.reason:
                 break
         record["stop_reason"] = stop.reason or "completed"
-    except BaseException:
-        record["stop_reason"] = record["stop_reason"] or "interrupted"
+    except BaseException as exc:
+        sigterm = isinstance(exc, SystemExit) and exc.code == SIGTERM_REASON
+        record["stop_reason"] = record["stop_reason"] or (SIGTERM_REASON if sigterm else "interrupted")
         raise
     finally:
         server.stop()
+        signal.signal(signal.SIGTERM, previous)
+        record["engine_stopped"] = not server.alive()
         record["finished_at"] = datetime.now(UTC).isoformat(timespec="seconds")
         _write_record(record_path, record)
     if record["stop_reason"] != "completed":

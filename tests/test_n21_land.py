@@ -933,8 +933,8 @@ FIELD_BREAKS = (
        ("session engine_command is not a list", _session("engine_command", "python -m vllm"), "engine_command"),
        ("session engine_command differs from the bench record", _record(lambda d: d["engine_command"].append("--seed=1")),
         "differs from the bench record"),
-       ("bench record stopped early", lambda e: _session("bench_stop_reason", "deadline reached")(
-           _record(lambda d: d.__setitem__("stop_reason", "deadline reached"))(e)), "bench record stop_reason"),
+       ("bench record has no stop reason", _record(lambda d: d.__setitem__("stop_reason", None)),
+        "bench record stop_reason"),
        ("bench record is not an object", lambda e: {**e, _bench_record_name(e): b"[]"}, "not an object with an engine_command"),
        ("bench record command lacks a flag (no session command)", lambda e: _del_session("engine_command")(
            _record(lambda d: d["engine_command"].remove("--no-enable-prefix-caching"))(e)), "bench record engine_command lacks"),
@@ -954,9 +954,9 @@ FIELD_BREAKS = (
         "enable_prefix_caching"),
        ("engine log never says prefix caching", _log(b"enable_prefix_caching=False", b""), "enable_prefix_caching"),
        ("engine log shows another revision", _log(b"revision=7ae5", b"revision=main-"), "revision="),
-       ("gpu sampler failed in a run", _one_run("gpu_sampler_error", "OSError: nvidia-smi went away"),
-        "nvidia-smi went away"),
-       ("gpu sampler failures counted", _one_run("gpu_sampler_failures", 2), "gpu_sampler_failures")]
+       ("gpu sampler failed in a run", lambda e: _one_run("gpu_sampler_failures", 3)(
+           _one_run("gpu_sampler_error", "OSError: nvidia-smi went away")(e)), "nvidia-smi went away"),
+       ("gpu sampler failed more than 5% of its reads", _one_run("gpu_sampler_failures", 3), "of its GPU reads failed")]
     + [("no layout results/ at all", lambda e: {k.replace("results/", "res/", 1): v for k, v in e.items()}, "layout")]
 )
 
@@ -1075,3 +1075,108 @@ def _rebuilt_tables(e):
         for t in manifest["tables"].values():
             out[f"results/{t['path']}"] = (root / t["path"]).read_bytes()
     return out
+
+
+# ---------------------------------------------------------------- a bench cut short lands as partial (re-review 1)
+
+CUT_RID = maker.run_id_for(*maker.CUT_RUNS[-1])
+
+
+def test_the_committed_cut_short_fixtures_match_the_generator():
+    for kind in maker.CUT:
+        with zipfile.ZipFile(FIX / f"n21_cut_{kind}.zip") as z:
+            want = maker.cut_short_entries(kind)
+            assert sorted(z.namelist()) == sorted(want)
+            assert all(z.read(n) == want[n] for n in want), kind
+
+
+@pytest.mark.parametrize("kind", sorted(maker.CUT))
+def test_a_run_cut_short_each_way_lands_as_partial_with_warnings(kind, repo, tmp_parent):
+    """Deadline, 3 failures in a row, or the engine dying: the cut-short run is published, labelled."""
+    res = _run(FIX / f"n21_cut_{kind}.zip", repo, tmp_parent)
+    assert res.problems == [] and res.landed and res.partial, res.problems
+    cut = [w for w in res.warnings if CUT_RID in w and "cut short" in w]
+    assert cut and maker.CUT[kind]["stop"] in cut[0]
+    assert any(f"{maker.CUT[kind]['keep']} rows of 64" in w for w in res.warnings)
+    assert "PARTIAL" in res.log_row and (repo / "results" / "partial.json").is_file()
+
+
+def test_a_bench_record_that_stopped_early_makes_the_session_partial_without_a_failed_step(repo, tmp_parent, tmp_path):
+    e = _session("failed_step", None)(maker.cut_short_entries("deadline"))
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert res.problems == [] and res.partial, res.problems
+    assert "deadline reached" in res.failed_step and "PARTIAL" in res.log_row
+
+
+def test_only_the_last_run_of_the_bench_record_may_be_cut_short(repo, tmp_parent, tmp_path):
+    e = maker.cut_short_entries("deadline")
+    early = maker.run_id_for(1, 1)
+    name = f"results/raw/{early}/requests.jsonl"
+    e[name] = b"".join(e[name].splitlines(keepends=True)[:40])
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert _mentions(res, f"raw/{early}/requests.jsonl has 40 rows, want 64")
+
+
+def test_a_cut_short_run_must_carry_the_bench_records_stop_reason(repo, tmp_parent, tmp_path):
+    e = _edit_json(maker.cut_short_entries("deadline"), f"results/raw/{CUT_RID}/run.json",
+                   lambda d: d.__setitem__("stop_reason", "3 consecutive failed requests"))
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert _mentions(res, "run.json stop_reason is '3 consecutive failed requests'")
+
+
+def test_a_cut_short_run_must_be_in_the_bench_record(repo, tmp_parent, tmp_path):
+    e = _record(lambda d: d["run_ids"].remove(CUT_RID))(maker.cut_short_entries("deadline"))
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert _mentions(res, "run.json stop_reason is 'deadline reached'") and _mentions(res, "rows, want 64")
+
+
+def test_a_session_stopped_between_runs_lands_partial_with_no_run_cut_short(repo, tmp_parent, tmp_path):
+    """The deadline (or a dead engine) seen before the next run: every run that exists is complete."""
+    e = maker.build_entries(maker.CUT_RUNS, failed_step="bench", tidy=False)
+    e = _session("bench_stop_reason", "deadline reached")(_record(lambda d: d.__setitem__("stop_reason",
+                                                                                          "deadline reached"))(e))
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert res.problems == [] and res.partial, res.problems
+    assert not any("cut short" in w for w in res.warnings)
+
+
+def test_a_complete_session_still_refuses_a_short_run(repo, tmp_parent, tmp_path, good):
+    name = f"results/raw/{maker.run_id_for(16, 2)}/requests.jsonl"
+    e = {**good, name: b"".join(good[name].splitlines(keepends=True)[:40])}
+    e = _edit_json(e, f"results/raw/{maker.run_id_for(16, 2)}/run.json",
+                   lambda d: d.__setitem__("stop_reason", "deadline reached"))
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert _mentions(res, "has 40 rows, want 64") and _mentions(res, "run.json stop_reason is 'deadline reached'")
+
+
+# ---------------------------------------------------------------- a few failed GPU reads (re-review 5)
+
+@pytest.mark.parametrize("failures, problem", [(1, False), (2, False), (3, True), (40, True)])
+def test_failed_gpu_reads_are_a_warning_up_to_five_percent_of_reads(failures, problem, repo, tmp_parent, tmp_path,
+                                                                     good):
+    """40 samples per fixture run: 2 failed reads are 4.8% (a warning), 3 are 7.0% (a problem)."""
+    e = _rebuilt_tables(_one_run("gpu_sampler_error", "NVMLError: Unknown Error")(
+        _one_run("gpu_sampler_failures", failures)(good)))
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert _mentions(res, "of its GPU reads failed") is problem, res.problems
+    assert res.problems == [] or problem
+    if not problem:
+        assert any("NVMLError: Unknown Error" in w and "failed GPU read" in w for w in res.warnings)
+
+
+def test_a_failed_gpu_read_count_without_samples_is_a_problem(repo, tmp_parent, tmp_path, good):
+    e = _edit_runs(good, {"-c1-r0-": ("gpu_sampler_failures", 1)})
+    e = {k: v for k, v in e.items() if not (k.endswith("gpu.jsonl") and "-c1-r0-" in k)}
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert _mentions(res, "gpu.jsonl is missing or empty") and not _mentions(res, "of its GPU reads failed")
+
+
+def test_many_failed_gpu_reads_in_a_partial_session_are_a_warning(repo, tmp_parent, tmp_path):
+    e = _one_run("gpu_sampler_failures", 10)(maker.build_entries(maker.PARTIAL, failed_step="bench", tidy=False))
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert res.problems == [] and any("of its GPU reads failed" in w for w in res.warnings), res.problems
+
+
+def test_a_negative_failed_read_count_is_refused(repo, tmp_parent, tmp_path, good):
+    res = _run(_zip(tmp_path, _one_run("gpu_sampler_failures", -1)(good)), repo, tmp_parent, apply=False)
+    assert _mentions(res, "gpu_sampler_failures -1 is not a count")
