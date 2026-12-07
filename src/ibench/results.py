@@ -27,7 +27,14 @@ RUN_FIELDS: dict[str, str] = {
     "engine_version": "str", "model": "str", "precision": "str", "tp_size": "int", "prefix_cache": "bool",
     "spec_decode": "str", "workload_id": "str", "cell": "str", "mode": "str", "concurrency": "int",
     "arrival_rate_rps": "num?", "repeat": "int", "seed": "int", "config_hash": "str", "simulated": "bool",
+    # Added in 0.2.1 (D-7), within schema v1: optional in raw files (absent = null), so older runs still build.
+    "model_revision": "str?", "max_model_len": "int?", "gpu_memory_utilization": "num?", "generation_config": "str?",
+    "prefix_cache_flag": "str?", "engine_extra_args": "str?", "api": "str?", "sampling": "str?",
+    "warmup_requests": "int?", "requests": "int?", "workload_version": "int?", "gpu_index": "str?",
+    "host_gpu_count": "int?", "warmup_failed": "int?", "stop_reason": "str?", "measured_t0_unix": "num?",
+    "sampler_t0_unix": "num?", "measured_offset_s": "num?", "gpu_sampler_error": "str?", "gpu_sampler_failures": "int?",
 }
+RUN_OPTIONAL = frozenset(list(RUN_FIELDS)[list(RUN_FIELDS).index("model_revision"):])
 REQUEST_FIELDS: dict[str, str] = {
     "run_id": "str", "req_id": "int", "start_s": "num", "prompt_tokens": "int", "output_tokens": "int",
     "ttft_ms": "num?", "itl_ms_mean": "num?", "itl_ms_p95": "num?", "tpot_ms": "num?", "e2e_ms": "num?",
@@ -67,14 +74,15 @@ def _type_ok(value: object, kind: str) -> bool:
     raise AssertionError(kind)
 
 
-def check_raw_row(row: object, fields: dict[str, str], where: str) -> None:
+def check_raw_row(row: object, fields: dict[str, str], where: str, optional: frozenset[str] = frozenset()) -> None:
+    """Exact fields and raw JSON types. Keys in `optional` may be absent (they are read as null)."""
     if not isinstance(row, dict):
         raise ResultsError(f"{where}: row is not an object")
-    missing = sorted(set(fields) - set(row))
+    missing = sorted(set(fields) - set(row) - optional)
     extra = sorted(set(row) - set(fields))
     if missing or extra:
         raise ResultsError(f"{where}: missing fields {missing}, unknown fields {extra}")
-    bad = [f"{k}={row[k]!r} (want {fields[k]})" for k in fields if not _type_ok(row[k], fields[k])]
+    bad = [f"{k}={row[k]!r} (want {fields[k]})" for k in fields if k in row and not _type_ok(row[k], fields[k])]
     if bad:
         raise ResultsError(f"{where}: wrong types: {', '.join(bad)}")
 
@@ -125,6 +133,8 @@ def _frame(rows: list[dict], fields: dict[str, str]) -> pd.DataFrame:
             cols[name] = pd.Series([math.nan if v is None else float(v) for v in values], dtype="float64")
         elif base == "str":
             cols[name] = pd.Series(values, dtype="str")  # missing values become NaN in the string dtype
+        elif kind == "int?":
+            cols[name] = pd.Series(values, dtype="Int64")  # nullable integer
         else:
             cols[name] = pd.Series(values, dtype=_PANDAS[base])
     return pd.DataFrame(cols)
@@ -143,10 +153,10 @@ def build(results_dir: Path) -> dict:
             run = json.loads((d / "run.json").read_text())
         except (OSError, json.JSONDecodeError) as exc:
             raise ResultsError(f"{d}/run.json unreadable: {exc}") from exc
-        check_raw_row(run, RUN_FIELDS, f"{d.name}/run.json")
+        check_raw_row(run, RUN_FIELDS, f"{d.name}/run.json", RUN_OPTIONAL)
         if run["run_id"] != d.name:
             raise ResultsError(f"{d}/run.json run_id {run['run_id']!r} does not match its folder")
-        runs.append(run)
+        runs.append({**dict.fromkeys(RUN_OPTIONAL), **run})
         for n, r in enumerate(_read_jsonl(d / "requests.jsonl"), 1):
             check_raw_row(r, REQUEST_FIELDS, f"{d.name}/requests.jsonl:{n}")
             if r["run_id"] != d.name:

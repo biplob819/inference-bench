@@ -20,6 +20,7 @@ from aiohttp import web
 
 MOCK_HEADER = "X-Ibench-Mock"
 SPIN_S = 0.002  # finish the last ~2 ms of each wait by yielding, because asyncio.sleep overshoots
+_OWN_PROCESS = False  # set by _main(): only a mock in its own process may exit itself (die_after)
 
 
 async def sleep_until(deadline: float) -> None:
@@ -45,6 +46,7 @@ class MockConfig:
     stream_error_every: int = 0    # every Nth request sends an error event after 2 chunks (0 = never)
     malformed_every: int = 0       # every Nth request sends a malformed chunk (0 = never)
     malformed_chunk: str = '{"choices": [null]}'  # what the malformed chunk contains
+    die_after: int = 0             # the process exits when request N+1 arrives (0 = never; own process only)
 
 
 @dataclass
@@ -125,6 +127,8 @@ class MockServer:
         s.arrivals_s.append(arrived)
         s.in_flight += 1
         s.max_in_flight = max(s.max_in_flight, s.in_flight)
+        if cfg.die_after and n > cfg.die_after and _OWN_PROCESS:
+            os._exit(3)  # an engine that dies mid-run (bench tests)
         try:
             body = await request.json()
             if self._every(n, cfg.hang_every):
@@ -246,6 +250,8 @@ async def _serve_forever(config: MockConfig) -> None:
 
 
 def _main() -> None:
+    global _OWN_PROCESS
+    _OWN_PROCESS = True
     p = argparse.ArgumentParser(description="ibench mock server (used by ProcessMockServer)")
     p.add_argument("--config-json", required=True)
     cfg = MockConfig(**json.loads(p.parse_args().config_json))

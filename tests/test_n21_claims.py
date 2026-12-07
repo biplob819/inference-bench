@@ -1,21 +1,19 @@
 """Claims that decisions and specs make about what is recorded, shown or done, found in the outputs (L-10), and what
-each metric does on retry, timeout and error (L-13). Carried over from gpu-cluster-scheduler's lessons; nothing here
-changes the notebook or the code at tag v0.2.0: the notebook is only read."""
+each metric does on retry, timeout and error (L-13). Carried over from gpu-cluster-scheduler's lessons. The notebook is
+only read here; tests/test_n21_notebook.py runs its cells."""
 from __future__ import annotations
 
 import json
 import math
 import re
 import shlex
-import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from ibench import cli, gpu
-from ibench.land import N21, SESSION_NUM_KEYS, SESSION_STR_KEYS
+from ibench.land import SESSION_NUM_KEYS, SESSION_STR_KEYS, notebook_tag
 from ibench.loadgen import run_closed_loop
 from ibench.mock_server import MockConfig, MockServer
 from ibench.prereg import prereg_unfilled
@@ -68,8 +66,8 @@ def test_an_unsupported_precision_is_refused_for_every_value_outside_the_table(p
 # ---------------------------------------------------------------- D-4.3 / D-4.4: what is recorded with every run
 
 def test_bench_records_the_engine_version_and_keeps_the_engine_log(tmp_path, monkeypatch):
-    monkeypatch.setattr(gpu, "detect_gpu", lambda: gpu.GpuInfo("Tesla T4", 1, "535.104.05", "12.2"))
-    monkeypatch.setattr(gpu, "default_reader", lambda: None)
+    monkeypatch.setattr(gpu, "detect_gpu", lambda *a, **k: gpu.GpuInfo("Tesla T4", 1, "535.104.05", "12.2"))
+    monkeypatch.setattr(gpu, "default_reader", lambda *a, **k: None)
     res = tmp_path / "results"
     cli.main(["bench", "--engine", "mock", "--model", "m", "--cell", "short", "--concurrency", "1", "--requests", "2",
               "--warmup", "0", "--repeats", "2", "--results", str(res), "--repo-root", str(tmp_path)])
@@ -84,8 +82,8 @@ def test_bench_records_the_engine_version_and_keeps_the_engine_log(tmp_path, mon
 # ---------------------------------------------------------------- D-4.2 / D-4.4 / D-4.6: what the notebook does
 
 def test_the_notebook_runs_the_shape_that_d4_records():
-    cmds = [ln.split("/bin/ibench ", 1)[1] for cell in _cells() for ln in cell.splitlines() if "/bin/ibench " in ln]
-    bench = next(cli._parser().parse_args([a.replace("{MODEL}", "m") for a in shlex.split(c)])
+    cmds = [m.group(1) for cell in _cells() for m in re.finditer(r'/bin/ibench ([^"]+)"', cell)]
+    bench = next(cli._parser().parse_args([re.sub(r"\{(\w+)\}", "1", a) for a in shlex.split(c)])
                  for c in cmds if c.startswith("bench"))
     assert (bench.requests, bench.warmup, bench.repeats, bench.concurrency) == (64, 20, 3, [1, 4, 16])
     assert (bench.cell, bench.tp, bench.provider, bench.precision) == ("short", 1, "kaggle", "fp16")
@@ -97,8 +95,9 @@ def test_the_notebook_runs_the_shape_that_d4_records():
 
 def test_the_notebook_clones_the_tag_that_landing_expects_and_zips_the_folder_landing_reads():
     source = "\n".join(_cells())
-    assert re.search(rf'^TAG = "{re.escape(N21.tag)}"', source, re.MULTILINE)
-    assert re.search(r"zip -qr /kaggle/working/n21_results\.zip results$", source, re.MULTILINE)
+    assert re.search(rf'^TAG = "{re.escape(notebook_tag(ROOT))}"', source, re.MULTILINE)
+    assert "--branch {TAG}" in source
+    assert re.search(r'run\("package", f"cd \{REPO\} && zip -qr \{WORK\}/n21_results\.zip results"', source)
 
 
 def test_the_notebook_writes_the_session_record_that_landing_requires():
@@ -107,24 +106,6 @@ def test_the_notebook_writes_the_session_record_that_landing_requires():
     assert "results/session.json" in source and "results/pip-freeze.txt" in source
     for key in (*SESSION_STR_KEYS, *SESSION_NUM_KEYS, "gpus"):
         assert re.search(rf'["\']{key}["\']\s*:', source), f"the notebook does not write session key {key}"
-
-
-@pytest.mark.parametrize("smi_cuda, want_spec, want_extra", [
-    ("12.2", "vllm==0.32.0", ["--extra-index-url https://wheels.vllm.ai/0.32.0/cu129", "--torch-backend=cu129"]),
-    ("12.9", "vllm==0.32.0", ["--torch-backend=cu129"]),
-    ("13.0", "vllm", []),
-])
-def test_the_vllm_version_follows_the_drivers_cuda_version(smi_cuda, want_spec, want_extra, monkeypatch, capsys):
-    """D-4.4, by running the notebook's own selection cells with a stand-in nvidia-smi."""
-    cells = _cells()
-    cuda_cell = next(c for c in cells if "CUDA Version" in c)
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=f"| CUDA Version: {smi_cuda} |"))
-    ns: dict = {}
-    exec(cells[0], ns)       # noqa: S102 - our own notebook, read from this repo
-    exec(cuda_cell, ns)      # noqa: S102
-    assert ns["VLLM_SPEC"] == want_spec
-    assert all(part in ns["EXTRA"] for part in want_extra) and (ns["EXTRA"] == "") == (not want_extra)
-    capsys.readouterr()
 
 
 # ---------------------------------------------------------------- L-13: retry, timeout and error, per metric
@@ -187,7 +168,7 @@ def test_gpu_sampling_covers_each_runs_warmup_as_well_as_its_measured_requests(t
 
     class Recorder:
         def __init__(self, reader, interval_s):
-            pass
+            self.t0_perf, self.t0_unix, self.failures, self.last_error = 0.0, 0.0, 0, ""
 
         def start(self):
             events.append("start")
@@ -196,18 +177,16 @@ def test_gpu_sampling_covers_each_runs_warmup_as_well_as_its_measured_requests(t
             events.append("stop")
             return []
 
-        last_error = ""
-
-    real = cli.run_closed_loop
+    real = cli.closed_loop
 
     async def spy(*args, **kwargs):
         events.append(f"run(warmup={len(kwargs['warmup'])})")
         return await real(*args, **kwargs)
 
-    monkeypatch.setattr(gpu, "detect_gpu", lambda: gpu.GpuInfo("Tesla T4", 1, "d", "c"))
-    monkeypatch.setattr(gpu, "default_reader", lambda: (lambda t: []))
+    monkeypatch.setattr(gpu, "detect_gpu", lambda *a, **k: gpu.GpuInfo("Tesla T4", 1, "d", "c", (0,), 1))
+    monkeypatch.setattr(gpu, "default_reader", lambda *a, **k: (lambda t: []))
     monkeypatch.setattr(gpu, "GpuSampler", Recorder)
-    monkeypatch.setattr(cli, "run_closed_loop", spy)
+    monkeypatch.setattr(cli, "closed_loop", spy)
     cli.main(["bench", "--engine", "mock", "--model", "m", "--cell", "short", "--concurrency", "1", "--requests", "2",
               "--warmup", "3", "--repeats", "2", "--results", str(tmp_path / "r"), "--repo-root", str(tmp_path)])
     assert events == ["start", "run(warmup=3)", "stop"] * 2

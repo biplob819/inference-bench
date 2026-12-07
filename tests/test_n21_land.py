@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from ibench import cli
+from ibench import land as land_mod
 from ibench.land import N21, Limits, land, render
 
 HERE = Path(__file__).resolve().parent
@@ -72,6 +73,9 @@ def _all_run_jsons(entries):
 
 
 def _run(zip_path, repo, tmp_parent, **kw):
+    if "contract" not in kw:
+        kw.setdefault("tag", maker.TAG)
+        kw.setdefault("sha", maker.SHA)
     return land(zip_path, repo, tmp_parent=tmp_parent, **kw)
 
 
@@ -257,7 +261,7 @@ def test_the_drafted_row_has_date_platform_hours_cost_and_every_run_id(repo, tmp
     cells = [c.strip() for c in res.log_row.strip().strip("|").split("|")]
     assert len(cells) == 7                                           # the table's seven columns
     assert cells[0] == "2000-01-02" and cells[1] == "Kaggle"
-    assert "T4" in cells[2] and "x2" in cells[2]
+    assert "T4" in cells[2] and "1 used of 2 on the host" in cells[2]      # GPUs used, then the host's
     assert cells[3] == "0.5" and cells[4] == "0"
     assert "PARTIAL" not in res.log_row
     for rid in res.run_ids:
@@ -382,7 +386,7 @@ def _short_requests(e):
 
 BREAKS = [
     ("git_sha is another commit", _each_run("git_sha", "f" * 40), "git_sha"),
-    ("git_sha is abbreviated", _each_run("git_sha", "0b5b9cd"), "git_sha"),
+    ("git_sha is abbreviated", _each_run("git_sha", maker.SHA[:7]), "git_sha"),
     ("git_sha is unknown", _each_run("git_sha", "unknown"), "git_sha"),
     ("one run has another git_sha", _one_run("git_sha", "a" * 40), "git_sha"),
     ("engine is the mock", _each_run("engine", "mock"), "engine"),
@@ -416,7 +420,7 @@ BREAKS = [
     ("session vllm differs from runs", _session("vllm", "9.9.9"), "vllm"),
     ("session field missing", _del_session("vllm"), "vllm"),
     ("failed_step has a wrong type", _session("failed_step", 7), "failed_step"),
-    ("prereg_sha is wrong", _session("prereg_sha", "0" * 64), "prereg_sha"),
+    ("prereg_sha256 is wrong", _session("prereg_sha256", "0" * 64), "prereg_sha256"),
     ("spread threshold is not the prereg's", _spread(lambda d: d.__setitem__("threshold_pct", 10.0)), "threshold"),
     ("spread.json disagrees with the raw runs", _spread(lambda d: d["configs"][next(iter(d["configs"]))].__setitem__("repeats", 99)),
      "spread.json"),
@@ -434,10 +438,11 @@ BREAKS = [
 def _precise(needle: str, name: str) -> str:
     """A bare field name also appears in other messages (session.json, layout); name the run.json message."""
     fields = {"git_sha", "engine", "simulated", "precision", "model", "provider", "prefix_cache", "engine_version",
-              "gpu_name", "driver", "cuda", "cell", "mode", "tp_size", "spec_decode", "gpu_count", "concurrency", "repeat"}
+              "gpu_name", "driver", "cuda", "cell", "mode", "tp_size", "spec_decode", "gpu_count", "concurrency", "repeat",
+              *RUN_PROVENANCE}
     if needle == "T4":
         return "run.json gpu_name is" if "session" not in name else needle
-    skip = ("session", "differs", "not in session", "type wrong", "manifest")
+    skip = ("session", "differs", "not in session", "type wrong", "manifest", "bench record")
     if needle in fields and not any(k in name for k in skip):
         return f"run.json {needle} is"
     return needle
@@ -463,10 +468,10 @@ def test_a_zip_with_several_breaks_lists_all_of_them(repo, tmp_parent, tmp_path)
     assert len(res.problems) >= 4
 
 
-def test_a_good_prereg_sha_in_the_session_is_accepted(good, repo, tmp_parent, tmp_path):
+def test_a_good_prereg_sha256_in_the_session_is_accepted(good, repo, tmp_parent, tmp_path):
     import hashlib
     sha = hashlib.sha256((repo / "docs" / "prereg.md").read_bytes()).hexdigest()
-    res = _run(_zip(tmp_path, _session("prereg_sha", sha)(good)), repo, tmp_parent, apply=False)
+    res = _run(_zip(tmp_path, _session("prereg_sha256", sha)(good)), repo, tmp_parent, apply=False)
     assert res.problems == [], res.problems
 
 
@@ -482,25 +487,26 @@ def test_the_prereg_sha_comes_from_the_commit_the_run_used_not_the_working_tree(
     sha = _git_repo_with_prereg(repo)
     committed = hashlib.sha256((repo / "docs" / "prereg.md").read_bytes()).hexdigest()
     (repo / "docs" / "prereg.md").write_text("changed after the run")
-    contract = dataclasses.replace(N21, git_sha=sha)
+    contract = dataclasses.replace(N21, git_sha=sha, tag=maker.TAG)
     monkeypatch.setattr(maker, "SHA", sha)
     entries = maker._build_entries.__wrapped__(tuple(maker.FULL), None, True, 0.5)    # uncached: carries this sha
+    entries = _session("prereg_sha256", committed)(entries)
     res = _run(_zip(tmp_path, entries), repo, tmp_parent, contract=contract, apply=False)
     assert res.problems == [], res.problems
     assert f"prereg sha256 {committed[:12]}" in res.log_row                    # the committed file, not the edited one
     assert any("differs from the version at commit" in w for w in res.warnings)
-    ok = _run(_zip(tmp_path, _session("prereg_sha", committed)(entries), name="b.zip"), repo, tmp_parent,
-              contract=contract, apply=False)
-    assert ok.problems == [], ok.problems
     working = hashlib.sha256((repo / "docs" / "prereg.md").read_bytes()).hexdigest()
-    bad = _run(_zip(tmp_path, _session("prereg_sha", working)(entries), name="c.zip"), repo, tmp_parent,
+    bad = _run(_zip(tmp_path, _session("prereg_sha256", working)(entries), name="c.zip"), repo, tmp_parent,
                contract=contract, apply=False)
-    assert _mentions(bad, "prereg_sha")
+    assert _mentions(bad, "prereg_sha256")
 
 
-def test_a_missing_prereg_sha_is_a_warning_not_a_problem(repo, tmp_parent):
-    res = _run(FIX / "n21_valid.zip", repo, tmp_parent, apply=False)
-    assert res.problems == [] and any("prereg_sha" in w for w in res.warnings)
+def test_a_missing_prereg_sha256_is_a_problem_and_only_a_warning_when_partial(repo, tmp_parent, tmp_path, good):
+    res = _run(_zip(tmp_path, _session("prereg_sha256", None)(good)), repo, tmp_parent, apply=False)
+    assert _mentions(res, "prereg_sha256")
+    partial = _session("prereg_sha256", None)(maker.build_entries(maker.PARTIAL, failed_step="bench"))
+    res = _run(_zip(tmp_path, partial, name="p.zip"), repo, tmp_parent, apply=False)
+    assert res.problems == [] and any("prereg_sha256" in w for w in res.warnings)
 
 
 def test_a_spread_that_fails_the_threshold_still_lands(repo, tmp_parent, tmp_path):
@@ -555,7 +561,7 @@ def test_a_partial_run_with_no_tables_still_lands(repo, tmp_parent, tmp_path):
 
 
 def test_the_failed_step_can_be_given_on_the_command_line(repo, tmp_parent, tmp_path):
-    """The v0.2.0 notebook cannot record a failure; the owner names the step when landing the partial zip."""
+    """A notebook that stopped before its session cell recorded no failure; the owner names the step."""
     e = maker.build_entries(maker.PARTIAL)
     res = _run(_zip(tmp_path, e), repo, tmp_parent, failed_step="bench cell died at repeat 1")
     assert res.problems == [] and res.partial and "bench cell died" in res.log_row
@@ -613,39 +619,158 @@ def test_the_partial_report_says_partial(repo, tmp_parent):
 
 
 def test_ibench_land_exit_codes_and_output(repo, tmp_path, capsys):
-    assert cli.main(["land", str(FIX / "n21_valid.zip"), "--repo-root", str(repo)]) == 0
+    assert cli.main(["land", str(FIX / "n21_valid.zip"), "--repo-root", str(repo), *PIN]) == 0
     out = capsys.readouterr().out
     assert out.startswith("PASS") and "node_converge.py N2.1" in out
     assert (repo / "results" / "spread.json").is_file()
-    assert cli.main(["land", str(FIX / "n21_traversal.zip"), "--repo-root", str(repo)]) == 1
+    assert cli.main(["land", str(FIX / "n21_traversal.zip"), "--repo-root", str(repo), *PIN]) == 1
     assert capsys.readouterr().out.startswith("REFUSED")
 
 
 def test_ibench_land_check_only_and_failed_step_flags(repo, capsys, tmp_path):
-    assert cli.main(["land", str(FIX / "n21_valid.zip"), "--repo-root", str(repo), "--check-only"]) == 0
+    assert cli.main(["land", str(FIX / "n21_valid.zip"), "--repo-root", str(repo), "--check-only", *PIN]) == 0
     assert not (repo / "results").exists()
     capsys.readouterr()
     short = maker.write_zip(tmp_path / "short.zip", maker.build_entries(maker.PARTIAL))
-    assert cli.main(["land", str(short), "--repo-root", str(repo)]) == 1                 # short, no failed step
-    assert cli.main(["land", str(short), "--repo-root", str(repo), "--failed-step", "x y"]) == 0
+    assert cli.main(["land", str(short), "--repo-root", str(repo), *PIN]) == 1           # short, no failed step
+    assert cli.main(["land", str(short), "--repo-root", str(repo), "--failed-step", "x y", *PIN]) == 0
     assert json.loads((repo / "results" / "partial.json").read_text())["failed_step"] == "x y"
 
 
 def test_a_local_tag_that_moved_is_refused(repo, tmp_parent):
-    for cmd in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["tag", "v0.2.0"]):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *cmd], cwd=repo, check=True)
+    _git(repo, ["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["tag", maker.TAG])
     res = _run(FIX / "n21_valid.zip", repo, tmp_parent)
-    assert not res.landed and _mentions(res, "local tag v0.2.0")
+    assert not res.landed and _mentions(res, f"local tag {maker.TAG}") and _mentions(res, "the tag moved")
 
 
 def test_the_contract_defaults_are_the_n21_run():
-    assert N21.git_sha.startswith("0b5b9cd") and len(N21.git_sha) == 40
-    assert N21.tag == "v0.2.0" and N21.threshold_pct == 5.0 and N21.concurrency == (1, 4, 16) and N21.repeats == 3
+    """The expected commit is not baked in: it comes from the notebook's tag (or --tag / --sha) at landing time."""
+    assert N21.git_sha is None and N21.tag is None
+    assert N21.threshold_pct == 5.0 and N21.concurrency == (1, 4, 16) and N21.repeats == 3
+    assert N21.revision == "7ae557604adf67be50417f59c2c2f167def9a775" and N21.gpus_used == 1
+    assert json.loads(N21.sampling) == json.loads(maker.SAMPLING)
+    assert land_mod.notebook_tag(ROOT) == maker.TAG
     prereg = (ROOT / "docs" / "prereg.md").read_text()
     assert "within 5%" in prereg                              # the threshold the tool checks is the prereg's
-    tag = subprocess.run(["git", "rev-parse", "--verify", "-q", "v0.2.0^{commit}"], cwd=ROOT, capture_output=True, text=True, check=False)
-    if tag.returncode == 0:
-        assert tag.stdout.strip() == N21.git_sha              # in a clone without the tag this is skipped silently
+
+
+# ---------------------------------------------------------------- which commit the run must report
+
+PIN = ["--tag", maker.TAG, "--sha", maker.SHA]
+
+
+def _git(repo, *cmds):
+    for cmd in cmds:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *cmd], cwd=repo, check=True,
+                       capture_output=True)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _tagged_repo(repo, monkeypatch, tag=maker.TAG, notebook_tag=maker.TAG):
+    """A checkout holding the notebook (its TAG constant set to notebook_tag), committed and tagged `tag`, and a
+    fixture zip whose runs report that commit."""
+    nb = json.loads((ROOT / "notebooks" / "kaggle" / "n21_first_gpu_run.ipynb").read_text())
+    for cell in nb["cells"]:
+        cell["source"] = [ln.replace(f'TAG = "{maker.TAG}"', f'TAG = "{notebook_tag}"') for ln in cell["source"]]
+    (repo / "notebooks" / "kaggle").mkdir(parents=True)
+    (repo / "notebooks" / "kaggle" / "n21_first_gpu_run.ipynb").write_text(json.dumps(nb))
+    sha = _git(repo, ["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["tag", tag])
+    monkeypatch.setattr(maker, "SHA", sha)
+    entries = maker._build_entries.__wrapped__(tuple(maker.FULL), None, True, 0.5)
+    return sha, _edit_json(entries, "results/session.json", lambda d: d.__setitem__("tag", notebook_tag))
+
+
+def test_the_expected_commit_is_the_notebooks_tag_in_this_checkout(repo, tmp_parent, tmp_path, monkeypatch):
+    sha, entries = _tagged_repo(repo, monkeypatch)
+    res = land(_zip(tmp_path, entries), repo, tmp_parent=tmp_parent, apply=False)
+    assert res.problems == [], res.problems
+    assert f"git {sha[:7]} (tag {maker.TAG})" in res.log_row
+
+
+def test_the_tag_can_be_named_on_the_command_line(repo, tmp_parent, tmp_path, monkeypatch, capsys):
+    _, entries = _tagged_repo(repo, monkeypatch, tag="v9.9.9-test", notebook_tag="v9.9.9-test")
+    z = _zip(tmp_path, entries)
+    assert cli.main(["land", str(z), "--repo-root", str(repo), "--check-only", "--tag", "v9.9.9-test"]) == 0
+    assert "tag v9.9.9-test" in capsys.readouterr().out
+
+
+def test_a_tag_missing_from_the_checkout_is_refused_and_says_how_to_fix_it(repo, tmp_parent, tmp_path, monkeypatch):
+    _, entries = _tagged_repo(repo, monkeypatch, tag="other-tag")
+    res = land(_zip(tmp_path, entries), repo, tmp_parent=tmp_parent, apply=False)
+    assert _mentions(res, f"tag {maker.TAG} is not in this checkout") and _mentions(res, "--sha")
+
+
+def test_no_notebook_and_no_tag_is_refused(repo, tmp_parent):
+    res = land(FIX / "n21_valid.zip", repo, tmp_parent=tmp_parent, apply=False)
+    assert _mentions(res, "no TAG") and not res.landed
+
+
+@pytest.mark.parametrize("sha", ["0b5b9cd", "g" * 40, "F" * 40 + "0"])
+def test_a_sha_that_is_not_40_hex_characters_is_refused(sha, repo, tmp_parent):
+    res = land(FIX / "n21_valid.zip", repo, tmp_parent=tmp_parent, tag=maker.TAG, sha=sha, apply=False)
+    assert _mentions(res, "40 lowercase hex")
+
+
+def test_a_session_commit_that_is_not_the_expected_one_is_refused(good, repo, tmp_parent, tmp_path):
+    res = _run(_zip(tmp_path, _session("commit", "e" * 40)(good)), repo, tmp_parent, apply=False)
+    assert _mentions(res, "session.json: commit")
+
+
+# ---------------------------------------------------------------- the contract test refuses what it promises (L-10)
+
+def _landed(repo, tmp_parent, monkeypatch):
+    res = _run(FIX / "n21_valid.zip", repo, tmp_parent)
+    assert res.landed, res.problems
+    log = repo / "docs" / "compute-log.md"
+    log.write_text(log.read_text().rstrip("\n") + "\n" + res.log_row + "\n")
+    monkeypatch.setattr(first_run, "ROOT", repo)
+    monkeypatch.setattr(first_run, "RESULTS", repo / "results")
+    first_run.test_first_gpu_run_is_committed_with_its_spread_report()      # the intact tree passes
+    return repo / "results"
+
+
+def _rebuild(results):
+    from ibench.results import build
+    from ibench.spread import spread_report
+    build(results)
+    spread_report(results, threshold_pct=5.0, expect_concurrency=(1, 4, 16), min_repeats=3)
+
+
+def test_the_contract_test_fails_a_run_without_gpu_samples(repo, tmp_parent, monkeypatch):
+    results = _landed(repo, tmp_parent, monkeypatch)
+    (results / "raw" / maker.run_id_for(4, 1) / "gpu.jsonl").unlink()
+    _rebuild(results)
+    with pytest.raises(AssertionError, match="no GPU samples"):
+        first_run.test_first_gpu_run_is_committed_with_its_spread_report()
+
+
+@pytest.mark.parametrize("old, new", [(b"enable_prefix_caching=False", b"enable_prefix_caching=True"),
+                                      (b"enable_prefix_caching=False", b""),
+                                      (b"revision=7ae5", b"revision=main-")])
+def test_the_contract_test_fails_an_engine_log_that_does_not_show_the_settings(old, new, repo, tmp_parent, monkeypatch):
+    results = _landed(repo, tmp_parent, monkeypatch)
+    log = next((results / "logs").glob("*.log"))
+    log.write_bytes(log.read_bytes().replace(old, new))
+    with pytest.raises(AssertionError):
+        first_run.test_first_gpu_run_is_committed_with_its_spread_report()
+
+
+@pytest.mark.parametrize("conc, rep_", [(1, 2), (4, 0), (16, 1)])
+def test_the_contract_test_fails_when_any_level_x_repeat_is_missing(conc, rep_, repo, tmp_parent, monkeypatch):
+    import shutil
+    results = _landed(repo, tmp_parent, monkeypatch)
+    shutil.rmtree(results / "raw" / maker.run_id_for(conc, rep_))
+    _rebuild(results)
+    with pytest.raises(AssertionError, match="missing level x repeat"):
+        first_run.test_first_gpu_run_is_committed_with_its_spread_report()
+
+
+def test_the_contract_test_fails_a_spread_report_judged_on_fewer_levels(repo, tmp_parent, monkeypatch):
+    from ibench.spread import spread_report
+    results = _landed(repo, tmp_parent, monkeypatch)
+    spread_report(results, threshold_pct=5.0, expect_concurrency=(1, 4), min_repeats=3)
+    with pytest.raises(AssertionError):
+        first_run.test_first_gpu_run_is_committed_with_its_spread_report()
 
 
 # ---------------------------------------------------------------- one case per key of every set a guard loops over (L-14)
@@ -672,6 +797,67 @@ def _gpu_name_s(e):
     return _edit_json(e, "results/session.json", lambda d: d.__setitem__("gpus", ["Tesla T4, 000.00-fixture", "T4"]))
 
 
+RUN_PROVENANCE = ("model_revision", "max_model_len", "gpu_memory_utilization", "generation_config", "prefix_cache_flag",
+                  "engine_extra_args", "api", "sampling", "warmup_requests", "requests", "workload_version", "gpu_index",
+                  "host_gpu_count", "warmup_failed", "stop_reason", "measured_t0_unix", "sampler_t0_unix",
+                  "measured_offset_s", "gpu_sampler_error", "gpu_sampler_failures")
+RUN_PROVENANCE_BREAKS = (
+    ("model_revision", "main"), ("max_model_len", 2048), ("gpu_memory_utilization", 0.9), ("generation_config", "auto"),
+    ("prefix_cache_flag", "--enable-prefix-caching"), ("engine_extra_args", '["--seed=1"]'), ("api", "chat"),
+    ("sampling", maker.SAMPLING.replace('"repetition_penalty": 1.0', '"repetition_penalty": 1.1')),
+    ("warmup_requests", 0), ("requests", 63), ("workload_version", 2), ("gpu_index", "1"), ("host_gpu_count", 0),
+    ("stop_reason", "deadline reached"), ("measured_t0_unix", None), ("sampler_t0_unix", None),
+    ("measured_offset_s", None), ("warmup_failed", None))
+SESSION_STR = ("provider", "tag", "commit", "model", "model_revision", "vllm_spec", "kernel_python", "vllm", "torch",
+               "torch_cuda", "venv_python", "prereg_sha256", "cuda_visible_devices", "started_at", "finished_at",
+               "bench_stop_reason")
+SESSION_NUM = ("driver_cuda", "session_hours", "deadline_s")
+COMMAND_PAIRS = (("--generation-config", "vllm"), ("--revision", maker.REVISION), ("--no-enable-prefix-caching",),
+                 ("--dtype", "float16"), ("--tensor-parallel-size", "1"), ("--max-model-len", "4096"),
+                 ("--gpu-memory-utilization", "0.85"))
+
+
+def _del_each_run(field):
+    def go(e):
+        out = dict(e)
+        for name in _all_run_jsons(e):
+            out = _edit_json(out, name, lambda d: d.pop(field))
+        return out
+    return go
+
+
+def _bench_record_name(e):
+    return next(k for k in e if k.endswith("-vllm.json"))
+
+
+def _record(fn):
+    return lambda e: _edit_json(e, _bench_record_name(e), fn)
+
+
+def _both_commands(e, fn):
+    return _record(lambda d: d.__setitem__("engine_command", fn(d["engine_command"])))(
+        _edit_json(e, "results/session.json", lambda d: d.__setitem__("engine_command", fn(d["engine_command"]))))
+
+
+def _command_without(pair):
+    def drop(cmd):
+        i = cmd.index(pair[0])
+        return cmd[:i] + cmd[i + len(pair):]
+    return lambda e: _both_commands(e, drop)
+
+
+def _command_plus(arg):
+    return lambda e: _both_commands(e, lambda cmd: [*cmd, arg])
+
+
+def _log(old, new):
+    def go(e):
+        name = next(k for k in e if k.endswith(".log"))
+        assert old in e[name]
+        return {**e, name: e[name].replace(old, new)}
+    return go
+
+
 FIELD_BREAKS = (
     [(f"engine_version={v!r}", _each_run("engine_version", v), "engine_version") for v in ("", "unknown", "n/a", "  ")]
     + [(f"driver={v!r}", _each_run("driver", v), "driver") for v in ("", "unknown", "n/a")]
@@ -679,6 +865,7 @@ FIELD_BREAKS = (
     + [("cell", _each_run("cell", "long"), "cell"), ("mode", _each_run("mode", "open"), "mode"),
        ("tp_size", _each_run("tp_size", 2), "tp_size"), ("spec_decode", _each_run("spec_decode", "ngram"), "spec_decode"),
        ("gpu_count", _each_run("gpu_count", 0), "gpu_count"),
+       ("gpu_count is the host's two", _each_run("gpu_count", 2), "gpu_count"),
        ("concurrency not in the grid", _each_run("concurrency", 2), "concurrency"),
        ("repeat out of range", _one_run("repeat", 3), "repeat"),
        ("run.json not JSON", lambda e: {**e, _all_run_jsons(e)[0]: b"{"}, "run.json"),
@@ -735,13 +922,41 @@ FIELD_BREAKS = (
        ("session driver_cuda a string", _session("driver_cuda", "12.6"), "driver_cuda"),
        ("session_hours a bool", _session("session_hours", True), "session_hours")]
     + [(f"session key {k} missing", _del_session(k), k)
-       for k in ("provider", "tag", "model", "vllm_spec", "kernel_python", "vllm", "torch", "torch_cuda", "venv_python",
-                 "finished_at", "driver_cuda", "session_hours", "gpus")]
-    + [(f"session key {k} is a number", _session(k, 7), "must be a non-empty string")
-       for k in ("provider", "tag", "model", "vllm_spec", "kernel_python", "vllm", "torch", "torch_cuda", "venv_python",
-                 "finished_at")]
-    + [(f"session key {k} empty", _session(k, " "), k)
-       for k in ("vllm_spec", "kernel_python", "vllm", "torch", "torch_cuda", "venv_python")]
+       for k in (*SESSION_STR, *SESSION_NUM, "gpus", "engine_command", "failed_step", "error", "error_tail")]
+    + [(f"session key {k} is a number", _session(k, 7), "must be a non-empty string") for k in SESSION_STR]
+    + [(f"session key {k} empty", _session(k, " "), k) for k in SESSION_STR]
+    + [(f"session key {k} is null", _session(k, None), k) for k in (*SESSION_STR, *SESSION_NUM)]
+    + [(f"run.json {k} missing", _del_each_run(k), k) for k in RUN_PROVENANCE]
+    + [(f"run.json {k} wrong", _each_run(k, v), k) for k, v in RUN_PROVENANCE_BREAKS]
+    + [(f"engine_command without {' '.join(pair)}", _command_without(pair), "engine_command") for pair in COMMAND_PAIRS]
+    + [("engine_command turns prefix caching on", _command_plus("--enable-prefix-caching"), "engine_command"),
+       ("session engine_command is not a list", _session("engine_command", "python -m vllm"), "engine_command"),
+       ("session engine_command differs from the bench record", _record(lambda d: d["engine_command"].append("--seed=1")),
+        "differs from the bench record"),
+       ("bench record stopped early", lambda e: _session("bench_stop_reason", "deadline reached")(
+           _record(lambda d: d.__setitem__("stop_reason", "deadline reached"))(e)), "bench record stop_reason"),
+       ("bench record is not an object", lambda e: {**e, _bench_record_name(e): b"[]"}, "not an object with an engine_command"),
+       ("bench record command lacks a flag (no session command)", lambda e: _del_session("engine_command")(
+           _record(lambda d: d["engine_command"].remove("--no-enable-prefix-caching"))(e)), "bench record engine_command lacks"),
+       ("engine log shows prefix caching on as well", _log(b"fixture engine log", b"enable_prefix_caching=True"),
+        "shows enable_prefix_caching=True"),
+       ("bench record names other runs", _record(lambda d: d["run_ids"].pop()), "run_ids"),
+       ("bench record planned other runs", _record(lambda d: d.__setitem__("planned_runs", 8)), "planned_runs"),
+       ("bench record missing", lambda e: {k: v for k, v in e.items() if not k.endswith("-vllm.json")}, "bench record"),
+       ("bench record not JSON", lambda e: {**e, next(k for k in e if k.endswith("-vllm.json")): b"{"}, "bench record"),
+       ("two bench records", lambda e: {**e, "results/logs/x-vllm.json": e[next(k for k in e if k.endswith("-vllm.json"))]},
+        "one bench record"),
+       ("session bench_stop_reason differs", _session("bench_stop_reason", "deadline reached"), "bench_stop_reason"),
+       ("session commit wrong", _session("commit", "e" * 40), "session.json: commit"),
+       ("session model_revision wrong", _session("model_revision", "main"), "model_revision"),
+       ("session cuda_visible_devices two gpus", _session("cuda_visible_devices", "0,1"), "cuda_visible_devices"),
+       ("engine log shows prefix caching on", _log(b"enable_prefix_caching=False", b"enable_prefix_caching=True"),
+        "enable_prefix_caching"),
+       ("engine log never says prefix caching", _log(b"enable_prefix_caching=False", b""), "enable_prefix_caching"),
+       ("engine log shows another revision", _log(b"revision=7ae5", b"revision=main-"), "revision="),
+       ("gpu sampler failed in a run", _one_run("gpu_sampler_error", "OSError: nvidia-smi went away"),
+        "nvidia-smi went away"),
+       ("gpu sampler failures counted", _one_run("gpu_sampler_failures", 2), "gpu_sampler_failures")]
     + [("no layout results/ at all", lambda e: {k.replace("results/", "res/", 1): v for k, v in e.items()}, "layout")]
 )
 
@@ -779,3 +994,84 @@ def test_each_path_rule_is_a_problem_on_its_own(name, good, repo, tmp_parent, tm
 def test_a_zip_without_a_results_folder_is_refused(repo, tmp_parent, tmp_path):
     res = _run(_zip(tmp_path, {}, extra=[(maker.raw_info("results/"), b"")]), repo, tmp_parent)
     assert res.problems
+
+
+# ---------------------------------------------------------------- a partial session: missing facts are warnings
+
+def test_a_partial_session_with_unknown_versions_lands_with_warnings(repo, tmp_parent, tmp_path):
+    e = maker.build_entries(maker.PARTIAL, failed_step="setup")
+    for key in ("vllm", "torch", "torch_cuda", "venv_python", "prereg_sha256", "driver_cuda", "engine_command"):
+        e = _session(key, None)(e)
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert res.problems == [], res.problems
+    assert any("vllm" in w for w in res.warnings) and any("engine_command" in w for w in res.warnings)
+
+
+def test_a_partial_run_without_gpu_samples_lands_with_the_stored_sampler_error_as_a_warning(repo, tmp_parent, tmp_path):
+    e = maker.build_entries(maker.PARTIAL, failed_step="bench")
+    e = _one_run("gpu_sampler_error", "OSError: nvidia-smi went away")(e)
+    e = {k: v for k, v in e.items() if not (k.endswith("gpu.jsonl") and "-c1-r0-" in k)}
+    e = {k: v for k, v in e.items() if not k.startswith("results/tidy/") and k not in ("results/manifest.json",
+                                                                                          "results/spread.json")}
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert res.problems == [], res.problems
+    assert any("the run stored the sampler error: OSError: nvidia-smi went away" in w for w in res.warnings)
+
+
+def test_a_full_run_without_gpu_samples_names_the_stored_sampler_error(repo, tmp_parent, tmp_path, good):
+    e = _edit_runs(good, {"-c1-r0-": ("gpu_sampler_error", "OSError: nvidia-smi went away")})
+    e = {k: v for k, v in e.items() if not (k.endswith("gpu.jsonl") and "-c1-r0-" in k)}
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert _mentions(res, "the run stored the sampler error: OSError: nvidia-smi went away")
+    assert _mentions(res, "--failed-step")
+
+
+def test_a_partial_session_command_without_a_bench_record_is_still_checked(repo, tmp_parent, tmp_path):
+    e = maker.build_entries(maker.PARTIAL, failed_step="bench")
+    e = {k: v for k, v in e.items() if not k.endswith("-vllm.json")}
+    e = _edit_json(e, "results/session.json", lambda d: d["engine_command"].remove("--no-enable-prefix-caching"))
+    res = _run(_zip(tmp_path, e), repo, tmp_parent, apply=False)
+    assert _mentions(res, "session.json: engine_command lacks --no-enable-prefix-caching")
+    assert any("no bench record" in w for w in res.warnings)
+
+
+def test_warmup_failures_are_published_as_a_warning(repo, tmp_parent, tmp_path, good):
+    res = _run(_zip(tmp_path, _rebuilt_tables(_one_run("warmup_failed", 3)(good))), repo, tmp_parent, apply=False)
+    assert res.problems == [] and any("warm-up" in w and "3" in w for w in res.warnings)
+
+
+def test_a_failed_request_lands_but_makes_its_level_unjudged(repo, tmp_parent, tmp_path):
+    e = maker.build_entries()
+    name = next(k for k in sorted(e) if k.endswith("requests.jsonl"))
+    rows = [json.loads(ln) for ln in e[name].decode().splitlines()]
+    rows[0].update(ok=False, error="ReadTimeout: timed out", ttft_ms=None, e2e_ms=None, itl_ms_mean=None,
+                   itl_ms_p95=None, tpot_ms=None, output_tokens=0)
+    e[name] = "".join(json.dumps(r) + "\n" for r in rows).encode()
+    e = _rebuilt_tables(e)
+    res = _run(_zip(tmp_path, e), repo, tmp_parent)
+    assert res.problems == [] and res.landed, res.problems
+    spread = json.loads((repo / "results" / "spread.json").read_text())
+    assert spread["all_pass"] is False and spread["unjudged"] == 1
+    assert "spread FAIL" in res.log_row and "1 unjudged" in res.log_row
+
+
+def _rebuilt_tables(e):
+    """Re-derive the tidy tables, manifest and spread from edited raw files, as the notebook would have."""
+    import tempfile
+
+    from ibench.results import build
+    from ibench.spread import spread_report
+    out = dict(e)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "results"
+        for k, v in e.items():
+            if k.startswith("results/raw/"):
+                (root / k[len("results/"):]).parent.mkdir(parents=True, exist_ok=True)
+                (root / k[len("results/"):]).write_bytes(v)
+        manifest = build(root)
+        spread_report(root, threshold_pct=5.0, expect_concurrency=(1, 4, 16), min_repeats=3)
+        out["results/manifest.json"] = (root / "manifest.json").read_bytes()
+        out["results/spread.json"] = (root / "spread.json").read_bytes()
+        for t in manifest["tables"].values():
+            out[f"results/{t['path']}"] = (root / t["path"]).read_bytes()
+    return out

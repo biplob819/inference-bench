@@ -3,10 +3,14 @@
 The zip is untrusted input. It is inspected before anything is written, extracted by this module's own streaming
 loop (never `extractall`) into a fresh temp folder, and only read as data afterwards: JSON, JSONL and parquet are
 parsed, nothing in it is imported or run. The tool never commits, never edits a catalog row or the compute log, and
-never pushes: it copies results in and prints a drafted compute-log row and the next commands (N2.1, D-4).
+never pushes: it copies results in and prints a drafted compute-log row and the next commands (N2.1, D-4, D-5).
+
+The commit the runs must report is not baked in. It is the commit of the tag the notebook clones (its TAG constant,
+or --tag), resolved in this checkout, or --sha (D-7).
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import math
@@ -22,7 +26,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .results import GPU_FIELDS, REQUEST_FIELDS, RUN_FIELDS, ResultsError, build, check_raw_row
+from .results import GPU_FIELDS, REQUEST_FIELDS, RUN_FIELDS, RUN_OPTIONAL, ResultsError, build, check_raw_row
 from .schema import SCHEMA_VERSION
 from .spread import spread_report
 
@@ -40,13 +44,27 @@ class Limits:
     max_name_len: int = 200
 
 
+NOTEBOOK = Path("notebooks") / "kaggle" / "n21_first_gpu_run.ipynb"
+SAMPLING = ('{"frequency_penalty": 0.0, "ignore_eos": true, "min_p": 0.0, "presence_penalty": 0.0, '
+            '"repetition_penalty": 1.0, "temperature": 0.0, "top_k": -1, "top_p": 1.0}')
+
+
 @dataclass(frozen=True)
 class Contract:
-    """What the first N2.1 run must look like (spec, D-4, tag v0.2.0)."""
-    tag: str = "v0.2.0"
-    git_sha: str = "0b5b9cd02d2704ef7525c46b436f654a007efb70"
+    """What the first N2.1 run must look like (spec, D-4, D-6, D-7). tag and git_sha are resolved when landing."""
+    tag: str | None = None
+    git_sha: str | None = None
     engine: str = "vllm"
     model: str = "Qwen/Qwen2.5-0.5B-Instruct"
+    revision: str = "7ae557604adf67be50417f59c2c2f167def9a775"
+    gpus_used: int = 1
+    cuda_visible_devices: str = "0"
+    max_model_len: int = 4096
+    gpu_memory_utilization: float = 0.85
+    warmup: int = 20
+    api: str = "completions"
+    sampling: str = SAMPLING
+    workload_version: int = 1
     precision: str = "fp16"
     cell: str = "short"
     provider: str = "kaggle"
@@ -59,6 +77,12 @@ class Contract:
     @property
     def expected_runs(self) -> int:
         return len(self.concurrency) * self.repeats
+
+    def command_pairs(self) -> tuple[tuple[str, ...], ...]:
+        """Flags (with their value) the engine command must carry."""
+        return (("--generation-config", "vllm"), ("--revision", self.revision), ("--no-enable-prefix-caching",),
+                ("--dtype", "float16"), ("--tensor-parallel-size", "1"), ("--max-model-len", str(self.max_model_len)),
+                ("--gpu-memory-utilization", f"{self.gpu_memory_utilization:g}"))
 
 
 N21 = Contract()
@@ -78,14 +102,16 @@ class LandResult:
     expected_runs: int = 0
 
 
-# What the Kaggle notebook writes to results/session.json (a test keeps this list and the notebook in step).
-SESSION_STR_KEYS = ("provider", "tag", "model", "vllm_spec", "kernel_python", "vllm", "torch", "torch_cuda",
-                    "venv_python", "finished_at")
-SESSION_NUM_KEYS = ("driver_cuda", "session_hours")
+# What the Kaggle notebook writes to results/session.json (tests/test_n21_notebook.py runs that cell and checks it).
+SESSION_STR_KEYS = ("provider", "tag", "commit", "model", "model_revision", "vllm_spec", "kernel_python", "vllm",
+                    "torch", "torch_cuda", "venv_python", "prereg_sha256", "cuda_visible_devices", "started_at",
+                    "finished_at", "bench_stop_reason")
+SESSION_NUM_KEYS = ("driver_cuda", "session_hours", "deadline_s")
+SESSION_NULLABLE_KEYS = ("failed_step", "error", "error_tail")      # present always; null when nothing failed
 _RID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
 _FILE_RE = re.compile(
     rf"^results/(?:(?:manifest|spread|session)\.json|pip-freeze\.txt|tidy/(?:runs|requests|gpu_samples)\.parquet"
-    rf"|logs/[A-Za-z0-9][A-Za-z0-9._-]*\.log|raw/{_RID}/(?:run\.json|requests\.jsonl|gpu\.jsonl))$")
+    rf"|logs/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:log|json)|raw/{_RID}/(?:run\.json|requests\.jsonl|gpu\.jsonl))$")
 _DIR_RE = re.compile(rf"^results/(?:raw/|tidy/|logs/|raw/{_RID}/)?$")
 _RAW_RE = re.compile(rf"^results/raw/({_RID})/")
 _TIDY = ("runs", "requests", "gpu_samples")
@@ -143,8 +169,8 @@ def _header_problems(infos: list[zipfile.ZipInfo], limits: Limits, zip_size: int
             problems.append(f"'{shown}': compression ratio {info.file_size // info.compress_size}:1 "
                             f"is over {limits.max_ratio}:1 (zip bomb?)")
         if why is None and not (_DIR_RE.match(name) if name.endswith("/") else _FILE_RE.match(name)):
-            problems.append(f"'{shown}' is outside the expected layout (results/ with raw/, tidy/, logs/, "
-                            "manifest.json, spread.json, session.json, pip-freeze.txt)")
+            problems.append(f"'{shown}' is outside the expected layout (results/ with raw/, tidy/, logs/*.log and "
+                            "*.json, manifest.json, spread.json, session.json, pip-freeze.txt)")
     return problems
 
 
@@ -230,7 +256,7 @@ def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool) -> tuple
         if run is None:
             continue
         try:
-            check_raw_row(run, RUN_FIELDS, f"{label}/run.json")
+            check_raw_row(run, RUN_FIELDS, f"{label}/run.json", RUN_OPTIONAL)
         except ResultsError as exc:
             problems.append(str(exc))
             continue
@@ -248,7 +274,13 @@ def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool) -> tuple
         gpu = _load_jsonl(d / "gpu.jsonl", f"{label}/gpu.jsonl", problems) if (d / "gpu.jsonl").is_file() else []
         if gpu is not None:
             if not gpu:
-                problems.append(f"{label}/gpu.jsonl is missing or empty (GPU samples belong to every run)")
+                why = run.get("gpu_sampler_error")
+                text = (f"{label}/gpu.jsonl is missing or empty (GPU samples belong to every run)"
+                        + (f"; the run stored the sampler error: {why}" if isinstance(why, str) else ""))
+                if partial:
+                    res.warnings.append(text)
+                else:
+                    problems.append(text + "; if the session failed, land it as partial with --failed-step TEXT")
             for n, row in enumerate(gpu, 1):
                 try:
                     check_raw_row(row, GPU_FIELDS, f"{label}/gpu.jsonl:{n}")
@@ -259,8 +291,13 @@ def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool) -> tuple
                     problems.append(f"{label}/gpu.jsonl:{n}: row belongs to run {row['run_id']!r}")
                     break
     if failed_requests:
-        res.warnings.append(f"{failed_requests} failed request(s) in {failed_runs} run(s): kept in the results and "
-                            "counted per run, never dropped (D-4)")
+        res.warnings.append(f"{failed_requests} failed request(s) in {failed_runs} run(s): kept in the results, "
+                            "counted per run, and each makes its run invalid and its level unjudged (D-6)")
+    warm = [(r["run_id"], r.get("warmup_failed")) for r in runs if _is_num(r.get("warmup_failed"))
+            and r.get("warmup_failed") > 0]
+    if warm:
+        res.warnings.append(f"{sum(n for _, n in warm)} failed warm-up request(s) in {len(warm)} run(s) "
+                            f"({', '.join(rid for rid, _ in warm[:2])}): published in run.json warmup_failed")
     _check_provenance(runs, c, res)
     _check_shape(runs, c, res, partial)
     return runs, {}
@@ -312,11 +349,46 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult) -> None:
     _grouped(p, "engine_version", bad_values("engine_version", lambda v: v.strip() not in ("", "unknown", "n/a")),
              "the engine's real version")
     _grouped(p, "gpu_name", bad_values("gpu_name", lambda v: c.gpu_marker in v), f"a {c.gpu_marker} (not 'none')")
-    _grouped(p, "gpu_count", bad_values("gpu_count", lambda v: v >= 1), ">= 1")
+    _grouped(p, "gpu_count", bad_values("gpu_count", lambda v: v == c.gpus_used), f"{c.gpus_used} (GPUs used)")
     _grouped(p, "driver", bad_values("driver", lambda v: v.strip() not in ("", "n/a", "unknown")), "a driver version")
     _grouped(p, "cuda", bad_values("cuda", lambda v: v.strip() not in ("", "n/a", "unknown")), "a CUDA version")
     _grouped(p, "concurrency", bad_values("concurrency", lambda v: v in c.concurrency), str(list(c.concurrency)))
     _grouped(p, "repeat", bad_values("repeat", lambda v: 0 <= v < c.repeats), f"0..{c.repeats - 1}")
+    missing = {k: [r["run_id"] for r in runs if k not in r] for k in sorted(RUN_OPTIONAL)}
+    for key, rids in missing.items():
+        if rids:
+            p.append(f"run.json {key} is missing in {len(rids)} run(s) ({', '.join(rids[:2])}"
+                     f"{'...' if len(rids) > 2 else ''}): the v0.2.1 bench records it")
+    have = [r for r in runs if all(k in r for k in RUN_OPTIONAL)]
+
+    def check(field_: str, ok, want: str, into: list[str] = p) -> None:
+        out: dict[str, list[str]] = {}
+        for r in have:
+            if not ok(r[field_]):
+                out.setdefault(repr(r[field_]), []).append(r["run_id"])
+        _grouped(into, field_, out, want)
+
+    check("model_revision", lambda v: v == c.revision, repr(c.revision))
+    check("max_model_len", lambda v: v == c.max_model_len, str(c.max_model_len))
+    check("gpu_memory_utilization", lambda v: v == c.gpu_memory_utilization, str(c.gpu_memory_utilization))
+    check("generation_config", lambda v: v == "vllm", "'vllm' (vLLM's neutral defaults, D-7)")
+    check("prefix_cache_flag", lambda v: v == "--no-enable-prefix-caching", "'--no-enable-prefix-caching'")
+    check("engine_extra_args", lambda v: v == "[]", "'[]' (every engine setting is a recorded flag)")
+    check("api", lambda v: v == c.api, repr(c.api))
+    check("sampling", lambda v: v == c.sampling, c.sampling)
+    check("warmup_requests", lambda v: v == c.warmup, str(c.warmup))
+    check("requests", lambda v: v == c.requests, str(c.requests))
+    check("workload_version", lambda v: v == c.workload_version, str(c.workload_version))
+    check("gpu_index", lambda v: v == c.cuda_visible_devices, repr(c.cuda_visible_devices))
+    check("host_gpu_count", lambda v: isinstance(v, int) and v >= c.gpus_used, f">= {c.gpus_used}")
+    check("warmup_failed", lambda v: isinstance(v, int), "a count")
+    check("stop_reason", lambda v: v == "completed", "'completed'")
+    for key in ("measured_t0_unix", "sampler_t0_unix", "measured_offset_s"):
+        check(key, _is_num, "a number (GPU samples and requests on one clock, D-7)")
+    # A partial session publishes its sampler trouble, labelled; a complete one may not have any.
+    sampler = res.warnings if res.partial else p
+    check("gpu_sampler_error", lambda v: v is None, "null (a sampler error means missing GPU readings)", sampler)
+    check("gpu_sampler_failures", lambda v: v == 0, "0", sampler)
     for key in ("engine_version", "driver", "cuda", "gpu_name"):
         values = sorted({r[key] for r in runs})
         if len(values) > 1:
@@ -343,6 +415,8 @@ def _check_shape(runs: list[dict], c: Contract, res: LandResult, partial: bool) 
 # ------------------------------------------------------------------ session, tables, spread
 
 def _check_session(path: Path, c: Contract, runs: list[dict], res: LandResult) -> dict | None:
+    """A partial session may lack facts its failed step never reached (versions, the prereg hash, the command):
+    a missing or null key is then a warning. A wrong value is a problem either way."""
     p = res.problems
     s = _load_json(path, "session.json", p)
     if s is None:
@@ -350,25 +424,40 @@ def _check_session(path: Path, c: Contract, runs: list[dict], res: LandResult) -
     if not isinstance(s, dict):
         p.append("session.json: not a JSON object")
         return None
+    gaps = res.warnings if res.partial else p
+
     for key in SESSION_STR_KEYS:
-        if key not in s:
-            p.append(f"session.json: field {key} is missing")
+        if key not in s or s[key] is None:
+            gaps.append(f"session.json: field {key} is {'missing' if key not in s else 'null'}")
         elif not isinstance(s[key], str) or not s[key].strip():
             p.append(f"session.json: {key} must be a non-empty string, got {s[key]!r}")
     for key in SESSION_NUM_KEYS:
-        if key not in s:
-            p.append(f"session.json: field {key} is missing")
+        if key not in s or s[key] is None:
+            gaps.append(f"session.json: field {key} is {'missing' if key not in s else 'null'}")
         elif not _is_num(s[key]) or (key == "session_hours" and s[key] < 0):
             p.append(f"session.json: {key} must be a finite number{' >= 0' if key == 'session_hours' else ''}, "
                      f"got {s[key]!r}")
-    for key, want in (("provider", c.provider), ("tag", c.tag), ("model", c.model)):
-        if isinstance(s.get(key), str) and s[key] != want:
+    for key in SESSION_NULLABLE_KEYS:
+        if key not in s:
+            p.append(f"session.json: field {key} is missing (the notebook writes it, null when nothing failed)")
+    for key, want in (("provider", c.provider), ("tag", c.tag), ("model", c.model), ("commit", c.git_sha),
+                      ("model_revision", c.revision), ("cuda_visible_devices", c.cuda_visible_devices)):
+        if isinstance(s.get(key), str) and s[key].strip() and s[key] != want:
             p.append(f"session.json: {key} is {s[key]!r}, want {want!r}")
-    if isinstance(s.get("finished_at"), str):
-        try:
-            datetime.strptime(s["finished_at"], "%Y-%m-%dT%H:%M:%SZ")
-        except ValueError:
-            p.append(f"session.json: finished_at {s['finished_at']!r} is not YYYY-MM-DDTHH:MM:SSZ")
+    for key in ("started_at", "finished_at"):
+        if isinstance(s.get(key), str) and s[key].strip():
+            try:
+                datetime.strptime(s[key], "%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                p.append(f"session.json: {key} {s[key]!r} is not YYYY-MM-DDTHH:MM:SSZ")
+    cmd = s.get("engine_command")
+    if cmd is None:
+        gaps.append(f"session.json: field engine_command is {'missing' if 'engine_command' not in s else 'null'}")
+    elif not isinstance(cmd, list) or not all(isinstance(a, str) for a in cmd):
+        p.append("session.json: engine_command must be the engine's argument list")
+    else:
+        for problem in _command_problems(cmd, c):
+            p.append(f"session.json: engine_command {problem}")
     gpus = s.get("gpus")
     drivers: set[str] = set()
     if "gpus" not in s:
@@ -396,6 +485,66 @@ def _check_session(path: Path, c: Contract, runs: list[dict], res: LandResult) -
     return s
 
 
+def _command_problems(cmd: list[str], c: Contract) -> list[str]:
+    out = []
+    for pair in c.command_pairs():
+        if not any(cmd[i:i + len(pair)] == list(pair) for i in range(len(cmd))):
+            out.append(f"lacks {' '.join(pair)}")
+    if "--enable-prefix-caching" in cmd:
+        out.append("turns prefix caching on")
+    return out
+
+
+def _check_bench_record(root: Path, c: Contract, runs: list[dict], session: dict | None, res: LandResult) -> None:
+    """The record `ibench bench` writes next to its engine log (logs/<stamp>-vllm.json)."""
+    p = res.problems
+    gaps = res.warnings if res.partial else p
+    files = sorted((root / "logs").glob("*.json")) if (root / "logs").is_dir() else []
+    if not files:
+        gaps.append("logs/ has no bench record (*.json written by ibench bench)")
+        return
+    if len(files) > 1:
+        p.append(f"logs/ has {len(files)} bench records; one bench session is one bench record")
+        return
+    rec = _load_json(files[0], f"bench record logs/{files[0].name}", p)
+    if rec is None:
+        return
+    if not isinstance(rec, dict) or not isinstance(rec.get("engine_command"), list):
+        p.append(f"bench record logs/{files[0].name}: not an object with an engine_command list")
+        return
+    for problem in _command_problems(rec["engine_command"], c):
+        p.append(f"bench record engine_command {problem}")
+    if not res.partial:
+        if rec.get("stop_reason") != "completed":
+            p.append(f"bench record stop_reason is {rec.get('stop_reason')!r}, want 'completed'")
+        if rec.get("planned_runs") != c.expected_runs:
+            p.append(f"bench record planned_runs is {rec.get('planned_runs')!r}, want {c.expected_runs}")
+        if rec.get("run_ids") != sorted(r["run_id"] for r in runs):
+            p.append("bench record run_ids differ from the raw runs")
+    if isinstance(session, dict):
+        if isinstance(session.get("engine_command"), list) and session["engine_command"] != rec["engine_command"]:
+            p.append("session.json engine_command differs from the bench record")
+        stop = session.get("bench_stop_reason")
+        if isinstance(stop, str) and stop.strip() and stop != rec.get("stop_reason"):
+            p.append(f"session.json bench_stop_reason {stop!r} differs from the bench record's "
+                     f"{rec.get('stop_reason')!r}")
+
+
+def _check_engine_log(root: Path, c: Contract, res: LandResult) -> None:
+    """vLLM logs its engine config at start: prefix caching and the revision must show there (D-4.6, D-7)."""
+    logs = sorted((root / "logs").glob("*.log")) if (root / "logs").is_dir() else []
+    if not logs:
+        return
+    text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in logs)
+    gaps = res.warnings if res.partial else res.problems
+    if "enable_prefix_caching=True" in text:
+        res.problems.append("the engine log shows enable_prefix_caching=True")
+    elif "enable_prefix_caching=False" not in text:
+        gaps.append("the engine log never shows enable_prefix_caching=False")
+    if f"revision={c.revision}" not in text:
+        gaps.append(f"the engine log never shows revision={c.revision}")
+
+
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess | None:
     if not (repo / ".git").exists():
         return None
@@ -407,7 +556,7 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess | None:
 
 def _check_prereg(repo: Path, c: Contract, session: dict | None, res: LandResult) -> str:
     """The prereg sha256 the run used: from the repo at the run's commit; the working-tree file when the commit
-    is not here. A prereg_sha in session.json, when present, must equal it."""
+    is not here. session.json's prereg_sha256 must equal it (its absence is checked with the session keys)."""
     tree = repo / "docs" / "prereg.md"
     working = tree.read_bytes() if tree.is_file() else None
     shown = _git(repo, "show", f"{c.git_sha}:docs/prereg.md")
@@ -419,14 +568,10 @@ def _check_prereg(repo: Path, c: Contract, session: dict | None, res: LandResult
     sha = hashlib.sha256(used).hexdigest()
     if at_commit is not None and working is not None and at_commit != working:
         res.warnings.append(f"docs/prereg.md differs from the version at commit {c.git_sha[:7]} that the run used")
-    claimed = session.get("prereg_sha") if session else None
-    if claimed is None:
-        res.warnings.append(f"session.json has no prereg_sha (the v0.2.0 notebook does not record one); derived "
-                            f"sha256 {sha[:12]} from docs/prereg.md at "
-                            f"{'commit ' + c.git_sha[:7] if at_commit is not None else 'the working tree'}")
-    elif claimed != sha:
-        res.problems.append(f"session.json prereg_sha {str(claimed)[:16]!r} is not the sha256 of the prereg the run "
-                            f"used ({sha[:12]}...)")
+    claimed = session.get("prereg_sha256") if session else None
+    if claimed is not None and claimed != sha:
+        res.problems.append(f"session.json prereg_sha256 {str(claimed)[:16]!r} is not the sha256 of the prereg the "
+                            f"run used ({sha[:12]}...)")
     return sha
 
 
@@ -483,9 +628,12 @@ def _check_tables(root: Path, runs: list[dict], c: Contract, res: LandResult, pa
         return None
     if committed.get("threshold_pct") != c.threshold_pct:
         p.append(f"spread.json threshold_pct is {committed.get('threshold_pct')!r}, the prereg says {c.threshold_pct}")
-    expected = json.loads(json.dumps(spread_report(rebuilt, threshold_pct=c.threshold_pct, write=False)))
-    if committed.get("configs") != expected["configs"] or committed.get("all_pass") != expected["all_pass"]:
-        p.append("spread.json does not match the spread recomputed from the raw runs")
+    expected = json.loads(json.dumps(spread_report(rebuilt, threshold_pct=c.threshold_pct,
+                                                   expect_concurrency=c.concurrency, min_repeats=c.repeats,
+                                                   write=False)))
+    if committed != expected:
+        p.append("spread.json does not match the spread recomputed from the raw runs (judged at every level of "
+                 f"{list(c.concurrency)} with {c.repeats} repeats)")
     return expected
 
 
@@ -507,20 +655,22 @@ def _spread_line(report: dict | None) -> str:
     if report is None:
         return "spread not computed"
     judged = [v for v in report["configs"].values() if v["pass"] is not None]
-    if not judged:
-        return "spread not judged (fewer than 2 repeats)"
+    counts = f"{report['judged']} judged, {report['unjudged']} unjudged"
+    if report["missing_concurrency"]:
+        counts += f", levels missing {report['missing_concurrency']}"
     parts = [v for v in judged if v["spread_tokens_per_s_pct"] is not None]
     worst = (f"; worst tokens/s {max(v['spread_tokens_per_s_pct'] for v in parts):.2f}%, TTFT "
              f"{max((v['spread_ttft_pct'] or 0) for v in parts):.2f}% of {report['threshold_pct']:g}% allowed"
              if parts else "")
-    return f"spread {'PASS' if report['all_pass'] else 'FAIL'}{worst}"
+    return f"spread {'PASS' if report['all_pass'] else 'FAIL'} ({counts}){worst}"
 
 
 def _draft_row(res: LandResult, runs: list[dict], session: dict | None, c: Contract, prereg: str) -> str:
     first = min(runs, key=lambda r: r["started_at"]) if runs else None
     date = session["finished_at"][:10] if session and isinstance(session.get("finished_at"), str) \
         else (first["started_at"][:10] if first else "TBD")
-    gpu = f"{first['gpu_name']} x{first['gpu_count']} (TP=1, one used)" if first else "unknown"
+    gpu = (f"{first['gpu_name']}, {first['gpu_count']} used of {first.get('host_gpu_count', '?')} on the host (TP=1)"
+           if first else "unknown")
     hours = f"{session['session_hours']:g}" if session and _is_num(session.get("session_hours")) else "?"
     what = (f"N2.1 first GPU run: {c.engine} {first['engine_version'] if first else '?'}, {c.model}, FP16, "
             f"{c.cell} cell, concurrency {'/'.join(map(str, c.concurrency))} x{c.repeats} repeats; git "
@@ -530,6 +680,43 @@ def _draft_row(res: LandResult, runs: list[dict], session: dict | None, c: Contr
         what = (f"PARTIAL ({len(runs)} of {res.expected_runs} runs; failed at: {res.failed_step}). " + what)
     return (f"| {date} | Kaggle | {_flat(gpu)} | {hours} | 0 | {_flat(what)} | "
             f"{', '.join(sorted(r['run_id'] for r in runs))} |")
+
+
+# ------------------------------------------------------------------ which commit
+
+def notebook_tag(repo: Path) -> str | None:
+    """The TAG constant of the Kaggle notebook in this checkout: the tag the owner's run cloned."""
+    path = Path(repo) / NOTEBOOK
+    try:
+        nb = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    for cell in nb.get("cells", []):
+        m = re.search(r'^TAG = "([^"]+)"', "".join(cell.get("source", [])), re.MULTILINE)
+        if cell.get("cell_type") == "code" and m:
+            return m.group(1)
+    return None
+
+
+def _resolve(repo: Path, c: Contract, tag: str | None, sha: str | None, res: LandResult) -> Contract:
+    """The tag (argument, contract, or the notebook's TAG) and the commit the runs must report (argument,
+    contract, or that tag's commit in this checkout). A local tag that disagrees with a given sha is refused."""
+    tag = tag or c.tag or notebook_tag(repo)
+    want = sha or c.git_sha
+    if tag is None:
+        res.problems.append(f"no TAG constant in {NOTEBOOK} and no --tag: cannot tell which tag the run cloned")
+    bad_sha = want is not None and not re.fullmatch(r"[0-9a-f]{40}", want)
+    if bad_sha:
+        res.problems.append(f"--sha {want!r} is not a commit: want 40 lowercase hex characters")
+        want = None
+    found = _git(repo, "rev-parse", "--verify", "-q", f"{tag}^{{commit}}") if tag else None
+    local = found.stdout.decode().strip() if found is not None and found.returncode == 0 else None
+    if want is None and local is None and tag and not bad_sha:
+        res.problems.append(f"tag {tag} is not in this checkout: run `git fetch --tags`, or pass --sha with the "
+                            "tag's commit")
+    elif want is not None and local is not None and local != want:
+        res.problems.append(f"local tag {tag} is commit {local[:10]}, not {want[:10]}: the tag moved")
+    return dataclasses.replace(c, tag=tag, git_sha=want or local)
 
 
 # ------------------------------------------------------------------ landing
@@ -550,10 +737,6 @@ def _repo_problems(repo: Path, run_ids: list[str], c: Contract, res: LandResult)
     for rid in run_ids:
         if rid in text:
             res.problems.append(f"docs/compute-log.md already names run_id {rid}")
-    tag = _git(repo, "rev-parse", "--verify", "-q", f"{c.tag}^{{commit}}")
-    if tag is not None and tag.returncode == 0 and tag.stdout.decode().strip() != c.git_sha:
-        res.problems.append(f"local tag {c.tag} is commit {tag.stdout.decode().strip()[:10]}, not {c.git_sha[:10]}: "
-                            "the tag moved")
 
 
 def _copy_in(src: Path, repo: Path, marker: dict | None) -> None:
@@ -570,12 +753,16 @@ def _copy_in(src: Path, repo: Path, marker: dict | None) -> None:
 
 
 def land(zip_path: Path, repo_root: Path, *, contract: Contract = N21, limits: Limits = Limits(),
-         apply: bool = True, failed_step: str | None = None, tmp_parent: Path | None = None) -> LandResult:
+         apply: bool = True, failed_step: str | None = None, tmp_parent: Path | None = None, tag: str | None = None,
+         sha: str | None = None) -> LandResult:
     """Validate the zip and, on PASS with apply=True, copy its results into repo_root/results."""
     res = LandResult(checked_only=not apply)
     zip_path, repo = Path(zip_path), Path(repo_root)
     if not zip_path.is_file():
         res.problems.append(f"no such file: {zip_path}")
+        return res
+    contract = _resolve(repo, contract, tag, sha, res)
+    if res.problems:
         return res
     work = Path(tempfile.mkdtemp(prefix="ibench-land-", dir=tmp_parent))
     try:
@@ -625,6 +812,8 @@ def _land(zip_path: Path, repo: Path, c: Contract, limits: Limits, apply: bool, 
         p.append("session.json is missing")
     if not (root / "logs").is_dir() or not any((root / "logs").glob("*.log")):
         p.append("logs/ has no engine log (*.log)")
+    _check_engine_log(root, c, res)
+    _check_bench_record(root, c, runs, session, res)
     if not (root / "pip-freeze.txt").is_file():
         res.warnings.append("pip-freeze.txt is missing")
     if res.partial and session and isinstance(session.get("failed_step"), str) and len(runs) == c.expected_runs:

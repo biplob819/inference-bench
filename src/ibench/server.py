@@ -1,6 +1,7 @@
 """Start and stop an inference engine (vLLM, SGLang later, or the mock) as a subprocess with health checks."""
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
 import signal
@@ -24,6 +25,30 @@ PRECISION_ARGS = {
 }
 
 
+# Engine flags ibench sets and records itself (D-7). Passing one through --engine-arg would change the run while
+# run.json said otherwise, so it is refused. vLLM accepts underscores for dashes and a few short aliases.
+RESERVED_ENGINE_ARGS = ("--model", "--served-model-name", "--host", "--port", "--tensor-parallel-size", "-tp",
+                        "--dtype", "--quantization", "-q", "--enable-prefix-caching", "--no-enable-prefix-caching",
+                        "--generation-config", "--revision", "--max-model-len", "--gpu-memory-utilization")
+PREFIX_CACHE_FLAGS = ("--enable-prefix-caching", "--no-enable-prefix-caching")
+
+
+def check_extra_args(args: list[str]) -> None:
+    """Refuse any extra engine argument that sets a flag ibench sets and records itself."""
+    for arg in args:
+        name = arg.split("=", 1)[0]
+        name = "--" + name[2:].replace("_", "-") if name.startswith("--") else name
+        if name in RESERVED_ENGINE_ARGS:
+            raise ValueError(f"--engine-arg {arg!r}: {name} is a flag ibench sets itself and records in run.json; "
+                             "use the bench flag instead")
+
+
+def prefix_cache_flag(command: list[str]) -> str | None:
+    """The prefix-cache flag actually on the engine command line, if any."""
+    found = [a for a in command if a in PREFIX_CACHE_FLAGS]
+    return found[-1] if found else None
+
+
 class EngineError(RuntimeError):
     """The engine failed to start or become healthy. The message carries the tail of its log."""
 
@@ -38,6 +63,13 @@ class EngineSpec:
     host: str = "127.0.0.1"
     prefix_cache: bool = False
     extra_args: list[str] = field(default_factory=list)
+    revision: str | None = None            # the model repo commit (vLLM --revision)
+    max_model_len: int | None = None
+    gpu_memory_utilization: float | None = None
+    generation_config: str = "vllm"        # vLLM's neutral defaults, never the model's generation_config.json
+
+    def recorded_generation_config(self) -> str | None:
+        return self.generation_config if self.engine == "vllm" else None
 
 
 def _free_port(host: str) -> int:
@@ -55,6 +87,15 @@ def engine_command(spec: EngineSpec, mock_config: MockConfig | None = None) -> l
                "--tensor-parallel-size", str(spec.tp_size), *PRECISION_ARGS[spec.precision]]
         # vLLM turns prefix caching on by default, so "off" must be explicit or every repeat reuses cached prompts.
         cmd.append("--enable-prefix-caching" if spec.prefix_cache else "--no-enable-prefix-caching")
+        # vLLM's default "auto" takes sampling defaults from the model's generation_config.json (D-7).
+        cmd += ["--generation-config", spec.generation_config]
+        if spec.revision:
+            cmd += ["--revision", spec.revision]
+        if spec.max_model_len is not None:
+            cmd += ["--max-model-len", str(spec.max_model_len)]
+        if spec.gpu_memory_utilization is not None:
+            cmd += ["--gpu-memory-utilization", f"{spec.gpu_memory_utilization:g}"]
+        check_extra_args(list(spec.extra_args))
         return cmd + list(spec.extra_args)
     if spec.engine == "mock":
         cfg = asdict(mock_config or MockConfig())
@@ -67,9 +108,11 @@ def engine_version(engine: str) -> str:
     if engine == "mock":
         return __version__
     if engine == "vllm":
-        out = subprocess.run([sys.executable, "-c", "import vllm; print(vllm.__version__)"], capture_output=True,
-                             text=True, check=False, timeout=120)
-        return out.stdout.strip() or "unknown"
+        # The installed distribution's version, read without importing vllm (the engine runs in this interpreter).
+        try:
+            return importlib.metadata.version("vllm")
+        except importlib.metadata.PackageNotFoundError:
+            return "unknown"
     return "unknown"
 
 
@@ -98,6 +141,13 @@ class EngineServer:
     def pid(self) -> int:
         assert self._proc is not None
         return self._proc.pid
+
+    def alive(self) -> bool:
+        """The engine process is running (Popen.poll() has no exit code yet)."""
+        return self._proc is not None and self._proc.poll() is None
+
+    def exit_code(self) -> int | None:
+        return self._proc.poll() if self._proc is not None else None
 
     def start(self) -> str:
         """Start the engine and wait for health. On any failure or interrupt the engine is stopped, never orphaned."""

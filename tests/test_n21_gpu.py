@@ -8,7 +8,7 @@ from ibench import gpu
 from ibench.schema import validate
 
 SMI_SAMPLE = "0, 87, 10240, 65.30\n1, 0, 3, [N/A]\n"
-SMI_INFO = "Tesla T4, 535.104.05\nTesla T4, 535.104.05\n"
+SMI_INFO = "0, GPU-aaaa, Tesla T4, 535.104.05\n1, GPU-bbbb, Tesla T4, 535.104.05\n"
 SMI_HEADER = "| NVIDIA-SMI 535.104.05   Driver Version: 535.104.05   CUDA Version: 12.2     |"
 
 
@@ -21,7 +21,8 @@ def test_parse_smi_sample_reads_every_gpu_and_keeps_missing_power_as_nan():
 
 def test_parse_smi_info_gives_name_count_driver_and_cuda():
     info = gpu.parse_smi_info(SMI_INFO, SMI_HEADER)
-    assert info == gpu.GpuInfo(name="Tesla T4", count=2, driver="535.104.05", cuda="12.2")
+    assert info == gpu.GpuInfo(name="Tesla T4", count=2, driver="535.104.05", cuda="12.2", indices=(0, 1),
+                               host_count=2)
     assert gpu.parse_smi_info("", "") is None
 
 
@@ -55,7 +56,7 @@ def test_sampler_survives_a_failing_reader():
 
 
 def test_no_gpu_means_no_reader_and_no_info(monkeypatch):
-    monkeypatch.setattr(gpu, "_nvml_reader", lambda: None)
+    monkeypatch.setattr(gpu, "_nvml_reader", lambda *a: None)
     monkeypatch.setattr(gpu.shutil, "which", lambda name: None)
     assert gpu.default_reader() is None
     assert gpu.detect_gpu() is None

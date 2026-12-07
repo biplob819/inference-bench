@@ -3,24 +3,34 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
+import re
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import __version__, gpu
+from . import __version__, gpu, loadgen
 from .land import land, render
-from .loadgen import ApiKeyError, check_api_key, is_mock_endpoint, run_closed_loop, run_open_loop
+from .loadgen import ApiKeyError, StopRule, check_api_key, closed_loop, is_mock_endpoint, run_open_loop
 from .mock_server import MockConfig, MockServer, ProcessMockServer
 from .prereg import prereg_unfilled
 from .results import build, config_hash, write_raw
 from .schema import SCHEMA_VERSION
-from .server import EngineError, EngineServer, EngineSpec
+from .server import EngineError, EngineServer, EngineSpec, check_extra_args, prefix_cache_flag
 from .spread import spread_report
 from .workload import load_workload, prompts_for
 
 WARMUP_INDEX_OFFSET = 1_000_000  # warm-up prompts never repeat a measured prompt
+
+# The run.json fields `ibench bench` hashes into config_hash: everything that shapes the result, nothing about the
+# session (time, git sha, driver). The hash is reproducible from run.json alone (D-7).
+HASHED_FIELDS = ("engine", "engine_version", "model", "model_revision", "precision", "tp_size", "prefix_cache",
+                 "prefix_cache_flag", "spec_decode", "generation_config", "max_model_len", "gpu_memory_utilization",
+                 "engine_extra_args", "workload_id", "workload_version", "cell", "mode", "concurrency",
+                 "arrival_rate_rps", "requests", "warmup_requests", "seed", "gpu_name", "gpu_count", "api", "sampling")
 
 
 def _ints(text: str) -> list[int]:
@@ -91,10 +101,19 @@ def _parser() -> argparse.ArgumentParser:
     bn.add_argument("--tp", type=int, default=1)
     bn.add_argument("--prefix-cache", action="store_true")
     bn.add_argument("--port", type=int, default=0, help="0 = pick a free port")
-    bn.add_argument("--engine-arg", action="append", default=[], help="extra engine argument (repeatable)")
+    bn.add_argument("--revision", help="model repo commit, 40 hex characters (required for vllm)")
+    bn.add_argument("--max-model-len", type=int)
+    bn.add_argument("--gpu-memory-utilization", type=float)
+    bn.add_argument("--engine-arg", action="append", default=[],
+                    help="extra engine argument (repeatable); flags ibench sets itself are refused")
     bn.add_argument("--health-timeout-s", type=float, default=900.0)
+    bn.add_argument("--deadline-s", type=float, help="stop the whole session this many seconds after it starts")
+    bn.add_argument("--max-consecutive-failures", type=int, default=loadgen.MAX_CONSECUTIVE_FAILURES,
+                    help="stop after this many failed requests in a row (D-7)")
     bn.add_argument("--mock-ttft-ms", type=float, default=5.0)
     bn.add_argument("--mock-itl-ms", type=float, default=1.0)
+    bn.add_argument("--mock-fail-every", type=int, default=0, help=argparse.SUPPRESS)
+    bn.add_argument("--mock-die-after", type=int, default=0, help=argparse.SUPPRESS)
     bn.add_argument("--concurrency", type=_ints, help="comma list; default: the grid's")
     bn.add_argument("--requests", type=int, help="requests per level; default: the grid's")
     bn.add_argument("--warmup", type=int, help="warm-up requests per level; default: the grid's")
@@ -115,10 +134,15 @@ def _parser() -> argparse.ArgumentParser:
     ld.add_argument("--repo-root", type=Path, default=Path("."), help="the checkout to land into")
     ld.add_argument("--check-only", action="store_true", help="validate and draft the row; copy nothing")
     ld.add_argument("--failed-step", help="the run failed: name the step; lands the results marked partial")
+    ld.add_argument("--tag", help="the tag the notebook cloned; default: the notebook's TAG constant")
+    ld.add_argument("--sha", help="the commit the runs must report (40 hex); default: the tag's commit here")
 
     sp = sub.add_parser("spread", help="spread across repeats per configuration (D-4) → results/spread.json")
     sp.add_argument("--results", type=Path, default=Path("results"))
     sp.add_argument("--threshold-pct", type=float, required=True, help="the prereg spread threshold")
+    sp.add_argument("--expect-concurrency", type=_ints, required=True,
+                    help="comma list: every level must be judged for all_pass (D-6)")
+    sp.add_argument("--min-repeats", type=int, default=3, help="valid repeats needed to judge (prereg: 3)")
     return p
 
 
@@ -171,15 +195,16 @@ async def _run(args: argparse.Namespace) -> list[str]:
                           "spec_decode": args.spec_decode, "workload_id": wl.workload_id,
                           "workload_version": wl.version, "cell": cell.name, "mode": mode, "concurrency": conc,
                           "arrival_rate_rps": rate, "requests": n, "seed": wl.seed, "gpu_name": args.gpu_name,
-                          "gpu_count": args.gpu_count, "api": args.api}
+                          "gpu_count": args.gpu_count, "api": args.api, "sampling": loadgen.sampling_json(),
+                          "warmup_requests": warm if mode == "closed" else 0}
                 h = config_hash(config)
                 level = f"c{conc}" if mode == "closed" else f"rate{rate:g}"
                 run_id = f"{stamp}-{engine}-{cell.name}-{level}-r{rep}-{h[:8]}"
                 started = datetime.now(UTC).isoformat(timespec="seconds")
                 if mode == "closed":
-                    records = await run_closed_loop(base_url, args.model, prompts, conc, cell.output_tokens,
-                                                    run_id, api=args.api, timeout_s=args.timeout_s,
-                                                    api_key=api_key, warmup=warmup)
+                    records = (await closed_loop(base_url, args.model, prompts, conc, cell.output_tokens,
+                                                 run_id, api=args.api, timeout_s=args.timeout_s,
+                                                 api_key=api_key, warmup=warmup)).records
                 else:
                     records = await run_open_loop(base_url, args.model, prompts, rate, wl.seed + rep,
                                                   cell.output_tokens, run_id, api=args.api,
@@ -191,7 +216,8 @@ async def _run(args: argparse.Namespace) -> list[str]:
                        "tp_size": args.tp, "prefix_cache": args.prefix_cache, "spec_decode": args.spec_decode,
                        "workload_id": wl.workload_id, "cell": cell.name, "mode": mode, "concurrency": conc,
                        "arrival_rate_rps": rate, "repeat": rep, "seed": wl.seed, "config_hash": h,
-                       "simulated": simulated}
+                       "simulated": simulated, "api": args.api, "sampling": config["sampling"], "requests": n,
+                       "warmup_requests": config["warmup_requests"], "workload_version": wl.version}
                 write_raw(args.results, run, records)
                 ok = sum(r.ok for r in records)
                 print(f"{run_id}: {ok}/{len(records)} ok{' (simulated)' if simulated else ''}", flush=True)
@@ -202,13 +228,31 @@ async def _run(args: argparse.Namespace) -> list[str]:
     return run_ids
 
 
+def _refuse_bad_bench_args(args: argparse.Namespace) -> None:
+    """Every refusal happens before the engine starts or anything is written."""
+    try:
+        check_extra_args(list(args.engine_arg))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    if args.engine == "vllm" and not re.fullmatch(r"[0-9a-f]{40}", args.revision or ""):
+        raise SystemExit("a measured vLLM run pins the model: --revision must be the model repo's 40-character "
+                         f"commit sha, got {args.revision!r}")
+
+
+def _write_record(path: Path, record: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+
+
 def _bench(args: argparse.Namespace) -> list[str]:
+    session_start = time.monotonic()
     simulated = args.engine == "mock"
     if not simulated:
         unfilled = prereg_unfilled(args.repo_root)
         if unfilled:
             raise SystemExit(f"refusing a measured run: prereg is not filled ({', '.join(unfilled)}). "
                              "Commit the owner's thresholds in docs/prereg.md first.")
+    _refuse_bad_bench_args(args)
     try:
         api_key = check_api_key(os.environ.get("IBENCH_API_KEY"))
     except ApiKeyError as exc:
@@ -221,60 +265,108 @@ def _bench(args: argparse.Namespace) -> list[str]:
     levels = args.concurrency or list(wl.concurrency)
     prompts = prompts_for(wl, cell, n)
     warmup = prompts_for(wl, cell, warm, start=WARMUP_INDEX_OFFSET) if warm else []
-    info = gpu.detect_gpu()
-    reader = gpu.default_reader()
+    try:
+        info = gpu.detect_gpu(args.tp)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    reader = gpu.default_reader(list(info.indices) if info and info.indices else None)
     gpu_name, gpu_count = (info.name, info.count) if info else ("none", 0)
     driver, cuda = (info.driver, info.cuda) if info else ("n/a", "n/a")
+    gpu_index = ",".join(map(str, info.indices)) if info and info.indices else None
+    host_gpus = info.host_count if info and info.host_count else (gpu_count if info else 0)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     sha = _git_sha(args.repo_root)
     spec = EngineSpec(args.engine, args.model, precision=args.precision, tp_size=args.tp, port=args.port,
-                      prefix_cache=args.prefix_cache, extra_args=list(args.engine_arg))
+                      prefix_cache=args.prefix_cache, extra_args=list(args.engine_arg), revision=args.revision,
+                      max_model_len=args.max_model_len, gpu_memory_utilization=args.gpu_memory_utilization)
     log_path = args.results / "logs" / f"{stamp}-{args.engine}.log"
+    record_path = log_path.with_suffix(".json")
     server = EngineServer(spec, log_path=log_path, health_timeout_s=args.health_timeout_s,
-                          mock_config=MockConfig(ttft_ms=args.mock_ttft_ms, itl_ms=args.mock_itl_ms))
-    run_ids = []
+                          mock_config=MockConfig(ttft_ms=args.mock_ttft_ms, itl_ms=args.mock_itl_ms,
+                                                 fail_every=args.mock_fail_every, die_after=args.mock_die_after))
+    deadline = session_start + args.deadline_s if args.deadline_s is not None else None
+    stop = StopRule(max_consecutive_failures=args.max_consecutive_failures, deadline=deadline, alive=server.alive)
+    planned = [(rep, conc) for rep in range(repeats) for conc in levels]
+    record = {"engine_command": list(server.command), "stop_reason": None, "deadline_s": args.deadline_s,
+              "max_consecutive_failures": args.max_consecutive_failures, "planned_runs": len(planned),
+              "run_ids": [], "started_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None}
+    _write_record(record_path, record)
+    run_ids: list[str] = record["run_ids"]
     try:
         try:
             base_url = server.start()
         except EngineError as exc:
+            record["stop_reason"] = f"engine failed to start: {str(exc).splitlines()[0]}"
             raise SystemExit(f"engine failed to start: {exc}") from None
-        print(f"{args.engine} {server.version} healthy at {base_url}; GPU: {gpu_name} x{gpu_count}", flush=True)
-        for rep in range(repeats):
-            for conc in levels:
-                config = {"engine": args.engine, "engine_version": server.version, "model": args.model,
-                          "precision": args.precision, "tp_size": args.tp, "prefix_cache": args.prefix_cache,
-                          "spec_decode": "off", "workload_id": wl.workload_id, "workload_version": wl.version,
-                          "cell": cell.name, "mode": "closed", "concurrency": conc, "arrival_rate_rps": None,
-                          "requests": n, "seed": wl.seed, "gpu_name": gpu_name, "gpu_count": gpu_count,
-                          "api": args.api}
-                h = config_hash(config)
-                run_id = f"{stamp}-{args.engine}-{cell.name}-c{conc}-r{rep}-{h[:8]}"
-                started = datetime.now(UTC).isoformat(timespec="seconds")
-                sampler = gpu.GpuSampler(reader, args.gpu_interval_s) if reader else None
-                if sampler:
-                    sampler.start()
-                try:
-                    records = asyncio.run(run_closed_loop(base_url, args.model, prompts, conc, cell.output_tokens,
-                                                          run_id, api=args.api, timeout_s=args.timeout_s,
-                                                          api_key=api_key, warmup=warmup))
-                finally:
-                    samples = sampler.stop() if sampler else []
-                run = {"run_id": run_id, "project": args.project, "started_at": started, "git_sha": sha,
-                       "provider": args.provider, "gpu_name": gpu_name, "gpu_count": gpu_count, "driver": driver,
-                       "cuda": cuda, "engine": args.engine, "engine_version": server.version,
-                       "model": args.model, "precision": args.precision, "tp_size": args.tp,
-                       "prefix_cache": args.prefix_cache, "spec_decode": "off", "workload_id": wl.workload_id,
-                       "cell": cell.name, "mode": "closed", "concurrency": conc, "arrival_rate_rps": None,
-                       "repeat": rep, "seed": wl.seed, "config_hash": h, "simulated": simulated}
-                write_raw(args.results, run, records, [{"run_id": run_id, **row} for row in samples])
-                ok = sum(r.ok for r in records)
-                note = f"; sampler error: {sampler.last_error}" if sampler and sampler.last_error else ""
-                print(f"{run_id}: {ok}/{len(records)} ok, {len(samples)} GPU samples"
-                      f"{' (simulated)' if simulated else ''}{note}", flush=True)
-                run_ids.append(run_id)
+        record["engine_command"] = list(server.command)
+        print(f"{args.engine} {server.version} healthy at {base_url}; GPU: {gpu_name} x{gpu_count} "
+              f"(index {gpu_index}, {host_gpus} on the host)", flush=True)
+        for rep, conc in planned:
+            if not server.alive():
+                stop.reason = stop.reason or f"engine process exited (code {server.exit_code()}) before the next run"
+            if stop.check():
+                break
+            run = _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, api_key, stop, reader,
+                             gpu_name, gpu_count, gpu_index, host_gpus, driver, cuda, simulated)
+            run_ids.append(run)
+            if stop.reason:
+                break
+        record["stop_reason"] = stop.reason or "completed"
+    except BaseException:
+        record["stop_reason"] = record["stop_reason"] or "interrupted"
+        raise
     finally:
         server.stop()
+        record["finished_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+        _write_record(record_path, record)
+    if record["stop_reason"] != "completed":
+        raise SystemExit(f"bench stopped early ({record['stop_reason']}) after {len(run_ids)} of {len(planned)} runs; "
+                         f"see {record_path}")
     return run_ids
+
+
+def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, api_key, stop, reader, gpu_name,
+               gpu_count, gpu_index, host_gpus, driver, cuda, simulated) -> str:
+    """One run: GPU sampling around warm-up and measured requests, then run.json, requests and GPU rows."""
+    spec = server.spec
+    run = {"project": args.project, "git_sha": sha, "provider": args.provider, "gpu_name": gpu_name,
+           "gpu_count": gpu_count, "driver": driver, "cuda": cuda, "engine": args.engine,
+           "engine_version": server.version, "model": args.model, "model_revision": spec.revision,
+           "precision": args.precision, "tp_size": args.tp, "prefix_cache": args.prefix_cache,
+           "prefix_cache_flag": prefix_cache_flag(server.command), "spec_decode": "off",
+           "generation_config": spec.recorded_generation_config(), "max_model_len": spec.max_model_len,
+           "gpu_memory_utilization": spec.gpu_memory_utilization,
+           "engine_extra_args": json.dumps(list(spec.extra_args)), "workload_id": wl.workload_id,
+           "workload_version": wl.version, "cell": cell.name, "mode": "closed", "concurrency": conc,
+           "arrival_rate_rps": None, "requests": len(prompts), "warmup_requests": len(warmup), "seed": wl.seed,
+           "api": args.api, "sampling": loadgen.sampling_json(), "gpu_index": gpu_index, "host_gpu_count": host_gpus,
+           "repeat": rep, "simulated": simulated}
+    h = config_hash({k: run[k] for k in HASHED_FIELDS})
+    run_id = f"{stamp}-{args.engine}-{cell.name}-c{conc}-r{rep}-{h[:8]}"
+    started = datetime.now(UTC).isoformat(timespec="seconds")
+    sampler = gpu.GpuSampler(reader, args.gpu_interval_s) if reader else None
+    if sampler:
+        sampler.start()
+    try:
+        out = asyncio.run(closed_loop(server.base_url, args.model, prompts, conc, cell.output_tokens, run_id,
+                                      api=args.api, timeout_s=args.timeout_s, api_key=api_key, warmup=warmup,
+                                      stop=stop))
+    finally:
+        samples = sampler.stop() if sampler else []
+    run.update(run_id=run_id, started_at=started, config_hash=h, warmup_failed=out.warmup_failed,
+               stop_reason=out.stop_reason or "completed", measured_t0_unix=out.t0_unix,
+               sampler_t0_unix=sampler.t0_unix if sampler else None,
+               measured_offset_s=(out.t0_perf - sampler.t0_perf) if sampler else None,
+               gpu_sampler_error=(sampler.last_error or None) if sampler else None,
+               gpu_sampler_failures=sampler.failures if sampler else None)
+    write_raw(args.results, run, out.records, [{"run_id": run_id, **row} for row in samples])
+    ok = sum(r.ok for r in out.records)
+    note = f"; sampler error: {sampler.last_error}" if sampler and sampler.last_error else ""
+    warm_note = f"; {out.warmup_failed} of {out.warmup_sent} warm-up failed" if out.warmup_failed else ""
+    stop_note = f"; STOPPED: {out.stop_reason}" if out.stop_reason else ""
+    print(f"{run_id}: {ok}/{len(out.records)} ok, {len(samples)} GPU samples{' (simulated)' if simulated else ''}"
+          f"{warm_note}{note}{stop_note}", flush=True)
+    return run_id
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -292,17 +384,20 @@ def main(argv: list[str] | None = None) -> int:
         _bench(args)
         return 0
     if args.cmd == "land":
-        res = land(args.zip, args.repo_root, apply=not args.check_only, failed_step=args.failed_step)
+        res = land(args.zip, args.repo_root, apply=not args.check_only, failed_step=args.failed_step, tag=args.tag,
+                   sha=args.sha)
         print(render(res))
         return 1 if res.problems else 0
     if args.cmd == "spread":
-        report = spread_report(args.results, threshold_pct=args.threshold_pct)
+        report = spread_report(args.results, threshold_pct=args.threshold_pct,
+                               expect_concurrency=args.expect_concurrency, min_repeats=args.min_repeats)
         for h, c in report["configs"].items():
             verdict = {True: "PASS", False: "FAIL", None: "not judged"}[c["pass"]]
-            print(f"{h[:8]} {c['engine']} c{c['concurrency']} x{c['repeats']}: spread tokens/s "
-                  f"{c['spread_tokens_per_s_pct']}%, TTFT {c['spread_ttft_pct']}% -> {verdict}")
-        print(f"spread threshold {report['threshold_pct']:g}%: {'all pass' if report['all_pass'] else 'FAIL'}"
-              f" -> {args.results / 'spread.json'}")
+            print(f"{h[:8]} {c['engine']} c{c['concurrency']} x{c['repeats']} ({c['valid_repeats']} valid): spread "
+                  f"tokens/s {c['spread_tokens_per_s_pct']}%, TTFT {c['spread_ttft_pct']}% -> {verdict}")
+        missing = f", missing levels {report['missing_concurrency']}" if report["missing_concurrency"] else ""
+        print(f"spread threshold {report['threshold_pct']:g}%: {'all pass' if report['all_pass'] else 'FAIL'} "
+              f"({report['judged']} judged, {report['unjudged']} unjudged{missing}) -> {args.results / 'spread.json'}")
         return 0
     manifest = build(args.results)
     print(f"built schema v{SCHEMA_VERSION}: {len(manifest['runs'])} runs "

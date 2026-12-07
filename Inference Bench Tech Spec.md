@@ -67,7 +67,7 @@ tests/
 - Speculative decoding: n-gram, and a small draft model if memory allows, on one model only.
 
 ## 6. Cost model
-cost_per_token = gpu_hourly_price × gpu_count / (tokens_per_second_at_target_latency × 3600 × utilisation). Input and output priced separately using measured prefill vs decode time. The rate card adds the target margin; break-even utilisation is where price equals cost. All prices live in configs/prices with a source and a date.
+cost_per_token = gpu_hourly_price × gpu_count / (tokens_per_second_at_target_latency × 3600 × utilisation). gpu_count is `runs.gpu_count`: the GPUs the run used (from CUDA_VISIBLE_DEVICES and the tensor-parallel size), never the GPUs on the host, which are `runs.host_gpu_count` (D-7.4). A TP=1 run on a 2x T4 Kaggle host is priced as one T4. Input and output priced separately using measured prefill vs decode time. The rate card adds the target margin; break-even utilisation is where price equals cost. All prices live in configs/prices with a source and a date.
 
 ## 7. Dashboard
 Static pages: Overview, Engines, Levers, Quality vs speed, Cost explorer (utilisation slider in JS), Market, Raw data. Data is embedded as JSON per page (no fetch from other hosts). Every chart has a "data" link to its tidy file and the run IDs behind it.

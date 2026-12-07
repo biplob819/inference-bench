@@ -38,6 +38,10 @@ def _mode_matches_fields(df: pd.DataFrame) -> pd.Series:
     return closed | opened
 
 
+def _opt(dtype, checks=None) -> Column:
+    return Column(dtype, checks, nullable=True, required=False)
+
+
 # Latencies: finite and non-negative when present (NaN = not measured).
 _latency = [Check.ge(0), Check(lambda s: ~s.isin([float("inf")]), element_wise=False, error="must be finite")]
 
@@ -70,6 +74,27 @@ RUNS = pa.DataFrameSchema(
         "seed": Column(int),
         "config_hash": Column(**_str),
         "simulated": Column(bool),
+        # Added in 0.2.1 (D-7): nullable, and not required, so tables of older runs still validate.
+        "model_revision": _opt(str),
+        "max_model_len": _opt("Int64", Check.ge(1)),
+        "gpu_memory_utilization": _opt(float, [Check.gt(0), Check.le(1)]),
+        "generation_config": _opt(str),
+        "prefix_cache_flag": _opt(str),
+        "engine_extra_args": _opt(str),
+        "api": _opt(str, Check.isin(["completions", "chat"])),
+        "sampling": _opt(str),
+        "warmup_requests": _opt("Int64", _nonneg),
+        "requests": _opt("Int64", _nonneg),
+        "workload_version": _opt("Int64", _nonneg),
+        "gpu_index": _opt(str),
+        "host_gpu_count": _opt("Int64", _nonneg),
+        "warmup_failed": _opt("Int64", _nonneg),
+        "stop_reason": _opt(str),
+        "measured_t0_unix": _opt(float, _nonneg),
+        "sampler_t0_unix": _opt(float, _nonneg),
+        "measured_offset_s": _opt(float),
+        "gpu_sampler_error": _opt(str),
+        "gpu_sampler_failures": _opt("Int64", _nonneg),
     },
     checks=[Check(_mock_is_simulated, error="runs against the mock engine must say simulated=true"),
             Check(_mode_matches_fields, error="closed runs need concurrency>=1 and no rate; open runs need "

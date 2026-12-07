@@ -11,8 +11,21 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-SHA = "0b5b9cd02d2704ef7525c46b436f654a007efb70"   # tag v0.2.0's commit: the only one the Kaggle run may report
+SHA = "f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7"   # a stand-in commit; tests pass it as the expected sha
+TAG = "v0.2.1"                                      # the tag the notebook clones (tests also pass it explicitly)
 MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
+REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
+SAMPLING = ('{"frequency_penalty": 0.0, "ignore_eos": true, "min_p": 0.0, "presence_penalty": 0.0, '
+            '"repetition_penalty": 1.0, "temperature": 0.0, "top_k": -1, "top_p": 1.0}')
+ENGINE_COMMAND = ["/tmp/ibvenv/bin/python", "-m", "vllm.entrypoints.openai.api_server", "--model", MODEL,
+                  "--served-model-name", MODEL, "--host", "127.0.0.1", "--port", "8000", "--tensor-parallel-size", "1",
+                  "--dtype", "float16", "--no-enable-prefix-caching", "--generation-config", "vllm", "--revision",
+                  REVISION, "--max-model-len", "4096", "--gpu-memory-utilization", "0.85"]
+ENGINE_LOG = (b"INFO 01-02 00:00:00 core.py:134] Initializing a V1 LLM engine (v0.0.0-fixture) with config: "
+              b"model='Qwen/Qwen2.5-0.5B-Instruct', speculative_config=None, tokenizer='Qwen/Qwen2.5-0.5B-Instruct', "
+              b"revision=7ae557604adf67be50417f59c2c2f167def9a775, tokenizer_revision=None, dtype=torch.float16, "
+              b"enable_prefix_caching=False, enable_chunked_prefill=True\nfixture engine log\n")
+PREREG = Path(__file__).resolve().parents[2] / "docs" / "prereg.md"
 STAMP = "20000102T000000Z"
 CONCURRENCY = (1, 4, 16)
 REQUESTS = 64
@@ -29,11 +42,17 @@ def run_id_for(conc: int, rep: int) -> str:
 def _run_files(conc: int, rep: int, ttft_step: float = 0.5) -> tuple[dict, list[dict], list[dict]]:
     rid = run_id_for(conc, rep)
     run = {"schema_version": "1", "run_id": rid, "project": "inference-bench", "started_at": "2000-01-02T00:00:00+00:00",
-           "git_sha": SHA, "provider": "kaggle", "gpu_name": "Tesla T4", "gpu_count": 2, "driver": "000.00-fixture",
+           "git_sha": SHA, "provider": "kaggle", "gpu_name": "Tesla T4", "gpu_count": 1, "driver": "000.00-fixture",
            "cuda": "0.0", "engine": "vllm", "engine_version": "0.0.0-fixture", "model": MODEL, "precision": "fp16",
            "tp_size": 1, "prefix_cache": False, "spec_decode": "off", "workload_id": "v1", "cell": "short",
            "mode": "closed", "concurrency": conc, "arrival_rate_rps": None, "repeat": rep, "seed": 1,
-           "config_hash": f"{conc:064x}", "simulated": False}
+           "config_hash": f"{conc:064x}", "simulated": False,
+           "model_revision": REVISION, "max_model_len": 4096, "gpu_memory_utilization": 0.85,
+           "generation_config": "vllm", "prefix_cache_flag": "--no-enable-prefix-caching", "engine_extra_args": "[]",
+           "api": "completions", "sampling": SAMPLING, "warmup_requests": 20, "requests": REQUESTS,
+           "workload_version": 1, "gpu_index": "0", "host_gpu_count": 2, "warmup_failed": 0,
+           "stop_reason": "completed", "measured_t0_unix": 946771200.0 + 60 * rep, "sampler_t0_unix": 946771198.0 + 60 * rep,
+           "measured_offset_s": 2.0, "gpu_sampler_error": None, "gpu_sampler_failures": 0}
     reqs = [{"run_id": rid, "req_id": i, "start_s": float(i // conc), "prompt_tokens": 100, "output_tokens": 128,
              "ttft_ms": 40.0 + rep * ttft_step, "itl_ms_mean": 7.0, "itl_ms_p95": 8.0, "tpot_ms": 7.0,
              "e2e_ms": 900.0 + rep * 5, "ok": True, "error": None} for i in range(REQUESTS)]
@@ -46,14 +65,32 @@ def _jsonl(rows: list[dict]) -> bytes:
     return "".join(json.dumps(r) + "\n" for r in rows).encode()
 
 
+def stop_reason(failed_step: str | None) -> str:
+    return "completed" if failed_step is None else "engine process exited (code 1)"
+
+
 def session(failed_step: str | None = None) -> dict:
-    s = {"provider": "kaggle", "tag": "v0.2.0", "model": MODEL, "vllm_spec": "vllm==0.0.0", "driver_cuda": 0.0,
-         "gpus": ["Tesla T4, 000.00-fixture, 15360 MiB", "Tesla T4, 000.00-fixture, 15360 MiB"],
-         "kernel_python": "3.0.0", "vllm": "0.0.0-fixture", "torch": "0.0.0", "torch_cuda": "0.0",
-         "venv_python": "3.0.0", "session_hours": 0.5, "finished_at": "2000-01-02T00:30:00Z"}
-    if failed_step is not None:
-        s["failed_step"] = failed_step
-    return s
+    """What the v0.2.1 notebook's session cell writes (tests/test_n21_notebook.py runs that cell)."""
+    import hashlib
+
+    return {"provider": "kaggle", "tag": TAG, "commit": SHA, "model": MODEL, "model_revision": REVISION,
+            "vllm_spec": "vllm==0.0.0", "vllm_extra": "", "driver_cuda": 0.0,
+            "gpus": ["Tesla T4, 000.00-fixture, 15360 MiB", "Tesla T4, 000.00-fixture, 15360 MiB"],
+            "cuda_visible_devices": "0", "cuda_device_order": "PCI_BUS_ID", "kernel_python": "3.0.0",
+            "vllm": "0.0.0-fixture", "torch": "0.0.0", "torch_cuda": "0.0", "venv_python": "3.0.0",
+            "prereg_sha256": hashlib.sha256(PREREG.read_bytes()).hexdigest(), "engine_command": ENGINE_COMMAND,
+            "bench_stop_reason": stop_reason(failed_step), "deadline_s": 10800,
+            "steps_min": {"setup": 1.0, "bench": 1.0}, "step_exit": {"setup": 0, "bench": 0 if failed_step is None else 1},
+            "failed_step": failed_step, "error": None if failed_step is None else f"step {failed_step} failed (exit 1)",
+            "error_tail": None if failed_step is None else ["engine died"],
+            "started_at": "2000-01-02T00:00:00Z", "session_hours": 0.5, "finished_at": "2000-01-02T00:30:00Z"}
+
+
+def bench_record(run_ids: list[str], failed_step: str | None = None) -> dict:
+    """What `ibench bench` writes next to its engine log."""
+    return {"engine_command": ENGINE_COMMAND, "stop_reason": stop_reason(failed_step), "deadline_s": 10800.0,
+            "max_consecutive_failures": 3, "planned_runs": len(FULL), "run_ids": sorted(run_ids),
+            "started_at": "2000-01-02T00:00:00+00:00", "finished_at": "2000-01-02T00:20:00+00:00"}
 
 
 def build_entries(runs: list[tuple[int, int]] = FULL, failed_step: str | None = None, tidy: bool = True,
@@ -84,14 +121,16 @@ def _build_entries(runs: tuple, failed_step: str | None, tidy: bool, ttft_step: 
                 (d / name).write_bytes(entries[f"{base}/{name}"])
         if tidy:
             manifest = build(results)
-            spread_report(results, threshold_pct=5.0)
+            spread_report(results, threshold_pct=5.0, expect_concurrency=CONCURRENCY, min_repeats=3)
             entries["results/manifest.json"] = (results / "manifest.json").read_bytes()
             entries["results/spread.json"] = (results / "spread.json").read_bytes()
             for name in manifest["tables"].values():
                 entries[f"results/{name['path']}"] = (results / name["path"]).read_bytes()
     entries["results/session.json"] = json.dumps(session(failed_step), indent=2).encode()
     entries["results/pip-freeze.txt"] = b"fixture==0.0.0\n"
-    entries[f"results/logs/{STAMP}-vllm.log"] = b"fixture engine log\n"
+    entries[f"results/logs/{STAMP}-vllm.log"] = ENGINE_LOG
+    entries[f"results/logs/{STAMP}-vllm.json"] = json.dumps(
+        bench_record([run_id_for(c, r) for c, r in runs], failed_step), indent=2).encode()
     return entries
 
 

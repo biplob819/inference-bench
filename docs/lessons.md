@@ -150,3 +150,17 @@ It also found:
 - Every per-request or per-run metric states, in the spec, what it does on retry, timeout and error ("Metrics on retry, timeout and error" in the N2.1 spec).
 - A test with a failed, timed-out or retried case checks each metric.
 - Applied here: the N2.1 spec section lists, per metric, what happens; `tests/test_n21_claims.py` covers no retry, per-read timeout, a failure after the first token, discarded warm-up failures and the wall-time rule. Two gaps are left open and written into that section: a sampler failure is not stored in the results, and `ibench bench` does not stop when the engine dies mid-run.
+
+## L-14: Defaults also come from the model's files, and a verdict over nothing passed
+
+**What happened:** A second pre-run review of N2.1 (L-9), before any GPU time, found the notebook at v0.2.0 not ready:
+- vLLM's `--generation-config auto` would have applied Qwen's generation_config.json (repetition_penalty 1.1) to every request, because the requests left the field out.
+- `all_pass` was true when nothing had been judged, and a failed or timed-out request never touched the verdict.
+- `gpu_count` recorded the host's 2 T4s for a 1-GPU run, and the cost model prices `gpu_count`.
+- A failed notebook step was never recorded and could skip the zip; `ibench bench` kept producing all-failed runs after the engine died; GPU samples and requests had no shared clock; the model revision was not pinned.
+**Why:** L-9's rule covered engine flags, not defaults that arrive from the model repo. The spread tests checked the maths on runs that existed, not the verdict when runs were missing, short or failed. The notebook's tests read its text; none ran its cells.
+**Control:**
+- Every request sends every sampling field explicitly, the engine gets `--generation-config vllm` and a pinned `--revision`, and config_hash is recomputable from run.json (`ibench.cli.HASHED_FIELDS`; tests/test_n21_review2.py).
+- A verdict needs every expected level with 3 valid repeats; tests cover nothing judged, a missing level, a short level and an invalid run (D-6).
+- The notebook's own cells run in the tests, with Kaggle's paths moved to a temp folder: a failed step, no GPU and a clean session each end with session.json and the zip (tests/test_n21_notebook.py).
+- Single-key mutations for every refusal set added here are in the N2.1 RUN-STATE (L-11).
