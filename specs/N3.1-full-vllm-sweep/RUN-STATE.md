@@ -1,11 +1,17 @@
 # N3.1 run state
 
-**Now:** the owner answered OD-1 to OD-10 on 2026-12-09, choosing option (a) for each (D-10). The plan is filled,
-prereg amendment 2 is in docs/prereg.md (sha256 2b73b88095b7e38502750ba1f1cb1a72de30f97170ccff21ed6645ecda81a910),
-and the five session notebooks are re-rendered to pin that sha256 and tag v0.3.0. Annotated tag v0.3.0 is created
-locally; nothing is pushed and no Kaggle session has run. Next: the pre-run review (L-9), then the owner's go to push
-main and the tag, then the sessions from 2026-12-12 (up to 20 GPU h, 16.39 h estimated). IB-03 stays building; its
-contract test skips until the sessions land.
+**Now:** the pre-run review of v0.3.0 (a1569b4) came back NOT READY. Its findings are fixed (D-11, spec "Pre-run
+review of v0.3.0"); the notebooks are re-rendered, and the local tag v0.3.0 is recreated on the new HEAD (never
+pushed). The prereg is unchanged (sha256 2b73b880…a910). Next: a second pre-run review, then the owner's go to push
+main and the tag, then the sessions from 2026-12-12 under the procedure rule below. IB-03 stays building.
+
+## Procedure rule: the owner's 20 h (OD-10), before every session
+1. Land every earlier session first (`ibench land-sweep`).
+2. Run `ibench sweep budget --session sN` at the commit that holds the landed sessions. It adds the landed
+   `session_hours` to sN's worst case (every step at its full budget, capped at 9 h).
+3. Exit 0 ("OK"): run sN. Exit 1 ("STOP"): do not start sN; ask the owner first, with the printed totals.
+4. After the session, list the saved output (`kaggle kernels files`). Anything but the zip and Kaggle's own `__*`
+   files is a finding (L-16).
 
 ## History
 - 2026-12-09: `node_start.py N3.1 --mark-building` (base 6d42ff7). Spec skeleton, criteria, tasks.
@@ -72,6 +78,27 @@ contract test skips until the sessions land.
 - 2026-12-09: gates at 3412664: full suite `1087 passed, 1 skipped` (exit 0; the skip is the IB-03 contract test,
   waiting for the sessions), `ruff check .` clean (exit 0), `node_converge.py N3.1` RESULT: PASS (0 failing gates; exit 0; proofs SKIP, no
   green row).
+- 2026-12-09: pre-run review of v0.3.0 (a1569b4): NOT READY. Tests first. On the old code, 18 of the 18 new
+  cases failed (notebook: clone, venv and weights outside the saved folder; a session and a failed setup leaving only
+  the zip; the fetch step, once per checkpoint and before its bench; a failed fetch; the fetch budget in the clock
+  and the limit; the diagnostics; the neutral wording. `ibench sweep budget`: 10 cases). 2 of the 4 changed cases
+  failed: the step sequence and the session-clock skip, which now count the fetch step. Fixed as D-11: clone in
+  /tmp/ibclone (L-16), `ibench sweep budget` and the procedure rule above, a fetch step sized from the weights,
+  session.json diagnostics, neutral wording. Minor 4 (the bench guard checking `--deadline-s`) is open, for the
+  reason in D-11. The CPU test runner now moves each notebook path under its real root, so a path under the saved
+  folder stays under it in tests. Worst cases: s1 8.55, s2 5.72, s3 6.78, s4 6.35, s5 5.32 h.
+- 2026-12-09: break check of the review fixes. New breaks: N-clone-saved, N-fetch-once, N-fetch-clock,
+  N-diagnostics, N-fetch-budget-size, B-worst-cap, B-over-limit, B-landed-again, B-hours-type, B-hours-summed. Two
+  notebook breaks were repointed at the changed lines. With every other notebook break, 29 ran: 27 caught.
+  N-fetch-clock survived; a test now leaves room for the last block's bench, build and spread but not its fetch.
+  N-fetch-skip was equivalent and is dropped: `block_step` already refuses any step of a failed block, which
+  N-failed-block-stops covers. The script also copies untracked files into its scratch tree; a new test file was
+  missing before. Rerun: 28 of 28 caught (every N- and B- break). The other 220 breaks cover code this fix did
+  not touch; their last full pass was 237 of 237 at 3412664.
+- 2026-12-09: prereg sha256 unchanged (2b73b88095b7e38502750ba1f1cb1a72de30f97170ccff21ed6645ecda81a910);
+  `ibench sweep notebooks --check` passes.
+- 2026-12-09: gates after the review fixes: full suite `1107 passed, 1 skipped` (exit 0; the skip is the IB-03
+  contract test), `ruff check .` (exit 0), `node_converge.py N3.1` RESULT: PASS, 0 failing gates (exit 0).
 
 ## Owner decisions
 Answered 2026-12-09: D-10 (the owner's words) and spec.md, "Owner decisions" (the options as shown).

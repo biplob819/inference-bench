@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import shlex
 import zipfile
@@ -199,7 +200,9 @@ def test_every_block_runs_its_manifest_bench_command_then_build_then_spread(tmp_
         cs = _committed(s.id)
         ns = ses.namespace(cs, tmp_path / s.id)
         seen = _block_calls(ns, cs)
-        assert [st for st, _ in seen] == [f"{k}:{b.id}" for b in s.blocks for k in ("bench", "build", "spread")]
+        first = _first_use(ns["MANIFEST"]["blocks"])
+        assert [st for st, _ in seen] == [f"{k}:{b.id}" for b in s.blocks
+                                          for k in (("fetch",) if first[b.id] else ()) + ("bench", "build", "spread")]
         for b in ns["MANIFEST"]["blocks"]:
             steps = {st.split(":")[0]: cmd for st, cmd in seen if st.endswith(":" + b["id"])}
             assert ses.shlex_bench(steps["bench"]) == b["bench_argv"]
@@ -243,7 +246,8 @@ def test_a_failed_block_is_recorded_and_the_next_block_still_runs(tmp_path):
     seen = _block_calls(ns, cs, fail=f"bench:{first}")
     steps = [st for st, _ in seen]
     assert f"build:{first}" not in steps and f"spread:{first}" not in steps
-    assert steps[1:4] == [f"bench:{second}", f"build:{second}", f"spread:{second}"]
+    assert [st for st in steps if st.endswith(":" + second) and not st.startswith("fetch:")] == [
+        f"bench:{second}", f"build:{second}", f"spread:{second}"]
     assert ns["BLOCKS"][first]["failed_step"] == f"bench:{first}" and "exit 1" in ns["BLOCKS"][first]["error"]
     assert ns["BLOCKS"][second]["failed_step"] is None
 
@@ -252,7 +256,7 @@ def test_a_failed_build_skips_that_blocks_spread(tmp_path):
     cs = _committed("s1")
     ns = ses.namespace(cs, tmp_path)
     first, second = (b["id"] for b in ns["MANIFEST"]["blocks"][:2])
-    steps = [st for st, _ in _block_calls(ns, cs, fail=f"build:{first}")]
+    steps = [st for st, _ in _block_calls(ns, cs, fail=f"build:{first}") if not st.startswith("fetch:")]
     assert steps[:3] == [f"bench:{first}", f"build:{first}", f"bench:{second}"]
     assert ns["BLOCKS"][first]["failed_step"] == f"build:{first}"
 
@@ -264,7 +268,9 @@ def test_a_block_that_cannot_finish_inside_the_session_limit_is_skipped_and_reco
     budget = ns["BUDGET_MIN"]
     clock = [1e9]                                    # each recorded step takes its whole budget
     ns["time"] = SimpleNamespace(time=lambda: clock[0])
-    need = sum(budget[f"{st}:{b['id']}"] for b in blocks[:-1] for st in ("bench", "build", "spread")) * 60
+    first = _first_use(blocks)
+    need = (sum(budget[f"{st}:{b['id']}"] for b in blocks[:-1] for st in ("bench", "build", "spread"))
+            + sum(budget[f"fetch:{b['id']}"] for b in blocks[:-1] if first[b["id"]])) * 60
     ns["T0"] = clock[0] - (ns["SESSION_MAX_S"] - ns["PACKAGE_RESERVE_S"] - need - 60)   # room for all but the last
     seen: list[str] = []
 
@@ -351,7 +357,7 @@ def test_the_session_record_has_every_key_landing_reads_and_records_the_failed_b
     assert session["commit"] == cpu_session["sha"] and session["tag"] == "v0.3.0"
     assert session["cuda_device_order"] == "PCI_BUS_ID" and session["failed_step"] is None
     bad = session["blocks"][cpu_session["failing"]]
-    assert bad["failed_step"] == f"bench:{cpu_session['failing']}" and bad["exit"] == {"bench": 3}
+    assert bad["failed_step"] == f"bench:{cpu_session['failing']}" and bad["exit"] == {"fetch": 0, "bench": 3}
     assert "would not start" in "\n".join(bad["error_tail"])
     for bid, info in session["blocks"].items():
         assert {"failed_step", "error", "error_tail", "skipped", "engine_command", "bench_stop_reason", "minutes",
@@ -359,7 +365,7 @@ def test_the_session_record_has_every_key_landing_reads_and_records_the_failed_b
         if bid != cpu_session["failing"]:
             assert info["failed_step"] is None and info["bench_stop_reason"] == "completed"
             assert info["engine_command"][:3][-1] == "vllm.entrypoints.openai.api_server"
-            assert set(info["exit"]) == {"bench", "build", "spread"} and set(info["exit"].values()) == {0}
+            assert set(info["exit"]) - {"fetch"} == {"bench", "build", "spread"} and set(info["exit"].values()) == {0}
     assert "results/sweep-manifest.json" in names and "results/pip-freeze.txt" in names
     assert not any(n.startswith(f"results/{cpu_session['failing']}/raw/") for n in names)
 
@@ -393,3 +399,136 @@ def test_a_failed_setup_still_writes_the_session_record_and_the_zip(tmp_path, ca
         session = json.loads(z.read("results/session.json"))
     assert session["failed_step"] == "detect-gpu"
     assert all(i["skipped"] == "session step detect-gpu failed" for i in session["blocks"].values())
+
+
+# ---------------------------------------------------------------- what Kaggle saves (pre-run review of v0.3.0, L-16)
+
+def test_the_clone_venv_and_weights_live_outside_the_folder_kaggle_saves():
+    """Kaggle saves everything in /kaggle/working as the session's output. A clone there puts its .git and an
+    unlanded results/ into the output, which may cap the number of items it keeps (voice-rag-reference L-18)."""
+    for s in _owner()[1]:
+        ns: dict = {}
+        exec(_committed(s.id)[0], ns)                           # noqa: S102
+        assert ns["WORK"] == "/kaggle/working"
+        for key in ("REPO", "VENV", "HF_HOME"):
+            assert os.path.commonpath([ns["WORK"], ns[key]]) != ns["WORK"], (s.id, key, ns[key])
+
+
+def test_a_session_leaves_only_its_zip_in_the_saved_folder(cpu_session):
+    ns = cpu_session["ns"]
+    assert ses.saved_output(ns) == [f"n31_{cpu_session['session'].id}_results.zip"]
+    assert (Path(ns["REPO"]) / ".git").is_dir() and (Path(ns["REPO"]) / "results" / "session.json").is_file()
+
+
+def test_a_failed_setup_also_leaves_only_its_zip_in_the_saved_folder(tmp_path, capsys):
+    cs = _committed("s1")
+    ns = ses.namespace(cs, tmp_path)
+    Path(ns["REPO"]).mkdir(parents=True)
+    ns.update(cuda=None, VLLM_SPEC=None, EXTRA="", FAILED={"step": "setup", "error": "clone failed", "tail": []})
+    for needle in ('for i, b in enumerate(MANIFEST["blocks"])', '"provider": "kaggle"', 'run("package"'):
+        exec(ses.cell(cs, needle), ns)                          # noqa: S102
+    assert ses.saved_output(ns) == ["n31_s1_results.zip"]
+
+
+# ---------------------------------------------------------------- weights fetched before the bench (review minor 1)
+
+def _first_use(blocks: list[dict]) -> dict[str, list[tuple[str, str]]]:
+    """Written out from the manifest: per block, the checkpoints (repo, revision) no earlier block of the session used."""
+    seen: set = set()
+    out: dict[str, list[tuple[str, str]]] = {}
+    for b in blocks:
+        want = [(b["model"], b["revision"])] + ([(b["draft_model"], b["draft_revision"])] if b["draft_model"] else [])
+        out[b["id"]] = [w for w in want if w not in seen]
+        seen.update(want)
+    return out
+
+
+def test_each_checkpoint_is_fetched_once_before_its_first_bench_so_the_engine_start_only_loads(tmp_path):
+    for s in _owner()[1]:
+        cs = _committed(s.id)
+        ns = ses.namespace(cs, tmp_path / s.id)
+        seen = _block_calls(ns, cs)
+        steps = [st for st, _ in seen]
+        for b in ns["MANIFEST"]["blocks"]:
+            need = _first_use(ns["MANIFEST"]["blocks"])[b["id"]]
+            if not need:
+                assert f"fetch:{b['id']}" not in steps
+                continue
+            fetch = next(cmd for st, cmd in seen if st == f"fetch:{b['id']}")
+            assert steps.index(f"fetch:{b['id']}") + 1 == steps.index(f"bench:{b['id']}")
+            assert "snapshot_download" in fetch and fetch.startswith(f"{ns['VENV']}/bin/python ")
+            assert shlex.split(fetch)[3:] == [x for pair in need for x in pair], b["id"]
+    s3 = next(s for s in _owner()[1] if any(b.spec_decode == "draft" for b in s.blocks))
+    draft = next(b for b in json.loads((ROOT / sweep_notebook.manifest_path(s3.id)).read_text())["blocks"]
+                 if b["draft_model"])
+    assert draft["draft_revision"] == "7ae557604adf67be50417f59c2c2f167def9a775"
+
+
+def test_a_failed_fetch_fails_its_block_and_skips_its_bench(tmp_path):
+    cs = _committed("s1")
+    ns = ses.namespace(cs, tmp_path)
+    first = ns["MANIFEST"]["blocks"][0]["id"]
+    steps = [st for st, _ in _block_calls(ns, cs, fail=f"fetch:{first}")]
+    assert f"bench:{first}" not in steps and ns["BLOCKS"][first]["failed_step"] == f"fetch:{first}"
+    assert f"bench:{ns['MANIFEST']['blocks'][1]['id']}" in steps
+
+
+def test_the_fetch_budget_counts_in_the_session_clock_and_the_session_limit():
+    plan, ss = _owner()
+    for s in ss:
+        ns: dict = {}
+        exec(_committed(s.id)[0], ns)                           # noqa: S102
+        blocks = ns["MANIFEST"]["blocks"]
+        need = _first_use(blocks)
+        for b in blocks:                                        # the download at the measured rate, 10x slower, + 3 min
+            gb = sum(b["weights_gb"] if repo == b["model"] else b["draft_weights_gb"] for repo, _ in need[b["id"]])
+            want = math.ceil(gb / 0.151 * 10 / 60) + 3 if need[b["id"]] else 0
+            assert ns["BUDGET_MIN"][f"fetch:{b['id']}"] == b["fetch_budget_min"] == want, b["id"]
+        total = ns["BUDGET_MIN"]["setup"] + ns["BUDGET_MIN"]["package"] + sum(
+            ns["BUDGET_MIN"][f"{st}:{b['id']}"] for b in blocks for st in ("bench", "build", "spread")) + sum(
+            ns["BUDGET_MIN"][f"fetch:{b['id']}"] for b in blocks if need[b["id"]])
+        assert total * 60 <= ns["SESSION_MAX_S"], s.id
+        assert sweep_notebook.worst_case_h(plan, s) == pytest.approx(total / 60)
+
+
+# ---------------------------------------------------------------- diagnostics and wording (review minors 2, 3)
+
+def test_the_session_record_carries_the_gpu_topology_and_shm_size_as_diagnostics(cpu_session):
+    with zipfile.ZipFile(cpu_session["zip"]) as z:
+        session = json.loads(z.read("results/session.json"))
+    assert isinstance(session["diagnostics"], dict)
+    assert set(session["diagnostics"]) == {"nvidia_smi_topo", "dev_shm"}
+
+
+def test_the_notebook_wording_is_neutral_about_the_tag():
+    for s in _owner()[1]:
+        text = (ROOT / sweep_notebook.notebook_path(s.id)).read_text()
+        assert "owner's go" not in text and "not created" not in text, s.id
+
+
+def test_the_session_clock_counts_a_blocks_fetch_budget_before_starting_it(tmp_path):
+    """Room for every earlier block and for the last block's bench, build and spread, but not its fetch: skipped."""
+    for s in _owner()[1]:
+        cs = _committed(s.id)
+        ns = ses.namespace(cs, tmp_path / s.id)
+        blocks, budget = ns["MANIFEST"]["blocks"], ns["BUDGET_MIN"]
+        first = _first_use(blocks)
+        if not first[blocks[-1]["id"]]:
+            continue
+        clock = [1e9]
+        ns["time"] = SimpleNamespace(time=lambda c=clock: c[0])
+        earlier = (sum(budget[f"{st}:{b['id']}"] for b in blocks[:-1] for st in ("bench", "build", "spread"))
+                   + sum(budget[f"fetch:{b['id']}"] for b in blocks[:-1] if first[b["id"]])) * 60
+        last = sum(budget[f"{st}:{blocks[-1]['id']}"] for st in ("bench", "build", "spread")) * 60
+        ns["T0"] = clock[0] - (ns["SESSION_MAX_S"] - ns["PACKAGE_RESERVE_S"] - earlier - last - 30)
+        seen: list[str] = []
+
+        def run(step, cmd, cwd=None, c=clock, seen=seen, budget=budget):
+            seen.append(step)
+            c[0] += budget[step] * 60
+
+        ns["run"] = run
+        exec(ses.cell(cs, 'for i, b in enumerate(MANIFEST["blocks"])'), ns)  # noqa: S102
+        assert f"fetch:{blocks[-1]['id']}" not in seen and "not enough session time" in ns["BLOCKS"][blocks[-1]["id"]]["skipped"]
+        return
+    pytest.fail("no session's last block fetches a checkpoint")

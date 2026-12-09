@@ -213,6 +213,33 @@ proposal the session table above is sized on.
   20 h of the week from 2026-12-12 (the plan needs 16.39 h estimated). (b) Split over two quota weeks. **Recommended:
   (a)**, after checking the quota page.
 
+## Pre-run review of v0.3.0 (2026-12-09): findings and fixes
+The review of a1569b4 found it not ready. Each fix below came with tests written first; RUN-STATE records how many
+failed on the old code.
+- **B1 (blocker), the saved output.** The notebooks cloned into `/kaggle/working`, which Kaggle saves as the output:
+  `.git` and an unlanded `results/` would sit next to the zip, about 700 items for s1. A cap of about 500 items is
+  possible but unconfirmed, so the zip could be lost. Fixed: `REPO = "/tmp/ibclone"`; only the zip is written to
+  `/kaggle/working` (lesson L-16). The N2.1 notebook is closed and left as it ran.
+- **M1, the owner's 20 h across sessions.** Nothing enforced OD-10 across sessions. Fixed:
+  `ibench sweep budget --session sN` adds the landed sessions' `session_hours` to the session's worst case: every
+  step at its full budget, the fetch step included, capped at Kaggle's 9 h limit. It stops when the total would
+  pass 20 h. Worst cases: s1 8.55, s2 5.72, s3 6.78, s4 6.35, s5 5.32 h, 32.72 h in all, against an estimate of
+  16.39 h. RUN-STATE's procedure rule runs it before every session.
+- **Minor 1, the 7B download inside the engine's 900 s health timeout.** Fixed without touching the prereg: before a
+  block's bench, a `fetch:<block>` step downloads each checkpoint (model and draft) that the session has not used
+  yet, with `huggingface_hub.snapshot_download` at the pinned revision. So the engine start only loads from the
+  cache. The fetch budget is the download at the measured rate (0.151 GB/s), ten times slower, plus 3 min (plan
+  `kaggle.fetch_slowdown`, `fetch_floor_min`). A failed fetch fails its block, recorded, and the next block runs.
+  The estimate already counted the download, so it is unchanged.
+- **Minor 2, wording.** The tag message and the notebooks' `TAG` comment are neutral.
+- **Minor 3, diagnostics.** session.json gains `diagnostics`: `nvidia-smi topo -m` and `df -h /dev/shm`. They are
+  recorded and never checked by landing.
+- **Minor 4, the deadline against the plan (optional): not done, open.** A block's `--deadline-s` comes from the
+  estimate, which needs N2.1's committed results. The session empties `results/` before any bench (L-15), so the bench
+  guard cannot recompute it there. The committed manifests and `test_each_bench_command_is_exactly_its_block...`
+  pin each deadline to the plan instead.
+The prereg is unchanged: none of these touches a slot (sha256 2b73b880…a910).
+
 ## Metrics on retry, timeout and error (L-13)
 As N2.1 (D-6, D-7): no retries; a failed or timed-out measured request makes its run invalid, excluded from the
 spread and the medians, published. Per block: a bench stopped by its deadline, by 3 failed requests in a row or by

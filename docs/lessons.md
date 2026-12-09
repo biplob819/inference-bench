@@ -172,3 +172,16 @@ It also found:
 **Control:**
 - The notebook's setup empties the checkout's results/ after the clone and before bench (tests/test_n21_notebook.py runs that step on a folder holding earlier sessions).
 - `ibench land` takes only the runs its bench record lists. A run folder or log file from the checkout must be byte-identical to the committed copy and is set aside. A mismatch, or a run folder that is neither committed nor this session's, is refused. When it sets folders aside, it rebuilds the tables, manifest and spread from this session alone and keeps the zip's spread as kaggle-spread-mixed-sessions.json (tests/test_n21_warmup.py, fixture tests/fixtures/land/n21_mixed_sessions.zip).
+
+## L-16: The sweep notebooks cloned the repo into the folder Kaggle saves
+
+*Carried over from voice-rag-reference (its L-18), found here by the pre-run review of v0.3.0 (2026-12-09), before any N3.1 session ran.*
+
+**What happened:** The five N3.1 session notebooks cloned inference-bench into `/kaggle/working/inference-bench`. Kaggle saves everything in `/kaggle/working` as the session's output. Each session's output would have held the repo's `.git` and an unlanded copy of `results/` next to the zip. s1 would have reached about 700 items. If Kaggle caps saved output at about 500 items (unconfirmed), the zip itself could have been lost.
+**Why:** The venv and the model weights were already kept out (`/tmp/ibvenv`, `/tmp/hf`), but the clone was not. The CPU test runner moved every notebook folder under one temporary folder and put the clone under the work folder itself, so no test could see where the notebook really put it.
+**Control:**
+- The notebooks clone into `REPO = "/tmp/ibclone"`. Only the results zip is written to `/kaggle/working`.
+- `tests/n31_session.py` moves each notebook path under the test's folder by its real root (`/kaggle/working` or `/tmp`), so a path under the saved folder stays under it in the test.
+- `tests/test_n31_notebook.py::test_the_clone_venv_and_weights_live_outside_the_folder_kaggle_saves` checks the settings. `test_a_session_leaves_only_its_zip_in_the_saved_folder` (a session run end to end, one block failing) and `test_a_failed_setup_also_leaves_only_its_zip_in_the_saved_folder` check what is left: the zip and nothing else, no `.git` and no `results/`. All three failed on v0.3.0's notebooks.
+- After each session, list the saved output (`kaggle kernels files`) before calling the session clean; any file other than the zip and Kaggle's own `__*` files is a finding.
+- The N2.1 notebook is closed and its committed results came only from its zip, so it is left as it ran.

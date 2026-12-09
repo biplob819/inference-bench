@@ -19,6 +19,8 @@ kaggle:                           # free tier, 2x T4 (spec, "Kaggle limits", wit
   step_slack_min: 5               # a block's step budget is its deadline plus this
   build_budget_min: 3             # per block
   spread_budget_min: 2            # per block
+  fetch_slowdown: 10              # a block's fetch budget: its new checkpoints' download at the measured rate,
+  fetch_floor_min: 3              # this many times slower, plus this many minutes (0 when it fetches nothing)
   setup_budget_min: 30
   package_budget_min: 5
 

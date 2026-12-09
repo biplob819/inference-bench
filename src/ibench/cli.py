@@ -172,8 +172,9 @@ def _parser() -> argparse.ArgumentParser:
                     help="where to land: results (empty), or results/<name> for a second session next to the first (D-8)")
 
     sw = sub.add_parser("sweep", help="the N3.1 sweep plan: sessions and estimates, manifests, notebooks, report")
-    sw.add_argument("action", choices=("plan", "manifest", "notebooks", "report", "prereg"),
-                    help="prereg: print amendment 2's slots as the plan's decisions write them")
+    sw.add_argument("action", choices=("plan", "manifest", "notebooks", "report", "prereg", "budget"),
+                    help="prereg: print amendment 2's slots as the plan's decisions write them; budget: before a "
+                         "session, refuse if the landed hours plus its worst case would pass the owner's hours (OD-10)")
     sw.add_argument("--plan", default="n31", help="a built-in plan name or a plan file")
     sw.add_argument("--session", help="manifest: the session to print (s1, s2, ...)")
     sw.add_argument("--proposal", action="store_true",
@@ -528,6 +529,41 @@ def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, a
     return run_id
 
 
+def _sweep_budget(plan, args: argparse.Namespace) -> int:
+    """OD-10 across sessions: landed session_hours plus the next session's worst case, against the owner's hours."""
+    from . import sweep, sweep_notebook
+
+    _, _, ss, _ = sweep.plan_sessions(plan, args.repo_root, False)
+    match = [s for s in ss if s.id == args.session]
+    if not match:
+        raise SystemExit(f"--session {args.session!r} is not one of {[s.id for s in ss]}")
+    limit = float(plan.decisions(proposal=False)["kaggle_hours"]["max_h"])
+    used, landed, problems = 0.0, [], []
+    for s in ss:
+        path = args.repo_root / "results" / f"n31-{s.id}" / "session.json"
+        if not path.is_file():
+            continue
+        hours = json.loads(path.read_text(encoding="utf-8")).get("session_hours")
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours < 0:
+            problems.append(f"results/n31-{s.id}/session.json has no session_hours")
+            continue
+        used += float(hours)
+        landed.append(s.id)
+    worst = sweep_notebook.worst_case_h(plan, match[0])
+    print(f"{used:.2f} h landed ({', '.join(landed) or 'none'}); {args.session} worst case {worst:.2f} h; "
+          f"total {used + worst:.2f} h of {limit:g} h (OD-10)")
+    if args.session in landed:
+        problems.append(f"{args.session} has already landed")
+    if problems:
+        print("STOP: " + "; ".join(problems))
+        return 1
+    if used + worst > limit:
+        print(f"STOP: ask the owner before running {args.session}: its worst case would pass the owner's {limit:g} h")
+        return 1
+    print(f"OK: {args.session} fits the owner's {limit:g} h even if every step uses its whole budget")
+    return 0
+
+
 def _sweep(args: argparse.Namespace) -> int:
     from . import sweep, sweep_notebook, sweep_report
 
@@ -536,6 +572,8 @@ def _sweep(args: argparse.Namespace) -> int:
         if args.action == "plan":
             print(sweep.summary(plan, args.repo_root, args.proposal))
             return 0
+        if args.action == "budget":
+            return _sweep_budget(plan, args)
         if args.action == "prereg":
             open_ = [u for u in plan.unfilled() if not u.startswith("prereg_sha256")]   # the sha comes after
             if open_ and not args.proposal:

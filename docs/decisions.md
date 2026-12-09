@@ -190,6 +190,20 @@
 **Why it loses:** Each question showed its options and their GPU hours, and the owner chose among them. The spread rule kept the prereg's 5% rather than loosening it after N2.1's FAILs.
 **Reopen if:** The owner changes any answer before a session runs. That is a new prereg amendment, a re-rendered notebook set and a new tag, recorded before the run.
 
+## D-11: Fixes from the pre-run review of v0.3.0 (N3.1)
+
+**Date:** 2026-12-09 · **Decided by:** the builder (engineering calls within D-9 and D-10; no prereg slot changes).
+**Context:** The pre-run review of a1569b4 came back NOT READY: B1 (the clone in Kaggle's saved output), M1 (the owner's 20 h not enforced across sessions), and minors 1 to 4 (spec, "Pre-run review of v0.3.0").
+**Decision:**
+1. The session notebooks clone into `/tmp/ibclone`; only the results zip goes to `/kaggle/working` (L-16).
+2. `ibench sweep budget --session sN` runs before every session (RUN-STATE procedure rule). It refuses when the landed `session_hours` plus the session's worst case would pass the owner's 20 h. The worst case is every step at its full budget, capped at Kaggle's 9 h session limit. A refusal means stop and ask the owner before running.
+3. A `fetch:<block>` step downloads each checkpoint a session has not used yet before its block's bench. Its budget is sized from the weights: the download at the measured rate, ten times slower, plus 3 min. The engine's 900 s health timeout then covers only loading. The bench, its flags and the prereg are unchanged.
+4. session.json records `nvidia-smi topo -m` and `df -h /dev/shm` under `diagnostics`, unchecked.
+5. The bench guard does not check `--deadline-s` (review minor 4, optional): the plan's deadline needs N2.1's committed results, which the session removes before any bench. It stays open.
+**Strongest argument against:** A fetch step changes the notebook after the review that approved its shape.
+**Why it loses:** It changes when the weights arrive, not what is measured. The engine start is not a preregistered metric, and the re-rendered notebooks go to the next pre-run review.
+**Reopen if:** Kaggle's saved-output limit or download speed turns out different from what these assume.
+
 ## Owner-written decisions
 
 The owner writes these entries, in the owner's own words, once the evidence exists. Build sessions leave them alone and never draft them.

@@ -104,14 +104,28 @@ def cell(cs: list[str], needle: str) -> str:
     return next(c for c in cs if needle in c)
 
 
+def relocate(path: str, tmp: Path) -> str:
+    """A notebook path moved under tmp, keeping where it lives: /kaggle/working/x -> tmp/working/x (the folder Kaggle
+    saves as output), /tmp/x -> tmp/tmp/x. A path the notebook puts under the saved folder stays under it here."""
+    for root, to in (("/kaggle/working", tmp / "working"), ("/tmp", tmp / "tmp")):
+        if path == root or path.startswith(root + "/"):
+            return str(to) + path[len(root):]
+    raise ValueError(f"the notebook uses a path outside /kaggle/working and /tmp: {path}")
+
+
 def namespace(cs: list[str], tmp: Path) -> dict:
-    """The first code cell (constants, helpers), with Kaggle's folders moved under tmp."""
+    """The first code cell (constants, helpers), with Kaggle's folders moved under tmp (relocate)."""
     ns: dict = {}
     exec(cs[0], ns)                       # noqa: S102 - our own rendered notebook
-    ns.update(WORK=str(tmp / "working"), REPO=str(tmp / "working" / "inference-bench"), VENV=str(tmp / "venv"),
-              HF_HOME=str(tmp / "hf"))
+    ns.update({k: relocate(ns[k], tmp) for k in ("WORK", "REPO", "VENV", "HF_HOME")})
     os.makedirs(ns["WORK"], exist_ok=True)
     return ns
+
+
+def saved_output(ns: dict) -> list[str]:
+    """Every file left in the folder Kaggle saves (WORK), relative to it."""
+    work = Path(ns["WORK"])
+    return sorted(str(p.relative_to(work)) for p in work.rglob("*") if p.is_file() or p.is_symlink())
 
 
 def run_session(tmp: Path, nb_text: str, plan_path: Path, origin_repo: Path, env: dict[str, str] | None = None,

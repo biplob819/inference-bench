@@ -371,9 +371,7 @@ def breaks() -> list[Break]:
            *nb, rerender=True))
     add(_b("N-narrow-gpus", SNB, "bench = f\"CUDA_VISIBLE_DEVICES={b['cuda_visible_devices']} {VENV}",
            "bench = f\"CUDA_VISIBLE_DEVICES=0,1 {VENV}", *nb, rerender=True))
-    add(_b("N-session-clock", SNB,
-           'if FAILED is None and b["step_budget_min"] * 60 + (BUDGET_MIN[f"build:{bid}"] + '
-           'BUDGET_MIN[f"spread:{bid}"]) * 60 > left:', "if False:", *nb, rerender=True))
+    add(_b("N-session-clock", SNB, "    if FAILED is None and budget_s > left:", "    if False:", *nb, rerender=True))
     add(_b("N-weights-kept", SNB,
            "            shutil.rmtree(f\"{HF_HOME}/hub/models--{repo_id.replace('/', '--')}\", ignore_errors=True)",
            "            pass", *nb, rerender=True))
@@ -385,7 +383,8 @@ def breaks() -> list[Break]:
     add(_b("N-probe-two-gpus", SNB, "device_count() >= 2", "device_count() >= 1", *nb, rerender=True))
     add(_b("N-manifest-written", SNB, "        json.dump(MANIFEST, f, indent=2, sort_keys=True)",
            "        json.dump({}, f)", *nb, rerender=True))
-    add(_b("N-bench-budget", SNB, '_b["step_budget_min"], f"build:', '1, f"build:', *nb, rerender=True))
+    add(_b("N-bench-budget", SNB, 'f"bench:{{_b[\'id\']}}": _b["step_budget_min"],', 'f"bench:{{_b[\'id\']}}": 1,', *nb,
+           rerender=True))
     add(_b("N-spread-repeats", SNB, "--min-repeats {b['repeats']}", "--min-repeats 1", *nb, rerender=True))
     add(_b("N-zip", SNB, '    run("package", f"cd {REPO} && zip -qr {ZIP} results", cwd=WORK)', "    pass", *nb,
            rerender=True))
@@ -394,6 +393,26 @@ def breaks() -> list[Break]:
                      ("prereg", '"prereg_sha256": _sha256(f"{REPO}/docs/prereg.md"),'),
                      ("blocks", '"blocks": blocks, ')):
         add(_b(f"N-session-{key}", SNB, old, "", *nb, rerender=True))
+    # ---- pre-run review of v0.3.0: the saved output (L-16), the fetch step, diagnostics, the OD-10 budget
+    add(_b("N-clone-saved", SNB, 'REPO = "/tmp/ibclone"      # the clone, its .git and its results/ stay outside the saved output',
+           'REPO = f"{{WORK}}/inference-bench"', *nb, rerender=True))
+    # (no break of the fetch short-circuit: block_step already refuses any step of a failed block, so the bench never
+    # runs after a failed fetch either way; N-failed-block-stops covers that refusal)
+    add(_b("N-fetch-once", SNB, "    need = [w for w in want if w not in fetched]", "    need = want", *nb, rerender=True))
+    add(_b("N-fetch-clock", SNB, '                + (BUDGET_MIN[f"fetch:{bid}"] if need else 0)) * 60', ") * 60", *nb,
+           rerender=True))
+    add(_b("N-diagnostics", SNB, '    "diagnostics": {"nvidia_smi_topo": _out("nvidia-smi topo -m"), "dev_shm": _out("df -h /dev/shm")},'
+           "   # not checked\n", "", *nb, rerender=True))
+    add(_b("N-fetch-budget-size", SNB, 'float(k["fetch_slowdown"]) / 60)', "1 / 60)", *nb, rerender=True))
+    add(_b("B-worst-cap", SNB, '    return min(minutes / 60, float(k["session_max_h"]))', "    return minutes / 60",
+           "tests/test_n31_budget.py"))
+    budget = ("tests/test_n31_budget.py",)
+    add(_b("B-over-limit", CLI, "    if used + worst > limit:", "    if False:", *budget))
+    add(_b("B-landed-again", CLI, "    if args.session in landed:", "    if False:", *budget))
+    add(_b("B-hours-type", CLI,
+           "        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours < 0:",
+           "        if hours is None:", *budget))
+    add(_b("B-hours-summed", CLI, "        used += float(hours)", "        used += 0.0", *budget))
     # ---- the report (ibench.sweep_report)
     add(_b("R-high-threshold", SRP, "    if high is not None and start is not None and concurrency >= int(start):",
            "    if False:", REP))
@@ -419,7 +438,7 @@ def _copy_tree(work: Path) -> Path:
     tree = work / "tree"
     if tree.exists():
         shutil.rmtree(tree)
-    files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], check=True, capture_output=True).stdout
+    files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], check=True, capture_output=True).stdout
     for rel in filter(None, files.decode().split("\0")):
         src = ROOT / rel
         if src.is_file():

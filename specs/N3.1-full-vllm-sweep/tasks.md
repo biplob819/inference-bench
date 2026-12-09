@@ -7,5 +7,6 @@
 5. [done] Gates: tests, ruff, node_converge N3.1 (again after 6 and 7; lines in RUN-STATE).
 6. [done 2026-12-09, D-10] Owner: answer OD-1 to OD-10 (option (a) for each). Builder: fill prereg amendment 2 in docs/prereg.md from the plan (`ibench sweep prereg`), remove the draft.
 7. [done, except the review and the push] Builder, after 6: fill the plan, re-render the notebooks with the prereg sha256, create annotated tag v0.3.0 locally (not pushed). Next: pre-run review (L-9), then the owner's go for the push of main and the tag.
+7b. [done 2026-12-09, D-11] Fix the pre-run review of v0.3.0 (B1, M1, minors 1-3; minor 4 open), tests first, re-render, recreate the local tag. Next: a second pre-run review.
 8. [owner] Run each session's notebook on Kaggle (free tier), hand back each zip.
 9. [builder] `ibench land-sweep` each zip, compute-log rows, `ibench sweep report`, converge, verifier.

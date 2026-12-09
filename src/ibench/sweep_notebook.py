@@ -4,12 +4,14 @@ Built from the N2.1 notebook and its fixes: the step helper (own process group, 
 engine groups named in bench records killed after every step), `rm -rf results` after the clone (L-15),
 CUDA_DEVICE_ORDER=PCI_BUS_ID, the prereg sha256 pin, session.json and the zip always written, and no cell that raises.
 What is new for a sweep: one bench, build and spread step per block, a block's failure recorded without stopping the
-next block, a session clock that skips a block it cannot finish, and a model's weights deleted after its last block.
+next block, a session clock that skips a block it cannot finish, a fetch step before the first bench of each checkpoint,
+a model's weights deleted after its last block, and the clone kept out of /kaggle/working, which Kaggle saves (L-16).
 The committed notebooks must equal what this renders (tests/test_n31_notebook.py), so they never drift from the plan.
 """
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from . import sweep
@@ -37,11 +39,11 @@ import subprocess
 import threading
 import time
 
-TAG = "{tag}"            # the inference-bench tag to run (N3.1); not created until the owner's go
+TAG = "{tag}"            # the inference-bench tag this session clones (N3.1)
 SESSION = "{session}"
 PREREG_SHA256 = "{prereg}"  # docs/prereg.md with amendment 2 (N3.1); setup refuses any other prereg
-WORK = "/kaggle/working"
-REPO = f"{{WORK}}/inference-bench"
+WORK = "/kaggle/working"   # Kaggle saves this folder as the session's output: only the results zip goes here (L-16)
+REPO = "/tmp/ibclone"      # the clone, its .git and its results/ stay outside the saved output
 VENV = "/tmp/ibvenv"      # outside /kaggle/working, so the venv is not saved as notebook output
 HF_HOME = "/tmp/hf"       # model weights outside /kaggle/working: never saved as output, deleted after last use
 VLLM_SPEC = None          # None = choose from the driver's CUDA version below
@@ -51,8 +53,8 @@ KILL_GRACE_S = 30         # after SIGTERM at a budget, before SIGKILL: ibench be
 MANIFEST = json.loads(r"""{manifest}""")
 BUDGET_MIN = {{"setup": {setup_min}, "package": {package_min}}}
 for _b in MANIFEST["blocks"]:
-    BUDGET_MIN.update({{f"bench:{{_b['id']}}": _b["step_budget_min"], f"build:{{_b['id']}}": {build_min},
-                       f"spread:{{_b['id']}}": {spread_min}}})
+    BUDGET_MIN.update({{f"fetch:{{_b['id']}}": _b["fetch_budget_min"], f"bench:{{_b['id']}}": _b["step_budget_min"],
+                       f"build:{{_b['id']}}": {build_min}, f"spread:{{_b['id']}}": {spread_min}}})
 os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"    # CUDA's GPU i is nvidia-smi's GPU i, which ibench samples
 os.environ["CUDA_VISIBLE_DEVICES"] = "0,1"        # the host's two T4s; each bench command narrows it to its block's
 os.environ["HF_HOME"] = HF_HOME
@@ -185,7 +187,7 @@ if VLLM_SPEC is None and cuda is not None:
 print(f"driver supports CUDA {cuda} -> installing {VLLM_SPEC} {EXTRA}")
 '''
 
-_SETUP = r'''measured("setup", f"git clone -q --depth 1 --branch {TAG} https://github.com/biplob819/inference-bench {REPO}", cwd=WORK)
+_SETUP = r'''measured("setup", f"rm -rf {REPO} && git clone -q --depth 1 --branch {TAG} https://github.com/biplob819/inference-bench {REPO}", cwd=WORK)
 measured("setup", f"python3 -c \"import hashlib, sys; h = hashlib.sha256(open('docs/prereg.md', 'rb').read()).hexdigest(); sys.exit(None if h == '{PREREG_SHA256}' else 'prereg sha256 ' + h + ' is not the pinned {PREREG_SHA256} (N3.1)')\"")
 # The checkout carries the sessions committed under results/. This session starts from an empty results/, so every
 # block's build, spread and the zip cover this session alone (L-15).
@@ -203,20 +205,31 @@ if FAILED is None:
 _BLOCKS = r'''# Every block of this session, in order: one engine start each (bench), then its tables (build) and its spread report
 # (spread), into results/<block>/. A block's failure is recorded and the next block still runs. A block that cannot
 # finish inside Kaggle's session limit is skipped, recorded, so the session record and the zip are still written.
+# A checkpoint the session has not used yet is fetched first, in its own step and budget, so the engine start (and its
+# health timeout) only loads weights from the cache.
 last_use = {}
 for i, b in enumerate(MANIFEST["blocks"]):
     for repo_id in [b["model"]] + ([b["draft_model"]] if b["draft_model"] else []):
         last_use[repo_id] = i
+fetched = set()
 for i, b in enumerate(MANIFEST["blocks"]):
     bid = b["id"]
     BLOCKS.setdefault(bid, {"failed_step": None, "error": None, "error_tail": None, "skipped": None})
+    want = [(b["model"], b["revision"])] + ([(b["draft_model"], b["draft_revision"])] if b["draft_model"] else [])
+    need = [w for w in want if w not in fetched]
+    fetched.update(want)
     left = SESSION_MAX_S - PACKAGE_RESERVE_S - (time.time() - T0)
-    if FAILED is None and b["step_budget_min"] * 60 + (BUDGET_MIN[f"build:{bid}"] + BUDGET_MIN[f"spread:{bid}"]) * 60 > left:
+    budget_s = (b["step_budget_min"] + BUDGET_MIN[f"build:{bid}"] + BUDGET_MIN[f"spread:{bid}"]
+                + (BUDGET_MIN[f"fetch:{bid}"] if need else 0)) * 60
+    if FAILED is None and budget_s > left:
         BLOCKS[bid]["skipped"] = f"not enough session time left ({left / 60:.0f} min) for its budget"
         print(f"== {bid}: skipped, {BLOCKS[bid]['skipped']}", flush=True)
     else:
         bench = f"CUDA_VISIBLE_DEVICES={b['cuda_visible_devices']} {VENV}/bin/ibench bench " + shlex.join(b["bench_argv"])
-        if block_step(bid, f"bench:{bid}", bench):
+        fetch = (f"{VENV}/bin/python -c \"import sys; from huggingface_hub import snapshot_download; "
+                 "[snapshot_download(r, revision=v) for r, v in zip(sys.argv[1::2], sys.argv[2::2])]\" "
+                 + shlex.join([x for pair in need for x in pair]))
+        if (not need or block_step(bid, f"fetch:{bid}", fetch)) and block_step(bid, f"bench:{bid}", bench):
             block_step(bid, f"build:{bid}", f"{VENV}/bin/ibench build --results results/{bid}")
             block_step(bid, f"spread:{bid}", f"{VENV}/bin/ibench spread --results results/{bid} --threshold-pct "
                        f"{MANIFEST['spread_threshold_pct']:g} --expect-concurrency "
@@ -279,6 +292,7 @@ session = {
     "steps_min": STEPS, "step_exit": EXIT, "failed_step": FAILED["step"] if FAILED else None,
     "error": FAILED["error"] if FAILED else None, "error_tail": FAILED["tail"] if FAILED else None,
     "blocks": blocks, "started_at": STARTED_AT, "session_hours": round((time.time() - T0) / 3600, 3),
+    "diagnostics": {"nvidia_smi_topo": _out("nvidia-smi topo -m"), "dev_shm": _out("df -h /dev/shm")},   # not checked
     "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
 }
 os.makedirs(f"{REPO}/results", exist_ok=True)
@@ -330,16 +344,20 @@ def _intro(plan: sweep.Plan, manifest: dict, proposal: bool) -> str:
             "| Block | Model | Precision | TP | Prefix cache | Speculative | Cell | Estimate (h) | Budget (min) |\n"
             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n" + rows + "\n\n"
             "What this does:\n"
-            "- clones inference-bench at tag `TAG` and stops if `docs/prereg.md` is not the one `PREREG_SHA256` pins\n"
+            "- clones inference-bench at tag `TAG` into `/tmp/ibclone`, outside the saved output (only the results zip "
+            "is written to `/kaggle/working`), and stops if `docs/prereg.md` is not the one `PREREG_SHA256` pins\n"
             "- empties the checkout's `results/` (it holds the committed sessions), so this session's results stand "
             "alone (L-15)\n"
             "- installs vLLM (pinned by the driver's CUDA version) and ibench into their own venv; model weights go to "
             f"`HF_HOME` ({'/tmp/hf'}), outside the saved output, and are deleted after their last block\n"
+            "- before a block's bench, fetches any checkpoint the session has not used yet in its own step and budget, "
+            "so the engine start only loads from the cache\n"
             "- runs each block with `ibench bench --sweep ... --block ...`, which refuses anything that is not exactly "
             "the planned block; then builds its tables and its spread report\n"
             "- records a block's failure and goes on to the next block; skips, recorded, a block that cannot finish "
             f"inside Kaggle's {k['session_max_h']} h session limit\n"
-            "- always writes `results/session.json` and the zip, and never raises: the last cell prints a `!! FAILED` "
+            "- always writes `results/session.json` (with `nvidia-smi topo -m` and the `/dev/shm` size as diagnostics) "
+            "and the zip, and never raises: the last cell prints a `!! FAILED` "
             "banner if anything failed\n\n"
             "Every step runs as its own process group with a time budget: SIGTERM at the budget (bench stops its "
             "engine), SIGKILL 30 s later, and after every step SIGKILL to any engine group a bench record names that "
@@ -359,7 +377,38 @@ def manifest_for(plan: sweep.Plan, session: sweep.Session, proposal: bool) -> di
     for b in manifest["blocks"]:
         cfg = json.loads(b["speculative_config"]) if b["speculative_config"] else {}
         b["draft_model"] = cfg.get("model")
+        b["draft_revision"] = cfg.get("revision")
+        draft = next((m for m in plan.models.values() if m.id == b["draft_model"]), None)
+        b["draft_weights_gb"] = round(draft.params_b * float(plan.raw["estimate"]["bytes_per_param"]["fp16"]), 3) \
+            if draft else None
+    k, est = plan.raw["kaggle"], plan.raw["estimate"]
+    need = first_use(manifest)
+    for b in manifest["blocks"]:
+        gb = sum(b["weights_gb"] if repo == b["model"] else b["draft_weights_gb"] for repo, _ in need[b["id"]])
+        b["fetch_budget_min"] = (math.ceil(gb / float(est["download_gb_per_s"]) * float(k["fetch_slowdown"]) / 60)
+                                 + int(k["fetch_floor_min"])) if need[b["id"]] else 0
     return manifest
+
+
+def first_use(manifest: dict) -> dict[str, list[tuple[str, str]]]:
+    """Per block, the checkpoints (repo, revision) no earlier block of the session used: what its fetch step gets."""
+    seen: set[tuple[str, str]] = set()
+    out: dict[str, list[tuple[str, str]]] = {}
+    for b in manifest["blocks"]:
+        want = [(b["model"], b["revision"])] + ([(b["draft_model"], b["draft_revision"])] if b["draft_model"] else [])
+        out[b["id"]] = [w for w in want if w not in seen]
+        seen.update(want)
+    return out
+
+
+def worst_case_h(plan: sweep.Plan, session: sweep.Session) -> float:
+    """The most GPU hours a session can use: every step at its full budget, capped at Kaggle's session limit."""
+    k = plan.raw["kaggle"]
+    manifest = manifest_for(plan, session, proposal=False)
+    minutes = k["setup_budget_min"] + k["package_budget_min"] + sum(
+        b["fetch_budget_min"] + b["step_budget_min"] + k["build_budget_min"] + k["spread_budget_min"]
+        for b in manifest["blocks"])
+    return min(minutes / 60, float(k["session_max_h"]))
 
 
 def render(plan: sweep.Plan, session: sweep.Session, proposal: bool) -> tuple[str, str]:
