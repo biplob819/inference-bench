@@ -43,6 +43,10 @@ def _check_committed_run(results: Path) -> pd.DataFrame:
     cells = set(zip(real["concurrency"].astype(int), real["repeat"].astype(int), strict=True))
     want = {(c, r) for c in LEVELS for r in range(REPEATS)}
     assert want <= cells, f"missing level x repeat: {sorted(want - cells)}"
+    # Exactly one bench session: 3 x 3 timed runs, all with the same bench stamp (L-15).
+    assert len(real) == len(want), f"{len(real)} timed runs, want exactly {len(want)} from one session"
+    stamps = {rid.split("-", 1)[0] for rid in real["run_id"]}
+    assert len(stamps) == 1, f"timed runs from more than one bench session: {sorted(stamps)}"
     assert (real.groupby("concurrency")["config_hash"].nunique() == 1).all()
 
     # Every measured run carries its GPU samples.
