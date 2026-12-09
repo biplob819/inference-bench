@@ -855,7 +855,7 @@ def test_each_text_says_n21_closes_on_the_second_run_published_pass_or_fail(wher
 def test_the_catalog_points_ib02s_contract_proof_at_the_rerun():
     row = next(ln for ln in (ROOT / "docs" / "graph" / "catalog.tsv").read_text().splitlines()
                if ln.startswith("IB-02\t")).split("\t")
-    assert row[2] == "building"                                # not flipped here
+    assert row[2] == "green"                                   # flipped after the rerun's verifier PASS (D-8.6)
     assert 'contract=tests/test_n21_first_run.py›"test_the_rerun_with_warmup_is_committed_with_its_spread_report"' \
         in row[3]
 
