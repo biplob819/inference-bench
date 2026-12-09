@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -139,7 +140,8 @@ _FILE_RE = re.compile(
     rf"^results/(?:(?:manifest|spread|session)\.json|pip-freeze\.txt|tidy/(?:runs|requests|gpu_samples)\.parquet"
     rf"|logs/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:log|json)|(?:raw|warmup)/{_RID}/(?:run\.json|requests\.jsonl|gpu\.jsonl))$")
 _DIR_RE = re.compile(rf"^results/(?:raw/|tidy/|logs/|warmup/|(?:raw|warmup)/{_RID}/)?$")
-# Where a session lands: results/ (empty), or a new folder directly under it for a second session (D-8).
+# Where a session lands: results/ (empty), or a new folder directly under it for a second session (D-8). The
+# reserved names are matched case-insensitively: on macOS results/Warmup is results/warmup.
 _DEST_RE = re.compile(r"^results(?:/[A-Za-z0-9][A-Za-z0-9_-]{0,63})?$")
 _DEST_RESERVED = frozenset({"raw", "tidy", "logs", WARMUP_DIR})
 _RAW_RE = re.compile(rf"^results/raw/({_RID})/")
@@ -484,11 +486,27 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult, cut: tuple
         by_conc.setdefault(r["concurrency"], set()).add(r["config_hash"])
     if any(len(v) > 1 for v in by_conc.values()) or len({h for v in by_conc.values() for h in v}) != len(by_conc):
         p.append("run.json config_hash: runs of one concurrency must share a hash and levels must differ")
+    for r in runs:                   # bench names a run by its level, its pass and its hash (cli._bench_run)
+        label = "warmup" if "warmup_pass" in r else f"r{r['repeat']}"
+        want = f"-c{r['concurrency']}-{label}-{r['config_hash'][:8]}"
+        if not r["run_id"].endswith(want):
+            p.append(f"run id {r['run_id']} does not end in '{want}': bench names each run by its level, pass and "
+                     "hash, so the id and run.json disagree (D-8)")
+    for conc in c.concurrency:       # each level's warm-up pass runs just before its first timed repeat (D-8.2)
+        firsts = [r for r in have if "warmup_pass" not in r and r["concurrency"] == conc and r["repeat"] == 0]
+        for w in (r for r in have if "warmup_pass" in r and r["concurrency"] == conc):
+            for r0 in firsts:
+                if _is_num(w["measured_t0_unix"]) and _is_num(r0["measured_t0_unix"]) \
+                        and not w["measured_t0_unix"] < r0["measured_t0_unix"]:
+                    p.append(f"level c{conc}: warm-up pass {w['run_id']} started at {w['measured_t0_unix']:.3f}, "
+                             f"not before its r0 {r0['run_id']} at {r0['measured_t0_unix']:.3f} (run.json "
+                             "measured_t0_unix; D-8: the warm-up pass runs just before a level's first timed run)")
 
 
 def _check_sampler(runs: list[dict], reads: dict[str, int], res: LandResult) -> None:
     """Failed GPU reads: a warning while they are at most SAMPLER_FAILURE_LIMIT of the run's reads and the run has
-    samples; more is a problem (a warning in a partial session). A run with no samples is reported with gpu.jsonl."""
+    samples; more is a problem (a warning in a partial session or a warm-up pass, which is never scored, D-8.4).
+    A run with no samples is reported with gpu.jsonl."""
     for r in runs:
         rid, fails, err = r["run_id"], r["gpu_sampler_failures"], r["gpu_sampler_error"]
         if fails is not None and (not isinstance(fails, int) or isinstance(fails, bool) or fails < 0):
@@ -504,6 +522,10 @@ def _check_sampler(runs: list[dict], reads: dict[str, int], res: LandResult) -> 
         if share <= SAMPLER_FAILURE_LIMIT:
             res.warnings.append(f"run.json {rid}: {fails} failed GPU read(s), {share:.1%} of {fails + ok} reads, within "
                                 f"the {SAMPLER_FAILURE_LIMIT:.0%} limit; last error: {err}")
+        elif "warmup_pass" in r:
+            res.warnings.append(f"run.json {rid}: {share:.1%} of its GPU reads failed ({fails} of {fails + ok}), over "
+                                f"the {SAMPLER_FAILURE_LIMIT:.0%} limit, in a warm-up pass: published, never scored "
+                                f"(D-8.4); last error: {err}")
         else:
             (res.warnings if res.partial else res.problems).append(
                 f"run.json {rid}: {share:.1%} of its GPU reads failed ({fails} of {fails + ok}), over the "
@@ -646,6 +668,13 @@ def _check_bench_record(root: Path, c: Contract, runs: list[dict], session: dict
                      f"{c.expected_warmup_runs} (D-8)")
         if sorted(rec.get("warmup_run_ids", [])) != sorted(r["run_id"] for r in warmups):
             p.append("bench record warmup_run_ids differ from the warm-up passes under warmup/")
+    t0 = {r["run_id"]: r.get("measured_t0_unix") for r in runs}
+    listed = [i for i in rec.get("run_ids", []) if isinstance(i, str) and _is_num(t0.get(i))] \
+        if isinstance(rec.get("run_ids"), list) else []
+    late = next(((a, b) for a, b in itertools.pairwise(listed) if not t0[a] < t0[b]), None)
+    if late:                         # bench appends each run as it ends, so the list is the order the runs ran
+        p.append(f"bench record run_ids are not in start-time order (run.json measured_t0_unix): {late[0]} at "
+                 f"{t0[late[0]]:.3f} is listed before {late[1]} at {t0[late[1]]:.3f}")
     if isinstance(session, dict):
         if isinstance(session.get("engine_command"), list) and session["engine_command"] != rec["engine_command"]:
             p.append("session.json engine_command differs from the bench record")
@@ -867,7 +896,7 @@ def _resolve(repo: Path, c: Contract, tag: str | None, sha: str | None, res: Lan
 
 def dest_problem(dest: str) -> str | None:
     """--dest is results/ or a new folder directly under it, never one of a session's own folders (D-8)."""
-    if not _DEST_RE.fullmatch(dest or "") or dest.split("/")[-1] in _DEST_RESERVED and dest != "results":
+    if not _DEST_RE.fullmatch(dest or "") or dest.split("/")[-1].lower() in _DEST_RESERVED and dest != "results":
         return (f"--dest {dest!r} must be results or a new folder directly under it (results/<name>, letters, digits, "
                 f"'-' and '_'; not {', '.join(sorted(_DEST_RESERVED))})")
     return None

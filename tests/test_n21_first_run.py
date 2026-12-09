@@ -99,6 +99,21 @@ def test_the_rerun_with_warmup_is_committed_with_its_spread_report():
     assert all(w["warmup_pass"] is True and w["repeat"] == -1 for w in warm), "warm-up passes are marked as warm-up"
     hashes = real.groupby("concurrency")["config_hash"].first()
     assert all(w["config_hash"] == hashes[w["concurrency"]] for w in warm), "a warm-up pass is its level's config"
+    for w in warm:                    # each level's warm-up pass started before that level's r0 (D-8)
+        r0_id = real[(real["concurrency"] == w["concurrency"]) & (real["repeat"] == 0)]["run_id"].iloc[0]
+        r0 = json.loads((RERUN / "raw" / r0_id / "run.json").read_text())
+        assert w["measured_t0_unix"] < r0["measured_t0_unix"], (
+            f"warm-up pass {w['run_id']} started at {w['measured_t0_unix']}, not before its level's r0 {r0_id} at "
+            f"{r0['measured_t0_unix']} (D-8)")
+
+    # A like-for-like rerun: each level has the first run's configuration (the hash covers neither repeat nor
+    # warmup_pass), so the two runs differ only by the warm-up passes.
+    first = pd.read_parquet(RESULTS / "tidy" / "runs.parquet")
+    first = first[(~first["simulated"]) & (first["engine"] == "vllm")].groupby("concurrency")["config_hash"].first()
+    for conc in LEVELS:
+        assert hashes[conc] == first[conc], (
+            f"c{conc}: the rerun's config_hash {hashes[conc]} differs from the first run's {first[conc]}: the rerun "
+            "is not like-for-like with the first run")
     manifest = json.loads((RERUN / "manifest.json").read_text())
     assert manifest["warmup_runs"] == warm_ids, "the manifest counts the warm-up passes"
     tidy_ids = set(pd.read_parquet(RERUN / "tidy" / "runs.parquet")["run_id"])

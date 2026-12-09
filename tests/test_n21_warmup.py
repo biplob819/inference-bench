@@ -343,6 +343,135 @@ def test_a_partial_session_may_lack_warmup_passes_for_levels_it_never_reached(re
     assert res.problems == [] and res.partial and len(res.warmup_run_ids) == 1
 
 
+# ---------------------------------------------------------------- run order and run ids (pre-run review 3)
+
+def _rebuilt(entries):
+    """Re-derive the tidy tables, manifest and spread from edited raw files, as the notebook would have, so a test's
+    one edit is the only thing wrong with the zip."""
+    import tempfile
+
+    out = dict(entries)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "results"
+        for k, v in entries.items():
+            if k.startswith(("results/raw/", "results/warmup/")):
+                (root / k[len("results/"):]).parent.mkdir(parents=True, exist_ok=True)
+                (root / k[len("results/"):]).write_bytes(v)
+        manifest = build(root)
+        spread_report(root, threshold_pct=5.0, expect_concurrency=(1, 4, 16), min_repeats=3)
+        out["results/manifest.json"] = (root / "manifest.json").read_bytes()
+        out["results/spread.json"] = (root / "spread.json").read_bytes()
+        for t in manifest["tables"].values():
+            out[f"results/{t['path']}"] = (root / t["path"]).read_bytes()
+    return out
+
+
+def _run_json(conc, rep):
+    folder = "warmup" if rep == maker.WARMUP else "raw"
+    return f"results/{folder}/{maker.run_id_for(conc, rep)}/run.json"
+
+
+def _set_t0(entries, conc, rep, t0):
+    return _edit(entries, _run_json(conc, rep), lambda d: d.update(measured_t0_unix=t0, sampler_t0_unix=t0 - 2.0))
+
+
+def _rename(entries, old, new):
+    """Give one run another id everywhere bench writes it: its folder, its rows and the bench record."""
+    out = {}
+    for k, v in entries.items():
+        if k.startswith(("results/raw/", "results/warmup/", "results/logs/")) and not k.endswith(".log"):
+            v = v.replace(old.encode(), new.encode())
+        out[k.replace(f"/{old}/", f"/{new}/")] = v
+    return _rebuilt(out)
+
+
+def test_the_valid_zip_runs_in_bench_order_and_names_each_run_by_its_level_pass_and_hash():
+    e = maker.build_entries()
+    runs = [json.loads(v) for k, v in e.items() if k.endswith("/run.json")]
+    record = json.loads(e[f"results/logs/{maker.STAMP}-vllm.json"])
+    t0 = {r["run_id"]: r["measured_t0_unix"] for r in runs}
+    assert [t0[rid] for rid in record["run_ids"]] == sorted(t0[rid] for rid in record["run_ids"])
+    for r in runs:
+        label = "warmup" if r.get("warmup_pass") else f"r{r['repeat']}"
+        assert r["run_id"].endswith(f"-c{r['concurrency']}-{label}-{r['config_hash'][:8]}")
+
+
+@pytest.mark.parametrize("conc", [1, 4, 16])
+def test_a_warmup_pass_after_its_levels_timed_runs_is_refused(conc, repo, scratch, tmp_path):
+    e = _set_t0(maker.build_entries(), conc, maker.WARMUP, maker.t0_for(conc, 2) + 30)
+    res = _land(_zip(tmp_path, e), repo, scratch, apply=False)
+    want = f"level c{conc}: warm-up pass {maker.warmup_id_for(conc)} started"
+    assert any(want in p and f"not before its r0 {maker.run_id_for(conc, 0)}" in p for p in res.problems), \
+        res.problems
+    assert not res.landed
+
+
+def test_r0_swapped_with_its_warmup_pass_is_refused(repo, scratch, tmp_path):
+    e = maker.build_entries()
+    e = _set_t0(e, 4, maker.WARMUP, maker.t0_for(4, 0))
+    e = _rebuilt(_set_t0(e, 4, 0, maker.t0_for(4, maker.WARMUP)))
+    res = _land(_zip(tmp_path, e), repo, scratch, apply=False)
+    assert any(f"level c4: warm-up pass {maker.warmup_id_for(4)} started" in p for p in res.problems), res.problems
+
+
+def test_a_warmup_pass_started_together_with_its_r0_is_refused(repo, scratch, tmp_path):
+    e = _set_t0(maker.build_entries(), 1, maker.WARMUP, maker.t0_for(1, 0))
+    res = _land(_zip(tmp_path, e), repo, scratch, apply=False)
+    assert any(f"level c1: warm-up pass {maker.warmup_id_for(1)} started" in p for p in res.problems), res.problems
+
+
+def test_the_bench_record_listing_runs_out_of_start_order_is_refused(repo, scratch, tmp_path):
+    def swap(d):
+        ids = d["run_ids"]
+        ids[1], ids[2] = ids[2], ids[1]
+    e = _edit(maker.build_entries(), f"results/logs/{maker.STAMP}-vllm.json", swap)
+    res = _land(_zip(tmp_path, e), repo, scratch, apply=False)
+    assert any("bench record run_ids are not in start-time order" in p for p in res.problems), res.problems
+
+
+def test_runs_whose_start_times_contradict_the_bench_records_order_are_refused(repo, scratch, tmp_path):
+    e = _set_t0(maker.build_entries(), 1, 1, maker.t0_for(16, 1) + 30)      # c1-r1 now starts after c4-r1, c16-r1
+    res = _land(_zip(tmp_path, _rebuilt(e)), repo, scratch, apply=False)
+    assert any("bench record run_ids are not in start-time order" in p and maker.run_id_for(1, 1) in p
+               for p in res.problems), res.problems
+
+
+@pytest.mark.parametrize("old, new, want", [
+    ("-c1-r0-", "-c1-r0x-", "-c1-r0-00000001"),               # mislabelled pass
+    ("-c4-r1-", "-c4-r2x-", "-c4-r1-00000004"),               # another repeat's label
+    ("-c4-r1-", "-c16-r1-", "-c4-r1-00000004"),               # another level's label
+    ("-c1-r2-00000001", "-c1-r2-deadbeef", "-c1-r2-00000001"),  # another configuration's hash
+    ("-c4-warmup-", "-c4-warm-up-", "-c4-warmup-00000004"),    # a warm-up pass mislabelled
+    ("-c16-warmup-", "-c16-r0x-", "-c16-warmup-00000010"),    # a warm-up pass labelled as a timed run
+])
+def test_a_run_id_that_does_not_name_its_level_pass_and_hash_is_refused(old, new, want, repo, scratch, tmp_path):
+    e = maker.build_entries()
+    rid = next(k.split("/")[2] for k in e if k.endswith("/run.json") and old in k)
+    bad = rid.replace(old, new)
+    res = _land(_zip(tmp_path, _rename(e, rid, bad)), repo, scratch, apply=False)
+    assert any(f"run id {bad} does not end in '{want}'" in p for p in res.problems), res.problems
+    assert not res.landed
+
+
+@pytest.mark.parametrize("failures", [3, 10])          # 7% and 20% of 43 / 50 reads: over the 5% limit
+def test_a_warmup_pass_over_the_failed_gpu_read_limit_is_a_warning_never_a_problem(failures, repo, scratch,
+                                                                                    tmp_path):
+    rid = maker.warmup_id_for(4)
+    e = _edit(maker.build_entries(), _run_json(4, maker.WARMUP),
+              lambda d: d.update(gpu_sampler_failures=failures, gpu_sampler_error="NVMLError: Unknown Error"))
+    res = _land(_zip(tmp_path, e), repo, scratch, apply=False)
+    assert res.problems == [], res.problems
+    assert any(rid in w and "of its GPU reads failed" in w and "never scored (D-8.4)" in w for w in res.warnings), \
+        res.warnings
+
+
+def test_a_timed_run_over_the_failed_gpu_read_limit_is_still_a_problem(repo, scratch, tmp_path):
+    e = _rebuilt(_edit(maker.build_entries(), _run_json(4, 1),
+                       lambda d: d.update(gpu_sampler_failures=3, gpu_sampler_error="NVMLError: Unknown Error")))
+    res = _land(_zip(tmp_path, e), repo, scratch, apply=False)
+    assert any(maker.run_id_for(4, 1) in p and "of its GPU reads failed" in p for p in res.problems), res.problems
+
+
 # ---------------------------------------------------------------- landing the second run next to the first
 
 def _first_run_in(repo, scratch, tmp_path):
@@ -383,6 +512,18 @@ def test_a_run_id_already_landed_anywhere_under_results_is_refused(repo, scratch
     assert any("already exists" in p for p in res.problems), res.problems
 
 
+def test_the_same_zip_landed_into_a_second_folder_is_refused(repo, scratch, tmp_path):
+    first = _land(maker.OUT / "n21_valid.zip", repo, scratch, dest="results/n21-run2")
+    assert first.landed, first.problems
+    res = _land(maker.OUT / "n21_valid.zip", repo, scratch, dest="results/n21-run3")
+    assert not res.landed and not (repo / "results" / "n21-run3").exists()
+    text = "\n".join(res.problems)
+    for rid in first.run_ids:
+        assert f"run_id {rid} already exists in results/n21-run2/raw" in text, res.problems
+    for rid in first.warmup_run_ids:
+        assert f"run_id {rid} already exists in results/n21-run2/warmup" in text, res.problems
+
+
 def test_a_non_empty_destination_is_refused(repo, scratch, tmp_path):
     (repo / "results" / "n21-run2").mkdir(parents=True)
     (repo / "results" / "n21-run2" / "x").write_text("x")
@@ -391,7 +532,9 @@ def test_a_non_empty_destination_is_refused(repo, scratch, tmp_path):
 
 
 @pytest.mark.parametrize("dest", ["results/raw", "results/tidy", "results/logs", "results/warmup", "results/a/b",
-                                  "../results", "other", "results/../x", "/tmp/x", "results/.hidden", ""])
+                                  "../results", "other", "results/../x", "/tmp/x", "results/.hidden", "",
+                                  # macOS folds case: results/Warmup is results/warmup
+                                  "results/Warmup", "results/WARMUP", "results/Raw", "results/TIDY", "results/Logs"])
 def test_a_destination_outside_a_new_folder_under_results_is_refused(dest, repo, scratch, tmp_path):
     res = _land(_second_zip(tmp_path), repo, scratch, dest=dest, apply=False)
     assert any("--dest" in p for p in res.problems), (dest, res.problems)
@@ -444,6 +587,27 @@ def test_the_rerun_contract_test_fails_without_a_warmup_pass_per_level(repo, scr
     build(run2)
     with pytest.raises(AssertionError, match="warm-up"):
         first_run.test_the_rerun_with_warmup_is_committed_with_its_spread_report()
+
+
+def test_the_rerun_contract_test_fails_a_warmup_pass_that_started_after_its_r0(repo, scratch, tmp_path, monkeypatch):
+    run2 = _landed_rerun(repo, scratch, tmp_path, monkeypatch)
+    name = run2 / "warmup" / maker.warmup_id_for(16, "20000103T000000Z") / "run.json"
+    doc = json.loads(name.read_text())
+    doc["measured_t0_unix"] = maker.t0_for(16, 0) + 1
+    name.write_text(json.dumps(doc))
+    with pytest.raises(AssertionError, match="not before its level's r0"):
+        first_run.test_the_rerun_with_warmup_is_committed_with_its_spread_report()
+
+
+def test_the_rerun_contract_test_fails_a_level_configured_unlike_the_first_run(repo, scratch, tmp_path, monkeypatch):
+    _landed_rerun(repo, scratch, tmp_path, monkeypatch)
+    tidy = repo / "results" / "tidy" / "runs.parquet"
+    runs = pd.read_parquet(tidy)
+    runs.loc[runs["concurrency"] == 4, "config_hash"] = "ab" * 32
+    runs.to_parquet(tidy)
+    with pytest.raises(AssertionError, match="like-for-like") as exc:
+        first_run.test_the_rerun_with_warmup_is_committed_with_its_spread_report()
+    assert f"config_hash {maker.hash_for(4)} differs from the first run's {'ab' * 32}" in str(exc.value)
 
 
 def test_the_rerun_contract_test_fails_a_session_on_another_prereg(repo, scratch, tmp_path, monkeypatch):

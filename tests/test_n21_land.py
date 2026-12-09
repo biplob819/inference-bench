@@ -878,8 +878,8 @@ FIELD_BREAKS = (
                                                                     lambda d: d.__setitem__("config_hash", "ab" * 32)),
         "config_hash"),
        ("config_hash split inside a level but total count matches", lambda e: _edit_runs(e, {
-           "-c1-r0-": ("config_hash", "aa" * 32), "-c4-r0-": ("config_hash", f"{1:064x}"), "-c4-r1-": ("config_hash", f"{1:064x}"),
-           "-c4-r2-": ("config_hash", f"{1:064x}")}), "config_hash"),
+           "-c1-r0-": ("config_hash", "aa" * 32), "-c4-r0-": ("config_hash", maker.hash_for(1)),
+           "-c4-r1-": ("config_hash", maker.hash_for(1)), "-c4-r2-": ("config_hash", maker.hash_for(1))}), "config_hash"),
        ("config_hash shared across levels", _each_run("config_hash", "cd" * 32), "config_hash"),
        ("run_id repeated in a folder's rows", _requests_edit(lambda r: r[1].__setitem__("req_id", r[0]["req_id"])), "duplicate req_id"),
        ("a request row of another run", _requests_edit(lambda r: r[3].__setitem__("run_id", "other")), "belongs to run"),

@@ -41,12 +41,25 @@ WARMUP = -1                                            # the repeat a warm-up pa
 def run_id_for(conc: int, rep: int, stamp: str = STAMP) -> str:
     if rep == WARMUP:
         return warmup_id_for(conc, stamp)
-    return f"{stamp}-vllm-short-c{conc}-r{rep}-{conc:08x}"
+    return f"{stamp}-vllm-short-c{conc}-r{rep}-{hash_for(conc)[:8]}"
 
 
 def warmup_id_for(conc: int, stamp: str = STAMP) -> str:
     """The warm-up pass before a level's first timed repeat (D-8): results/warmup/<id>/."""
-    return f"{stamp}-vllm-short-c{conc}-warmup-{conc:08x}"
+    return f"{stamp}-vllm-short-c{conc}-warmup-{hash_for(conc)[:8]}"
+
+
+def hash_for(conc: int) -> str:
+    """A level's stand-in config_hash. Its first 8 characters end the level's run ids, as `ibench bench` names them."""
+    return f"{conc:08x}" + "0" * 56
+
+
+def t0_for(conc: int, rep: int) -> float:
+    """measured_t0_unix in the order `ibench bench` runs a session: repeat 0 level by level, each level's warm-up
+    pass just before its r0, then repeats 1 and 2 level by level (D-8). One minute apart."""
+    level, n = CONCURRENCY.index(conc), len(CONCURRENCY)
+    slot = 2 * level if rep == WARMUP else 2 * level + 1 if rep == 0 else 2 * n + (rep - 1) * n + level
+    return 946771200.0 + 60 * slot
 
 
 def warmups_for(runs) -> list[tuple[int, int]]:
@@ -61,12 +74,12 @@ def _run_files(conc: int, rep: int, ttft_step: float = 0.5, stamp: str = STAMP) 
            "cuda": "0.0", "engine": "vllm", "engine_version": "0.0.0-fixture", "model": MODEL, "precision": "fp16",
            "tp_size": 1, "prefix_cache": False, "spec_decode": "off", "workload_id": "v1", "cell": "short",
            "mode": "closed", "concurrency": conc, "arrival_rate_rps": None, "repeat": rep, "seed": 1,
-           "config_hash": f"{conc:064x}", "simulated": False,
+           "config_hash": hash_for(conc), "simulated": False,
            "model_revision": REVISION, "max_model_len": 4096, "gpu_memory_utilization": 0.85,
            "generation_config": "vllm", "prefix_cache_flag": "--no-enable-prefix-caching", "engine_extra_args": "[]",
            "api": "completions", "sampling": SAMPLING, "warmup_requests": 20, "requests": REQUESTS,
            "workload_version": 1, "gpu_index": "0", "host_gpu_count": 2, "warmup_failed": 0,
-           "stop_reason": "completed", "measured_t0_unix": 946771200.0 + 60 * rep, "sampler_t0_unix": 946771198.0 + 60 * rep,
+           "stop_reason": "completed", "measured_t0_unix": t0_for(conc, rep), "sampler_t0_unix": t0_for(conc, rep) - 2.0,
            "measured_offset_s": 2.0, "gpu_sampler_error": None, "gpu_sampler_failures": 0}
     if rep == WARMUP:
         run["warmup_pass"] = True
