@@ -154,6 +154,23 @@
 **Why it loses:** The threshold, the metric and the 3 timed repeats are unchanged, the change is recorded in the prereg before the run, the first run's FAIL stays published, the warm-up passes are published too, and the second run closes N2.1 whether it passes or fails.
 **Reopen if:** The owner wants a different repeatability statistic, more repeats or a different threshold; each is a prereg change recorded before the next run.
 
+## D-9: How the N3.1 sweep is planned, run and landed (N3.1)
+
+**Date:** 2026-12-09 · **Decided by:** the builder (engineering calls within D-4 to D-8). The sweep's content (models, precisions, concurrency, repeats, spread rule, speculative methods, re-runs, cells, the TP and prefix-cache comparisons, Kaggle hours) is the owner's: OD-1 to OD-10 in specs/N3.1-full-vllm-sweep/spec.md, `OWNER TO SET` until answered.
+**Context:** N3.1 runs many configurations on the free tier (2x T4, about 30 GPU h a week, a 9 or 12 h session limit), across several Kaggle sessions, each landing on its own (L-15).
+**Decision:**
+1. **Blocks.** One engine start per block (model, revision, precision, TP size, prefix cache, speculative config, cell), every planned concurrency level in it, one untimed warm-up pass per level before its timed repeats (D-8's shape), one bench record. A block's id is its results folder, `results/n31-<session>/<block>/`.
+2. **The plan is data.** `src/ibench/sweeps/n31.yaml` holds the models (pinned revisions, licences, vocabulary sizes), the run shape, the Kaggle limits, the estimate's assumptions, the owner slots and a proposal. The proposal sizes sessions and renders draft notebooks only; `ibench bench --sweep` refuses a measured run unless every owner slot, the plan's prereg sha256 and prereg amendment 2 are filled and the bench is exactly a planned block. Any measured vLLM bench with TP above 1, prefix caching, a speculative config or a non-FP16 precision is refused without `--sweep`.
+3. **Sessions.** Packed in plan order up to 4.0 GPU h estimated (safety 1.5 included), well under the shorter published 9 h limit; a comparison group (TP 1 vs 2, prefix cache off vs on, speculative off vs each method) never splits. Bench's deadline is 1.5 x its block's estimate; its step budget adds 5 min; a block that cannot finish inside 9 h less a 15 min packaging reserve is skipped and recorded.
+4. **Estimates** come from results/n21-run2 (timed run lengths per level, engine start, setup), scaled by named assumptions (spec, "Estimates"); session.json records the real hours.
+5. **Fit.** Weights above 10 GB per GPU need TP 2 (Qwen2.5-7B fp16); asking for less is refused. No checkpoint is invented for a model x precision the plan has none for; it is listed. A model whose licence is not Apache-2.0 or MIT is refused when the plan loads.
+6. **Schema.** run.json and tidy runs gain an optional `speculative_config` (canonical JSON or null), hashed only when set, so earlier config hashes are unchanged; schema_version stays "1"; ibench 0.3.0.
+7. **Prereg.** Amendment 2 is drafted in docs/prereg-n31-draft.md, outside docs/prereg.md, so the N2.1 notebook's pinned sha256 and every other node stay as they are until the owner fills it.
+8. **Landing.** `ibench land-sweep` applies `ibench land`'s rules per block, refuses anything outside this session's blocks unless it is byte-identical to committed results (set aside), publishes failed or skipped blocks as missing and blocks stopped early as partial, never invents a run, and never commits.
+**Strongest argument against:** One engine start per block holds all levels of a configuration in one engine session, so a slow drift inside the session is not separated from concurrency.
+**Why it loses:** N2.1 ran exactly this shape (one engine session, warm-up per level) and its verdicts were per level; restarting the engine per level would add 2 to 4 minutes per level (several GPU hours over the sweep) for an effect no run has shown.
+**Reopen if:** A landed session shows drift within a block (for example r0 consistently off at every level), or the owner asks for a restart per level.
+
 ## Owner-written decisions
 
 The owner writes these entries, in the owner's own words, once the evidence exists. Build sessions leave them alone and never draft them.
