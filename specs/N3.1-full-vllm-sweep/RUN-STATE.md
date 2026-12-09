@@ -30,6 +30,24 @@ prereg amendment 2. IB-03 stays building; its contract test skips until the Kagg
   stand-in T4s and the engine config line vLLM prints, a stand-in nvidia-smi), and its zip lands with
   `ibench land-sweep` (7 blocks: TP 1 and 2 on AWQ, prefix cache off and on, speculative off, ngram and draft).
   A run with one block stopped by its deadline and one failing at start lands as partial (partial and missing).
+- 2026-12-09: single-key break check (L-2, L-11): `python3 harness/mutate_n31.py --work <scratch dir>` copies
+  the checkout, runs a green baseline, then breaks one key of a refusal set or one guard at a time and runs the
+  tests that should notice (each pytest run in its own process group, killed at the timeout; a lock per work
+  folder; notebook breaks re-render the copy's notebooks and deselect the byte-for-byte test, so the notebook's
+  behaviour must fail; landing and report breaks reuse one session zip made by the unbroken code).
+  `--check` confirms each break applies exactly once. First pass (at ce88024 plus the script): 225 breaks, 217
+  caught, 7 survived, 1 error (a break that did not compile, fixed in the script). Survivors and what was done:
+  `land` N2.1 path with speculative_config set on every run (no test had it: two cases added to
+  tests/test_n21_land.py); the drift check's `engine` key (reached only for `--engine vllm`; a direct test of
+  `check_bench_against_block` added); the block-id safety check (an unsafe workload cell name: test added);
+  `land-sweep` accepting an extra block in session.json (case added); a bench record that says stopped while
+  session.json says nothing failed (test added); a failed build not skipping its spread in the notebook (test
+  added); `OWNER TO SET` in `sweep._unfilled` (dead: `PLACEHOLDER` already matches it; removed, so that break is
+  gone). Counted pass at 26b6b6a: 224 breaks, 224 caught, 0 survived, 0 errors, 0 timeouts (baseline green in
+  245 s).
+- 2026-12-09: gates at 26b6b6a plus records: full suite `1062 passed, 2 skipped` (the IB-03 contract test, waiting
+  for results; one millisecond-timing test, skipped by conftest because the host's socket round trip was over
+  1 ms), `ruff check .` clean, `node_converge.py N3.1` PASS (0 failing gates; proofs SKIP, no green row).
 
 ## Open owner decisions
 OD-1 to OD-10, each with options and a recommendation: spec.md, "Owner decisions". Prereg amendment 2 is

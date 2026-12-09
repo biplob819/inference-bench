@@ -68,3 +68,4 @@
   - `ibench land-sweep`: one session's zip into results/n31-<session>/, `ibench land`'s rules per block; failed or skipped blocks published as missing, early stops as partial
   - `ibench sweep report`: every planned cell, PASS / FAIL / UNJUDGED / PARTIAL / MISSING under the owner's spread rule, lever ratios
   - builder calls D-9; DATA_CARD rows for the N3.1 candidate models
+  - `harness/mutate_n31.py`: single-key break check of every new refusal and guard (224 of 224 caught at 26b6b6a; first pass and fixes in the N3.1 RUN-STATE)
