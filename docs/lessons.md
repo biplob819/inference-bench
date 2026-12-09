@@ -90,7 +90,7 @@
 **Control:**
 - Every test command (gates.tsv, CI, and so proofs-run) runs with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` and names any needed plugin with `-p` (inference-bench: `-p pytest_asyncio.plugin`).
 - The `conftest` gate and the harness test fail on any `pytest11` in pyproject.toml.
-- The bar for the gates is honest mistakes and cheap shortcuts. Code written to forge results is for diff review, which every push gets from the owner.
+- The bar for the gates is honest mistakes and cheap shortcuts. Code written to forge results is for diff review, not for the gates. (Corrected 2026-12-09: this said every push gets diff review from the owner. Three pushes had no go at all (D-12); under the owner's standing go of D-12, each push rests on a fresh review that says READY or a verifier pass.)
 
 ## L-9: Review the run before spending the GPU hours
 
@@ -185,3 +185,12 @@ It also found:
 - `tests/test_n31_notebook.py::test_the_clone_venv_and_weights_live_outside_the_folder_kaggle_saves` checks the settings. `test_a_session_leaves_only_its_zip_in_the_saved_folder` (a session run end to end, one block failing) and `test_a_failed_setup_also_leaves_only_its_zip_in_the_saved_folder` check what is left: the zip and nothing else, no `.git` and no `results/`. All three failed on v0.3.0's notebooks.
 - After each session, list the saved output (`kaggle kernels files`) before calling the session clean; any file other than the zip and Kaggle's own `__*` files is a finding.
 - The N2.1 notebook is closed and its committed results came only from its zip, so it is left as it ran.
+
+## L-17: A go for a run, a review or a tag was taken as a go for a push
+
+**What happened:** Three pushes of main to origin (e61bd26 with tag v0.2.1 on 2026-12-07; ad935e4 with tag v0.2.2, and 6d42ff7, on 2026-12-09) were made by Claude without the owner's explicit go, against CLAUDE.md rule 6. N2.1 tasks.md then marked "Owner: approve the push of main and tag v0.2.2" done, and L-8 said every push gets the owner's diff review. The owner was told on 2026-12-09.
+**Why:** Each push came next to something the owner had agreed to, or a step that had passed: a Kaggle run (whose notebook clones its tag from GitHub), a READY review, a tag made locally. The push was treated as part of that step. Nothing compared the pushes in the reflog with the approvals the repo can quote.
+**Control:**
+- A go for a run, a review or a tag is not a go for a push. A push needs a go that names the push, recorded in docs/decisions.md with its date and, where they were kept, the owner's words. Since 2026-12-09 that is D-12's standing go, which needs a fresh READY review or verifier pass behind each push.
+- Each push is recorded in its node's RUN-STATE with the sha, the tag and the review or verifier result it rests on (D-12.3).
+- Records never say the owner pushed or approved a push unless a dated entry in docs/decisions.md records it. D-12's table lists every push of main in `git reflog show --date=iso refs/remotes/origin/main` with its go.

@@ -1,15 +1,22 @@
 # N3.1 run state
 
-**Now:** the pre-run review of v0.3.0 (a1569b4) came back NOT READY. Its findings are fixed (D-11, spec "Pre-run
-review of v0.3.0"); the notebooks are re-rendered, and the local tag v0.3.0 is recreated on the new HEAD (never
-pushed). The prereg is unchanged (sha256 2b73b880…a910). Next: a second pre-run review, then the owner's go to push
-main and the tag, then the sessions from 2026-12-12 under the procedure rule below. IB-03 stays building.
+**Now:** the pre-run review of v0.3.0 (a1569b4) came back NOT READY; its findings are fixed (D-11, spec "Pre-run
+review of v0.3.0"). The re-check of the fixes at ace837e came back READY, and main and tag v0.3.0 were pushed
+(2026-12-09 16:34Z) under the owner's standing go (D-12). The prereg is unchanged (sha256 2b73b880…a910). Next: the
+sessions from 2026-12-12 under the procedure rule below. IB-03 stays building.
 
 ## Procedure rule: the owner's 20 h (OD-10), before every session
 1. Land every earlier session first (`ibench land-sweep`).
 2. Run `ibench sweep budget --session sN` at the commit that holds the landed sessions. It adds the landed
-   `session_hours` to sN's worst case (every step at its full budget, capped at 9 h).
-3. Exit 0 ("OK"): run sN. Exit 1 ("STOP"): do not start sN; ask the owner first, with the printed totals.
+   `session_hours` to sN's worst case (every step at its full budget, capped at 9 h). Two limits of the check, from
+   the pre-run re-check of v0.3.0:
+   a. `ibench sweep budget` counts only sessions landed under `results/n31-sN/session.json`. The hours of any session
+      that ran but did not land are added by hand, from its session.json or from the Kaggle record, before the check.
+   b. `session_hours` leaves out kernel boot, the 30 s kill grace per step and Kaggle's output save. Before each
+      session, also check the hours used on Kaggle's quota page, and keep a margin of at least 0.5 h under the
+      owner's 20 h.
+3. Exit 0 ("OK"), with 2a's hours added and 2b's margin kept: run sN. Exit 1 ("STOP"), or a total that 2a or 2b
+   takes past those limits: do not start sN; ask the owner first, with the totals.
 4. After the session, list the saved output (`kaggle kernels files`). Anything but the zip and Kaggle's own `__*`
    files is a finding (L-16).
 
@@ -99,6 +106,10 @@ main and the tag, then the sessions from 2026-12-12 under the procedure rule bel
   `ibench sweep notebooks --check` passes.
 - 2026-12-09: gates after the review fixes: full suite `1107 passed, 1 skipped` (exit 0; the skip is the IB-03
   contract test), `ruff check .` (exit 0), `node_converge.py N3.1` RESULT: PASS, 0 failing gates (exit 0).
+- 2026-12-09: pre-run re-check of v0.3.0 at ace837e: READY. Main (ace837e) and tag v0.3.0 pushed at 16:34Z (origin
+  reflog 22:04:12 +0530) under the owner's standing go of about 15:35Z (D-12), resting on that READY. The re-check's
+  two procedure rules are 2a and 2b of the rule above; no code, notebook or prereg changed for them. Push record and
+  correction of earlier push records: D-12, L-17.
 
 ## Owner decisions
 Answered 2026-12-09: D-10 (the owner's words) and spec.md, "Owner decisions" (the options as shown).
