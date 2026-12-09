@@ -58,21 +58,31 @@ def test_a_filled_plan_gives_the_owners_decisions(tmp_path):
     assert plan.decisions(proposal=False)["precisions"] == ["fp16", "awq-int4", "gptq-int4", "gptq-int8"]
 
 
-@pytest.mark.parametrize("key", list(OWNER_KEYS))
+# Written out, not read from ibench.sweep, so dropping a key there fails its cases here (L-11).
+OWNER = {"models": "OD-1", "precisions": "OD-2", "concurrency": "OD-3", "repeats": "OD-4a", "spread_rule": "OD-4b",
+         "spec_decode": "OD-5", "rerun_failed": "OD-6", "cells": "OD-7", "tp_comparison": "OD-8",
+         "prefix_cache": "OD-9", "kaggle_hours": "OD-10"}
+
+
+def test_the_written_out_owner_keys_are_the_plans():
+    assert OWNER == OWNER_KEYS
+
+
+@pytest.mark.parametrize("key", list(OWNER))
 def test_each_owner_slot_left_unset_refuses_the_decisions(key, tmp_path):
     raw = sup.filled_raw()
     raw["owner"][key] = OWNER_TO_SET
     plan = sup.load(raw, tmp_path)
-    assert plan.unfilled() == [f"{OWNER_KEYS[key]} {key}"]
-    with pytest.raises(PlanError, match=f"{OWNER_KEYS[key]} {key}"):
+    assert plan.unfilled() == [f"{OWNER[key]} {key}"]
+    with pytest.raises(PlanError, match=f"{OWNER[key]} {key}"):
         plan.decisions(proposal=False)
 
 
-@pytest.mark.parametrize("key", list(OWNER_KEYS))
+@pytest.mark.parametrize("key", list(OWNER))
 def test_each_owner_slot_missing_refuses_the_decisions(key, tmp_path):
     raw = sup.filled_raw()
     del raw["owner"][key]
-    assert sup.load(raw, tmp_path).unfilled() == [f"{OWNER_KEYS[key]} {key}"]
+    assert sup.load(raw, tmp_path).unfilled() == [f"{OWNER[key]} {key}"]
 
 
 @pytest.mark.parametrize("value", ["[X]", "TBD", "TODO", "<value>", "____", "OWNER TO SET (pending)", "", "  ", None])

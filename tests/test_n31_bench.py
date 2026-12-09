@@ -343,6 +343,16 @@ def test_the_drift_cases_cover_every_setting_a_block_fixes():
 
 # ---------------------------------------------------------------- the N3.1 prereg amendment
 
+# Written out, not read from ibench.prereg, so dropping a slot there fails its cases here (L-11).
+SLOTS = {"Models": "OD-1", "Precisions": "OD-2", "Concurrency levels": "OD-3", "Repeats": "OD-4a",
+         "Spread rule": "OD-4b", "Speculative decoding": "OD-5", "Re-run rule": "OD-6", "Workload cells": "OD-7",
+         "Tensor parallel comparison": "OD-8", "Prefix caching comparison": "OD-9"}
+
+
+def test_the_written_out_slots_are_the_guards():
+    assert SLOTS == N31_SLOTS
+
+
 def test_the_draft_amendment_has_every_slot_and_each_is_owner_to_set():
     slots = amendment_slots((ROOT / N31_DRAFT).read_text())
     assert slots == dict.fromkeys(N31_SLOTS, "OWNER TO SET")
@@ -358,26 +368,26 @@ def test_a_filled_amendment_passes(tmp_path):
     assert n31_prereg_unfilled(sup.prereg_repo(tmp_path)) == []
 
 
-@pytest.mark.parametrize("label", list(N31_SLOTS))
+@pytest.mark.parametrize("label", list(SLOTS))
 def test_each_missing_slot_refuses_n31_runs(label, tmp_path):
     text = (ROOT / "docs" / "prereg.md").read_text() + "\n" + sup.amendment()
     text = "\n".join(ln for ln in text.splitlines() if not ln.startswith(f"- **{label}**:")) + "\n"
     assert n31_prereg_unfilled(sup.prereg_repo(tmp_path, text)) == [
-        f"amendment 2 has no '{label}' slot ({N31_SLOTS[label]})"]
+        f"amendment 2 has no '{label}' slot ({SLOTS[label]})"]
 
 
-@pytest.mark.parametrize("label", list(N31_SLOTS))
+@pytest.mark.parametrize("label", list(SLOTS))
 def test_each_slot_left_owner_to_set_refuses_n31_runs(label, tmp_path):
     body = sup.amendment({label: "OWNER TO SET"})
     repo = sup.prereg_repo(tmp_path, (ROOT / "docs" / "prereg.md").read_text() + "\n" + body)
     assert n31_prereg_unfilled(repo) == ["OWNER TO SET"]     # the base guard sees the new placeholder kind first
 
 
-@pytest.mark.parametrize("label", list(N31_SLOTS))
+@pytest.mark.parametrize("label", list(SLOTS))
 def test_each_empty_slot_refuses_n31_runs(label, tmp_path):
     body = sup.amendment({label: ""})
     repo = sup.prereg_repo(tmp_path, (ROOT / "docs" / "prereg.md").read_text() + "\n" + body)
-    assert n31_prereg_unfilled(repo) == [f"amendment 2 slot '{label}' ({N31_SLOTS[label]}) is empty"]
+    assert n31_prereg_unfilled(repo) == [f"amendment 2 slot '{label}' ({SLOTS[label]}) is empty"]
 
 
 @pytest.mark.parametrize("value", ["[X]", "TBD", "TODO", "<N>", "{value}", "XX%", "____", "(date)", "OWNER TO SET", ""])
