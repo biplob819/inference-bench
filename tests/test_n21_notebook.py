@@ -1,4 +1,5 @@
-"""N2.1 Kaggle notebook (tag v0.2.1): the step helper records every failure and kills the whole process group, the
+"""N2.1 Kaggle notebook (tag v0.2.1; v0.2.2 for the rerun with warm-up, D-8): the step helper records every
+failure and kills the whole process group, the
 session record is always written, the zip is always made, and the notebook raises only at the very end. The cells are
 run here for real, with Kaggle's paths moved into a temp folder and no GPU (pre-run review 2, findings 2, 5, 10, 11).
 After the re-review: the last cell prints a FAILED banner instead of raising (Kaggle may drop the output of a version
@@ -72,9 +73,10 @@ def _keep_env(monkeypatch):
 
 # ---------------------------------------------------------------- what the notebook runs
 
-def test_the_notebook_pins_tag_v021_and_landing_defaults_to_it():
-    assert re.search(r'^TAG = "v0\.2\.1"', _code(), re.MULTILINE)
-    assert land.notebook_tag(ROOT) == "v0.2.1"
+def test_the_notebook_pins_tag_v022_and_landing_defaults_to_it():
+    """v0.2.2: the N2.1 rerun with one untimed warm-up pass per level (D-8)."""
+    assert re.search(r'^TAG = "v0\.2\.2"', _code(), re.MULTILINE)
+    assert land.notebook_tag(ROOT) == "v0.2.2"
 
 
 def test_the_notebook_uses_one_gpu_in_pci_order():

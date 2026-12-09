@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 SHA = "f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7"   # a stand-in commit; tests pass it as the expected sha
-TAG = "v0.2.1"                                      # the tag the notebook clones (tests also pass it explicitly)
+TAG = "v0.2.2"                                      # the tag the notebook clones (tests also pass it explicitly)
 MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
 SAMPLING = ('{"frequency_penalty": 0.0, "ignore_eos": true, "min_p": 0.0, "presence_penalty": 0.0, '
@@ -35,12 +35,27 @@ OUT = Path(__file__).resolve().parent / "land"
 _DATE = (1980, 1, 1, 0, 0, 0)
 
 
-def run_id_for(conc: int, rep: int) -> str:
-    return f"{STAMP}-vllm-short-c{conc}-r{rep}-{conc:08x}"
+WARMUP = -1                                            # the repeat a warm-up pass records (D-8)
 
 
-def _run_files(conc: int, rep: int, ttft_step: float = 0.5) -> tuple[dict, list[dict], list[dict]]:
-    rid = run_id_for(conc, rep)
+def run_id_for(conc: int, rep: int, stamp: str = STAMP) -> str:
+    if rep == WARMUP:
+        return warmup_id_for(conc, stamp)
+    return f"{stamp}-vllm-short-c{conc}-r{rep}-{conc:08x}"
+
+
+def warmup_id_for(conc: int, stamp: str = STAMP) -> str:
+    """The warm-up pass before a level's first timed repeat (D-8): results/warmup/<id>/."""
+    return f"{stamp}-vllm-short-c{conc}-warmup-{conc:08x}"
+
+
+def warmups_for(runs) -> list[tuple[int, int]]:
+    """One warm-up pass for each level whose repeat 0 ran: bench runs it just before that repeat."""
+    return [(c, WARMUP) for c, r in runs if r == 0]
+
+
+def _run_files(conc: int, rep: int, ttft_step: float = 0.5, stamp: str = STAMP) -> tuple[dict, list[dict], list[dict]]:
+    rid = run_id_for(conc, rep, stamp)
     run = {"schema_version": "1", "run_id": rid, "project": "inference-bench", "started_at": "2000-01-02T00:00:00+00:00",
            "git_sha": SHA, "provider": "kaggle", "gpu_name": "Tesla T4", "gpu_count": 1, "driver": "000.00-fixture",
            "cuda": "0.0", "engine": "vllm", "engine_version": "0.0.0-fixture", "model": MODEL, "precision": "fp16",
@@ -53,6 +68,8 @@ def _run_files(conc: int, rep: int, ttft_step: float = 0.5) -> tuple[dict, list[
            "workload_version": 1, "gpu_index": "0", "host_gpu_count": 2, "warmup_failed": 0,
            "stop_reason": "completed", "measured_t0_unix": 946771200.0 + 60 * rep, "sampler_t0_unix": 946771198.0 + 60 * rep,
            "measured_offset_s": 2.0, "gpu_sampler_error": None, "gpu_sampler_failures": 0}
+    if rep == WARMUP:
+        run["warmup_pass"] = True
     reqs = [{"run_id": rid, "req_id": i, "start_s": float(i // conc), "prompt_tokens": 100, "output_tokens": 128,
              "ttft_ms": 40.0 + rep * ttft_step, "itl_ms_mean": 7.0, "itl_ms_p95": 8.0, "tpot_ms": 7.0,
              "e2e_ms": 900.0 + rep * 5, "ok": True, "error": None} for i in range(REQUESTS)]
@@ -70,7 +87,7 @@ def stop_reason(failed_step: str | None) -> str:
 
 
 def session(failed_step: str | None = None) -> dict:
-    """What the v0.2.1 notebook's session cell writes (tests/test_n21_notebook.py runs that cell)."""
+    """What the v0.2.2 notebook's session cell writes (tests/test_n21_notebook.py runs that cell)."""
     import hashlib
 
     return {"provider": "kaggle", "tag": TAG, "commit": SHA, "model": MODEL, "model_revision": REVISION,
@@ -86,37 +103,43 @@ def session(failed_step: str | None = None) -> dict:
             "started_at": "2000-01-02T00:00:00Z", "session_hours": 0.5, "finished_at": "2000-01-02T00:30:00Z"}
 
 
-def bench_record(run_ids: list[str], failed_step: str | None = None) -> dict:
-    """What `ibench bench` writes next to its engine log."""
+def bench_record(run_ids: list[str], failed_step: str | None = None, warmup_ids: list[str] = ()) -> dict:
+    """What `ibench bench` writes next to its engine log. With `--warmup-pass` (D-8) it plans one warm-up pass per
+    level; without it, planned_warmup_runs is 0."""
     return {"engine_command": ENGINE_COMMAND, "engine_pgid": 4242, "engine_stopped": True,
             "stop_reason": stop_reason(failed_step), "deadline_s": 10800.0,
             "max_consecutive_failures": 3, "planned_runs": len(FULL), "run_ids": list(run_ids),  # execution order
+            "planned_warmup_runs": len(CONCURRENCY) if warmup_ids else 0, "warmup_run_ids": list(warmup_ids),
             "started_at": "2000-01-02T00:00:00+00:00", "finished_at": "2000-01-02T00:20:00+00:00"}
 
 
 def build_entries(runs: list[tuple[int, int]] = FULL, failed_step: str | None = None, tidy: bool = True,
-                  ttft_step: float = 0.5) -> dict[str, bytes]:
-    """Memoised: building the tidy tables is the slow part, and every test wants a private copy of the dict."""
-    return dict(_build_entries(tuple(runs), failed_step, tidy, ttft_step))
+                  ttft_step: float = 0.5, warmups: bool = True, stamp: str = STAMP) -> dict[str, bytes]:
+    """Memoised: building the tidy tables is the slow part, and every test wants a private copy of the dict.
+    `warmups` adds the v0.2.2 bench's warm-up passes (D-8); `warmups=False` is the first run's shape (v0.2.1)."""
+    return dict(_build_entries(tuple(runs), failed_step, tidy, ttft_step, warmups, stamp))
 
 
 @functools.lru_cache(maxsize=16)
-def _build_entries(runs: tuple, failed_step: str | None, tidy: bool, ttft_step: float) -> dict[str, bytes]:
+def _build_entries(runs: tuple, failed_step: str | None, tidy: bool, ttft_step: float, warmups: bool,
+                   stamp: str) -> dict[str, bytes]:
     """The members of a synthetic `n21_results.zip`: name -> bytes. Tidy tables, manifest and spread come from the
     real ibench code run on the synthetic raw files, as the notebook does."""
     from ibench.results import build
     from ibench.spread import spread_report
 
     entries: dict[str, bytes] = {}
+    warm = warmups_for(runs) if warmups else []
     with tempfile.TemporaryDirectory() as tmp:
         results = Path(tmp) / "results"
-        for conc, rep in runs:
-            run, reqs, gpu = _run_files(conc, rep, ttft_step)
-            base = f"results/raw/{run['run_id']}"
+        for conc, rep in [*runs, *warm]:
+            run, reqs, gpu = _run_files(conc, rep, ttft_step, stamp)
+            folder = "warmup" if rep == WARMUP else "raw"
+            base = f"results/{folder}/{run['run_id']}"
             entries[f"{base}/run.json"] = json.dumps(run, indent=2, sort_keys=True).encode()
             entries[f"{base}/requests.jsonl"] = _jsonl(reqs)
             entries[f"{base}/gpu.jsonl"] = _jsonl(gpu)
-            d = results / "raw" / run["run_id"]
+            d = results / folder / run["run_id"]
             d.mkdir(parents=True)
             for name in ("run.json", "requests.jsonl", "gpu.jsonl"):
                 (d / name).write_bytes(entries[f"{base}/{name}"])
@@ -129,9 +152,10 @@ def _build_entries(runs: tuple, failed_step: str | None, tidy: bool, ttft_step: 
                 entries[f"results/{name['path']}"] = (results / name["path"]).read_bytes()
     entries["results/session.json"] = json.dumps(session(failed_step), indent=2).encode()
     entries["results/pip-freeze.txt"] = b"fixture==0.0.0\n"
-    entries[f"results/logs/{STAMP}-vllm.log"] = ENGINE_LOG
-    entries[f"results/logs/{STAMP}-vllm.json"] = json.dumps(
-        bench_record([run_id_for(c, r) for c, r in runs], failed_step), indent=2).encode()
+    entries[f"results/logs/{stamp}-vllm.log"] = ENGINE_LOG
+    entries[f"results/logs/{stamp}-vllm.json"] = json.dumps(
+        bench_record([run_id_for(c, r, stamp) for c, r in runs], failed_step,
+                     [run_id_for(c, r, stamp) for c, r in warm]), indent=2).encode()
     return entries
 
 
@@ -147,7 +171,7 @@ CUT = {
 
 
 def cut_short_entries(kind: str) -> dict[str, bytes]:
-    """A partial session whose last run was cut short `kind`'s way, as the v0.2.1 notebook and bench write it."""
+    """A partial session whose last run was cut short `kind`'s way, as the v0.2.2 notebook and bench write it."""
     how = CUT[kind]
     e = build_entries(CUT_RUNS, failed_step="bench", tidy=False)
     rid = run_id_for(*CUT_RUNS[-1])

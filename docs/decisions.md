@@ -65,6 +65,7 @@
    - the v1 `short` cell, closed loop at concurrency 1, 4 and 16
    - 64 requests plus 20 warm-up per level, 3 repeats
    - `ignore_eos`, so every request produces exactly 128 tokens
+   - (Amended by D-8, for the second run: one untimed warm-up pass per level before its 3 timed repeats, never scored.)
 3. **Engine server.** ibench starts the engine itself (`ibench bench`), in its own process group. That way the engine version and GPU samples (1 Hz, NVML or nvidia-smi) are recorded with every run, the engine's log is kept under `results/logs/`, and its tail is in the error when the engine fails to start. (Wording corrected 2026-12-07: it said the log tail was recorded with every run; the claims are now tested in tests/test_n21_claims.py, L-10.)
 4. **vLLM version.** It is chosen from the driver's CUDA version: the latest release if CUDA ≥ 13, otherwise 0.32.0, the last CUDA 12.9 build. The version actually used is recorded in each run's `engine_version`. (Amended by D-7: the CUDA ≥ 13 path pins `vllm==0.34.0`, the latest on PyPI on 2026-12-07, and `engine_version` comes from the installed distribution's metadata.)
 5. **The run's own proof.** `test_first_gpu_run_is_committed_with_its_spread_report` skips, visibly, only while no measured run is committed. It is IB-02's contract proof, and `proofs-run` fails any skipped proof, so N2.1 cannot converge without the real run. Without the skip, the always-failing test would block the pre-push gate, and so would block pushing the very code and tag the Kaggle notebook clones.
@@ -94,7 +95,7 @@
 6. The compute-log hours come from `session_hours` in session.json (run.json has a start time but no duration). The tool prints the row and the next commands; it never commits, edits the catalog or compute log, or pushes.
 **Strongest argument against:** A strict contract check can refuse an honest run for a small deviation, which looks like hiding a failed result.
 **Why it loses:** The refusal lists the problem and names the escape: land it as partial, with the failed step in the record. A deviation is published, labelled, never silently accepted or dropped.
-**Reopen if:** The notebook changes what it writes (the tool and a test read the same session keys), or the owner wants second sessions merged.
+**Reopen if:** The notebook changes what it writes (the tool and a test read the same session keys), or the owner wants second sessions merged. (Amended by D-8: a second session lands next to the first, in its own folder, with `--dest`; sessions are still never merged.)
 
 ## D-6: A failed or timed-out measured request makes its run invalid (N2.1)
 
@@ -132,9 +133,29 @@
 **Why it loses:** They are additive and nullable, so v0.1.0 pins keep working, and the check that matters is at landing, which requires every one of them. A schema_version bump would break every pinned repo for no gain.
 **Reopen if:** A consumer needs these fields to be required at build time; then bump `schema_version` in one step across the four repos.
 
+## D-8: The N2.1 rerun: one untimed warm-up pass per level, and N2.1 closes on the second run (N2.1)
+
+**Date:** 2026-12-09 · **Decided by:** the owner (the rerun, its shape and how N2.1 closes), from the question widget on 2026-12-09; the builder (how ibench, the notebook and `ibench land` carry it out, items 2 to 6, within the owner's words).
+
+**The owner's decision, verbatim.** Asked what follows the first run's spread FAIL, the owner chose the option "Rerun with warm-up (Recommended)", whose text was:
+
+> "Record a decision and a prereg note first: one untimed warm-up pass per level, then the same 3 timed repeats at the same 5%. One more free Kaggle run, about 10 min. Both runs are published, and N2.1 closes on the second."
+
+**Context:** The first run (commit f456bde, 9 runs at tag v0.2.1) failed the prereg's 5% spread: c1 tokens/s 6.07% and c16 TTFT 15.31%; c4 passed. In both failing levels the first repeat (r0) was the outlier. That FAIL stays published under `results/`. Nothing in D-4 to D-7 said what follows a spread FAIL beyond publishing it, and the node's texts disagreed on whether a FAIL closes N2.1 (RUN-STATE, 2026-12-09).
+**Decision:**
+1. **The run shape (amends D-4.2; prereg amendment 1).** Before each concurrency level's 3 timed repeats, one warm-up pass runs at that level with the same request count and prompt set as a timed repeat: the same 64 measured prompts, after the same 20 per-run warm-up requests, on the same engine session. Everything else is the first run's: vLLM, Qwen2.5-0.5B-Instruct at revision 7ae5576, FP16, one T4, TP=1, the short cell, concurrency 1, 4 and 16, 3 timed repeats, the 5% threshold, the spread of D-4.1 and D-6.
+2. **Order (builder).** A level's warm-up pass runs immediately before that level's first timed repeat: w c1, r0 c1, w c4, r0 c4, w c16, r0 c16, then r1 and r2 at each level as before. The timed runs keep the first run's order, so the two runs differ only by the warm-up passes. `ibench bench --warmup-pass` does it; without the flag nothing changes.
+3. **Recorded as warm-up, never scored (builder).** A warm-up pass is written under `results/warmup/<run_id>/` (never `raw/`), its run id says `-warmup-` where a timed run says `-r0-`, and its run.json has `warmup_pass: true` and `repeat: -1`. It shares its level's `config_hash` (the hash covers neither field), which shows it is the same configuration. `ibench build` checks it and lists it in manifest.json `warmup_runs`, but never puts it in the tidy tables, so it is outside manifest `runs`, the spread, and anything built on the tables. A failed or short warm-up pass is published and changes no verdict. The shared tidy schema is unchanged: a scored run never carries `warmup_pass`, and a raw run that does is refused.
+4. **Landing (builder; amends D-5.5).** `ibench land` requires one warm-up pass per level in a complete v0.2.2 session (`Contract.warmup_passes`, 0 for the first run's shape), checks each one's provenance like a timed run, refuses a manifest or bench record that does not list them, and lands and counts them (the PASS line and the drafted compute-log row name them, labelled not scored). Their failed or missing requests, a cut-short warm-up pass and missing GPU samples are warnings. Since `results/` holds the first run, the second lands into its own folder, `--dest results/n21-run2`, leaving every file of the first untouched; a run id already present anywhere under `results/` is refused.
+5. **The prereg note comes first.** Amendment 1 in docs/prereg.md records this shape before the run and keeps the 5% threshold. The notebook pins that file's sha256 (`PREREG_SHA256`) and its setup step fails, recorded, under any other prereg. The notebook moves to tag v0.2.2; nothing else in it changes.
+6. **How N2.1 closes.** Both runs are published, pass or fail. N2.1 closes on the second run, published pass or fail: its committed results and spread report are the node's deliverable, whatever the verdict. IB-02's contract proof is now `test_the_rerun_with_warmup_is_committed_with_its_spread_report`, which skips until the second run lands under `results/n21-run2/`; the first run's test stays and keeps checking that the first run stays published. criteria.md, the Tech Spec M2 line, graph.md and catalog IB-02 say this.
+**Strongest argument against:** A warm-up added after a FAIL looks like changing the run until it passes.
+**Why it loses:** The threshold, the metric and the 3 timed repeats are unchanged, the change is recorded in the prereg before the run, the first run's FAIL stays published, the warm-up passes are published too, and the second run closes N2.1 whether it passes or fails.
+**Reopen if:** The owner wants a different repeatability statistic, more repeats or a different threshold; each is a prereg change recorded before the next run.
+
 ## Owner-written decisions
 
-The owner writes these entries himself, in his own words, once the evidence exists. Build sessions leave them alone and never draft them.
+The owner writes these entries, in the owner's own words, once the evidence exists. Build sessions leave them alone and never draft them.
 
 - [ ] why these models, engines and GPUs
 - [ ] what makes time to first token vs throughput trade off as load rises
@@ -143,4 +164,4 @@ The owner writes these entries himself, in his own words, once the evidence exis
 - [ ] why splitting a model across 2 GPUs falls short of a 2x speed-up
 - [ ] what prefill-decode disaggregation would change, using the measured numbers
 - [ ] how utilisation drives cost, and where the rate card loses money
-- [ ] what he would change at 100x scale.
+- [ ] what the owner would change at 100x scale.

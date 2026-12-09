@@ -489,7 +489,8 @@ def test_the_prereg_sha_comes_from_the_commit_the_run_used_not_the_working_tree(
     (repo / "docs" / "prereg.md").write_text("changed after the run")
     contract = dataclasses.replace(N21, git_sha=sha, tag=maker.TAG)
     monkeypatch.setattr(maker, "SHA", sha)
-    entries = maker._build_entries.__wrapped__(tuple(maker.FULL), None, True, 0.5)    # uncached: carries this sha
+    # uncached: carries this sha
+    entries = maker._build_entries.__wrapped__(tuple(maker.FULL), None, True, 0.5, True, maker.STAMP)
     entries = _session("prereg_sha256", committed)(entries)
     res = _run(_zip(tmp_path, entries), repo, tmp_parent, contract=contract, apply=False)
     assert res.problems == [], res.problems
@@ -676,7 +677,7 @@ def _tagged_repo(repo, monkeypatch, tag=maker.TAG, notebook_tag=maker.TAG):
     (repo / "notebooks" / "kaggle" / "n21_first_gpu_run.ipynb").write_text(json.dumps(nb))
     sha = _git(repo, ["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["tag", tag])
     monkeypatch.setattr(maker, "SHA", sha)
-    entries = maker._build_entries.__wrapped__(tuple(maker.FULL), None, True, 0.5)
+    entries = maker._build_entries.__wrapped__(tuple(maker.FULL), None, True, 0.5, True, maker.STAMP)
     return sha, _edit_json(entries, "results/session.json", lambda d: d.__setitem__("tag", notebook_tag))
 
 
@@ -1065,7 +1066,7 @@ def _rebuilt_tables(e):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "results"
         for k, v in e.items():
-            if k.startswith("results/raw/"):
+            if k.startswith(("results/raw/", "results/warmup/")):       # warm-up passes too (D-8)
                 (root / k[len("results/"):]).parent.mkdir(parents=True, exist_ok=True)
                 (root / k[len("results/"):]).write_bytes(v)
         manifest = build(root)

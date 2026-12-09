@@ -7,6 +7,10 @@ never pushes: it copies results in and prints a drafted compute-log row and the 
 
 The commit the runs must report is not baked in. It is the commit of the tag the notebook clones (its TAG constant,
 or --tag), resolved in this checkout, or --sha (D-7).
+
+Since v0.2.2 (D-8) a session has one untimed warm-up pass per level under results/warmup/: each is checked for
+provenance like a scored run, landed and counted, and never scored. A second session lands next to the first with
+--dest results/<name>; results/ itself keeps the first run (D-8).
 """
 from __future__ import annotations
 
@@ -26,7 +30,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from .results import GPU_FIELDS, REQUEST_FIELDS, RUN_FIELDS, RUN_OPTIONAL, ResultsError, build, check_raw_row
+from .results import (
+    GPU_FIELDS,
+    REQUEST_FIELDS,
+    RUN_FIELDS,
+    RUN_OPTIONAL,
+    WARMUP_DIR,
+    WARMUP_REPEAT,
+    WARMUP_RUN_FIELDS,
+    ResultsError,
+    build,
+    check_raw_row,
+)
 from .schema import SCHEMA_VERSION
 from .spread import spread_report
 
@@ -51,7 +66,8 @@ SAMPLING = ('{"frequency_penalty": 0.0, "ignore_eos": true, "min_p": 0.0, "prese
 
 @dataclass(frozen=True)
 class Contract:
-    """What the first N2.1 run must look like (spec, D-4, D-6, D-7). tag and git_sha are resolved when landing."""
+    """What an N2.1 session must look like (spec, D-4, D-6, D-7, D-8). tag and git_sha are resolved when landing.
+    The default is the rerun (D-8): one warm-up pass per level; `warmup_passes=0` is the first run's shape."""
     tag: str | None = None
     git_sha: str | None = None
     engine: str = "vllm"
@@ -73,10 +89,16 @@ class Contract:
     repeats: int = 3
     requests: int = 64
     threshold_pct: float = 5.0
+    warmup_passes: int = 1        # per level, before its first timed repeat (D-8)
+    label: str = "N2.1 rerun with warm-up"
 
     @property
     def expected_runs(self) -> int:
         return len(self.concurrency) * self.repeats
+
+    @property
+    def expected_warmup_runs(self) -> int:
+        return len(self.concurrency) * self.warmup_passes
 
     def command_pairs(self) -> tuple[tuple[str, ...], ...]:
         """Flags (with their value) the engine command must carry."""
@@ -97,6 +119,8 @@ class LandResult:
     checked_only: bool = False
     failed_step: str | None = None
     run_ids: list[str] = field(default_factory=list)
+    warmup_run_ids: list[str] = field(default_factory=list)
+    dest: str = "results"
     log_row: str = ""
     spread_line: str = ""
     expected_runs: int = 0
@@ -113,8 +137,11 @@ SAMPLER_FAILURE_LIMIT = 0.05
 _RID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
 _FILE_RE = re.compile(
     rf"^results/(?:(?:manifest|spread|session)\.json|pip-freeze\.txt|tidy/(?:runs|requests|gpu_samples)\.parquet"
-    rf"|logs/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:log|json)|raw/{_RID}/(?:run\.json|requests\.jsonl|gpu\.jsonl))$")
-_DIR_RE = re.compile(rf"^results/(?:raw/|tidy/|logs/|raw/{_RID}/)?$")
+    rf"|logs/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:log|json)|(?:raw|warmup)/{_RID}/(?:run\.json|requests\.jsonl|gpu\.jsonl))$")
+_DIR_RE = re.compile(rf"^results/(?:raw/|tidy/|logs/|warmup/|(?:raw|warmup)/{_RID}/)?$")
+# Where a session lands: results/ (empty), or a new folder directly under it for a second session (D-8).
+_DEST_RE = re.compile(r"^results(?:/[A-Za-z0-9][A-Za-z0-9_-]{0,63})?$")
+_DEST_RESERVED = frozenset({"raw", "tidy", "logs", WARMUP_DIR})
 _RAW_RE = re.compile(rf"^results/raw/({_RID})/")
 _TIDY = ("runs", "requests", "gpu_samples")
 
@@ -171,7 +198,7 @@ def _header_problems(infos: list[zipfile.ZipInfo], limits: Limits, zip_size: int
             problems.append(f"'{shown}': compression ratio {info.file_size // info.compress_size}:1 "
                             f"is over {limits.max_ratio}:1 (zip bomb?)")
         if why is None and not (_DIR_RE.match(name) if name.endswith("/") else _FILE_RE.match(name)):
-            problems.append(f"'{shown}' is outside the expected layout (results/ with raw/, tidy/, logs/*.log and "
+            problems.append(f"'{shown}' is outside the expected layout (results/ with raw/, warmup/, tidy/, logs/*.log and "
                             "*.json, manifest.json, spread.json, session.json, pip-freeze.txt)")
     return problems
 
@@ -242,17 +269,41 @@ def _grouped(problems: list[str], what: str, bad: dict[str, list[str]], want: st
                         f"{'...' if len(rids) > 2 else ''}), want {want}")
 
 
-def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool,
-                cut: tuple[str, str] | None = None) -> tuple[list[dict], dict]:
-    """Validate every raw run folder. Returns the good run.json rows and cross-run facts. `cut` is (run id, stop
-    reason) of the run the bench record says was cut short, in a partial session."""
+def _check_runs(root: Path, c: Contract, res: LandResult, partial: bool,
+                cut: tuple[str, str] | None = None) -> tuple[list[dict], list[dict]]:
+    """Validate every scored run folder (raw/) and warm-up pass (warmup/, D-8). Returns the good run.json rows of
+    each. `cut` is (run id, stop reason) of the run the bench record says was cut short, in a partial session."""
+    reads: dict[str, int] = {}
+    runs, failed_requests, failed_runs = _read_run_dirs(root / "raw", c, res, partial, cut, reads, warmup=False)
+    warmups, warm_failed, warm_failed_runs = _read_run_dirs(root / WARMUP_DIR, c, res, partial, None, reads,
+                                                            warmup=True)
+    if failed_requests:
+        res.warnings.append(f"{failed_requests} failed request(s) in {failed_runs} run(s): kept in the results, "
+                            "counted per run, and each makes its run invalid and its level unjudged (D-6)")
+    if warm_failed:
+        res.warnings.append(f"{warm_failed} failed request(s) in {warm_failed_runs} warm-up pass(es): published under "
+                            f"{WARMUP_DIR}/, never scored, so no verdict changes (D-8)")
+    warm = [(r["run_id"], r.get("warmup_failed")) for r in runs + warmups if _is_num(r.get("warmup_failed"))
+            and r.get("warmup_failed") > 0]
+    if warm:
+        res.warnings.append(f"{sum(n for _, n in warm)} failed warm-up request(s) in {len(warm)} run(s) "
+                            f"({', '.join(rid for rid, _ in warm[:2])}): published in run.json warmup_failed")
+    _check_provenance(runs + warmups, c, res, cut, reads)
+    _check_shape(runs, c, res, partial)
+    _check_warmup_shape(warmups, c, res, partial)
+    return runs, warmups
+
+
+def _read_run_dirs(folder: Path, c: Contract, res: LandResult, partial: bool, cut: tuple[str, str] | None,
+                   reads: dict[str, int], warmup: bool) -> tuple[list[dict], int, int]:
+    """Read and type-check every run folder under `folder`. A warm-up pass's short or failed requests and missing
+    GPU samples are warnings: it is never scored (D-8). Returns the run.json rows, failed requests and their runs."""
     problems = res.problems
     runs: list[dict] = []
-    reads: dict[str, int] = {}
     failed_requests = failed_runs = 0
-    dirs = sorted(p for p in raw.iterdir() if p.is_dir()) if raw.is_dir() else []
+    dirs = sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
     for d in dirs:
-        label = f"raw/{d.name}"
+        label = f"{folder.name}/{d.name}"
         run_file = d / "run.json"
         if not run_file.is_file():
             problems.append(f"{label}/run.json is missing")
@@ -260,22 +311,32 @@ def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool,
         run = _load_json(run_file, f"{label}/run.json", problems)
         if run is None:
             continue
+        if not warmup and isinstance(run, dict) and "warmup_pass" in run:
+            problems.append(f"{label}/run.json is a warm-up pass (run.json warmup_pass is {run['warmup_pass']!r}): it "
+                            f"belongs under {WARMUP_DIR}/ and is never scored (D-8)")
+            continue
         try:
-            check_raw_row(run, RUN_FIELDS, f"{label}/run.json", RUN_OPTIONAL)
+            check_raw_row(run, WARMUP_RUN_FIELDS if warmup else RUN_FIELDS, f"{label}/run.json", RUN_OPTIONAL)
         except ResultsError as exc:
             problems.append(str(exc))
             continue
         if run["run_id"] != d.name:
             problems.append(f"{label}/run.json: run_id {run['run_id']!r} does not match its folder")
             continue
+        if warmup and run["warmup_pass"] is not True:
+            problems.append(f"run.json warmup_pass is {run['warmup_pass']!r} in {d.name}, want true: every run under "
+                            f"{WARMUP_DIR}/ is a warm-up pass (D-8)")
+            continue
         runs.append(run)
         reqs = _load_jsonl(d / "requests.jsonl", f"{label}/requests.jsonl", problems) \
             if (d / "requests.jsonl").is_file() else (problems.append(f"{label}/requests.jsonl is missing") or None)
         if reqs is not None:
-            _check_requests(reqs, d.name, label, c, res, cut)
+            _check_requests(reqs, d.name, label, c, res, cut, warmup)
             bad = sum(1 for r in reqs if isinstance(r, dict) and r.get("ok") is False)
             failed_requests += bad
             failed_runs += bool(bad)
+            if bad and warmup:
+                res.warnings.append(f"warm-up pass {d.name}: {bad} failed request(s), published, never scored (D-8)")
         gpu = _load_jsonl(d / "gpu.jsonl", f"{label}/gpu.jsonl", problems) if (d / "gpu.jsonl").is_file() else []
         if gpu is not None:
             reads[d.name] = len({row.get("t_s") for row in gpu if isinstance(row, dict)})
@@ -283,8 +344,8 @@ def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool,
                 why = run.get("gpu_sampler_error")
                 text = (f"{label}/gpu.jsonl is missing or empty (GPU samples belong to every run)"
                         + (f"; the run stored the sampler error: {why}" if isinstance(why, str) else ""))
-                if partial:
-                    res.warnings.append(text)
+                if partial or warmup:
+                    res.warnings.append(text + ("; a warm-up pass, never scored" if warmup else ""))
                 else:
                     problems.append(text + "; if the session failed, land it as partial with --failed-step TEXT")
             for n, row in enumerate(gpu, 1):
@@ -296,25 +357,18 @@ def _check_runs(raw: Path, c: Contract, res: LandResult, partial: bool,
                 if row["run_id"] != d.name:
                     problems.append(f"{label}/gpu.jsonl:{n}: row belongs to run {row['run_id']!r}")
                     break
-    if failed_requests:
-        res.warnings.append(f"{failed_requests} failed request(s) in {failed_runs} run(s): kept in the results, "
-                            "counted per run, and each makes its run invalid and its level unjudged (D-6)")
-    warm = [(r["run_id"], r.get("warmup_failed")) for r in runs if _is_num(r.get("warmup_failed"))
-            and r.get("warmup_failed") > 0]
-    if warm:
-        res.warnings.append(f"{sum(n for _, n in warm)} failed warm-up request(s) in {len(warm)} run(s) "
-                            f"({', '.join(rid for rid, _ in warm[:2])}): published in run.json warmup_failed")
-    _check_provenance(runs, c, res, cut, reads)
-    _check_shape(runs, c, res, partial)
-    return runs, {}
+    return runs, failed_requests, failed_runs
 
 
 def _check_requests(reqs: list[dict], rid: str, label: str, c: Contract, res: LandResult,
-                    cut: tuple[str, str] | None = None) -> None:
+                    cut: tuple[str, str] | None = None, warmup: bool = False) -> None:
     where = f"{label}/requests.jsonl"
     if cut is not None and rid == cut[0] and len(reqs) < c.requests:
         res.warnings.append(f"{where} has {len(reqs)} rows of {c.requests}: the run was cut short ({cut[1]}) and is "
                             "published, labelled partial")
+    elif warmup and len(reqs) != c.requests:
+        res.warnings.append(f"warm-up pass {rid}: {where} has {len(reqs)} rows of {c.requests}; published, never "
+                            "scored (D-8)")
     elif len(reqs) != c.requests:
         res.problems.append(f"{where} has {len(reqs)} rows, want {c.requests} requests")
     seen: set = set()
@@ -364,7 +418,18 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult, cut: tuple
     _grouped(p, "driver", bad_values("driver", lambda v: v.strip() not in ("", "n/a", "unknown")), "a driver version")
     _grouped(p, "cuda", bad_values("cuda", lambda v: v.strip() not in ("", "n/a", "unknown")), "a CUDA version")
     _grouped(p, "concurrency", bad_values("concurrency", lambda v: v in c.concurrency), str(list(c.concurrency)))
-    _grouped(p, "repeat", bad_values("repeat", lambda v: 0 <= v < c.repeats), f"0..{c.repeats - 1}")
+    scored = [r for r in runs if "warmup_pass" not in r]
+    warm = [r for r in runs if "warmup_pass" in r]
+    bad_repeat: dict[str, list[str]] = {}
+    for r in scored:
+        if not 0 <= r["repeat"] < c.repeats:
+            bad_repeat.setdefault(repr(r["repeat"]), []).append(r["run_id"])
+    _grouped(p, "repeat", bad_repeat, f"0..{c.repeats - 1}")
+    bad_repeat = {}
+    for r in warm:
+        if r["repeat"] != WARMUP_REPEAT:
+            bad_repeat.setdefault(repr(r["repeat"]), []).append(r["run_id"])
+    _grouped(p, "repeat", bad_repeat, f"{WARMUP_REPEAT} for a warm-up pass (D-8)")
     missing = {k: [r["run_id"] for r in runs if k not in r] for k in sorted(RUN_OPTIONAL)}
     for key, rids in missing.items():
         if rids:
@@ -399,7 +464,12 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult, cut: tuple
                             "published, labelled partial")
     stopped: dict[str, list[str]] = {}
     for r in have:
-        if r not in cut_run and r["stop_reason"] != "completed":
+        if r in cut_run or r["stop_reason"] == "completed":
+            continue
+        if "warmup_pass" in r:
+            res.warnings.append(f"run.json {r['run_id']}: stop_reason {r['stop_reason']!r}: a warm-up pass cut short; "
+                                "published, never scored (D-8)")
+        else:
             stopped.setdefault(repr(r["stop_reason"]), []).append(r["run_id"])
     _grouped(p, "stop_reason", stopped, "'completed'")
     for key in ("measured_t0_unix", "sampler_t0_unix", "measured_offset_s"):
@@ -438,6 +508,15 @@ def _check_sampler(runs: list[dict], reads: dict[str, int], res: LandResult) -> 
             (res.warnings if res.partial else res.problems).append(
                 f"run.json {rid}: {share:.1%} of its GPU reads failed ({fails} of {fails + ok}), over the "
                 f"{SAMPLER_FAILURE_LIMIT:.0%} limit; last error: {err}")
+
+
+def _check_warmup_shape(warmups: list[dict], c: Contract, res: LandResult, partial: bool) -> None:
+    """D-8: `c.warmup_passes` warm-up passes per level in a complete session; a partial one may have fewer."""
+    for conc in c.concurrency:
+        n = sum(1 for w in warmups if w["concurrency"] == conc)
+        if n > c.warmup_passes or (not partial and n != c.warmup_passes):
+            res.problems.append(f"concurrency {conc} has {n} warm-up pass(es), want {c.warmup_passes} per level before "
+                                "its timed repeats (D-8)")
 
 
 def _check_shape(runs: list[dict], c: Contract, res: LandResult, partial: bool) -> None:
@@ -535,7 +614,8 @@ def _command_problems(cmd: list[str], c: Contract) -> list[str]:
     return out
 
 
-def _check_bench_record(root: Path, c: Contract, runs: list[dict], session: dict | None, res: LandResult) -> None:
+def _check_bench_record(root: Path, c: Contract, runs: list[dict], session: dict | None, res: LandResult,
+                        warmups: list[dict] = ()) -> None:
     """The record `ibench bench` writes next to its engine log (logs/<stamp>-vllm.json)."""
     p = res.problems
     gaps = res.warnings if res.partial else p
@@ -561,6 +641,11 @@ def _check_bench_record(root: Path, c: Contract, runs: list[dict], session: dict
             p.append(f"bench record planned_runs is {rec.get('planned_runs')!r}, want {c.expected_runs}")
         if not isinstance(rec.get("run_ids"), list) or sorted(rec["run_ids"]) != sorted(r["run_id"] for r in runs):
             p.append("bench record run_ids differ from the raw runs")
+        if rec.get("planned_warmup_runs", 0) != c.expected_warmup_runs:
+            p.append(f"bench record planned_warmup_runs is {rec.get('planned_warmup_runs')!r}, want "
+                     f"{c.expected_warmup_runs} (D-8)")
+        if sorted(rec.get("warmup_run_ids", [])) != sorted(r["run_id"] for r in warmups):
+            p.append("bench record warmup_run_ids differ from the warm-up passes under warmup/")
     if isinstance(session, dict):
         if isinstance(session.get("engine_command"), list) and session["engine_command"] != rec["engine_command"]:
             p.append("session.json engine_command differs from the bench record")
@@ -625,7 +710,8 @@ def _check_prereg(repo: Path, c: Contract, session: dict | None, res: LandResult
     return sha
 
 
-def _check_tables(root: Path, runs: list[dict], c: Contract, res: LandResult, partial: bool, work: Path) -> dict | None:
+def _check_tables(root: Path, runs: list[dict], c: Contract, res: LandResult, partial: bool, work: Path,
+                  warmups: list[dict] = ()) -> dict | None:
     """manifest.json, tidy tables and spread.json must agree with the raw runs. Returns the spread report."""
     p = res.problems
     have = {n: (root / n).is_file() for n in ("manifest.json", "spread.json")}
@@ -637,6 +723,8 @@ def _check_tables(root: Path, runs: list[dict], c: Contract, res: LandResult, pa
         return None
     rebuilt = work / "rebuilt"
     shutil.copytree(root / "raw", rebuilt / "raw")
+    if (root / WARMUP_DIR).is_dir():
+        shutil.copytree(root / WARMUP_DIR, rebuilt / WARMUP_DIR)
     try:
         build(rebuilt)
     except Exception as exc:  # noqa: BLE001 - any failure here is a reason to refuse, reported in full
@@ -651,6 +739,8 @@ def _check_tables(root: Path, runs: list[dict], c: Contract, res: LandResult, pa
             p.append("manifest.json runs differ from the raw runs")
         if manifest.get("simulated_runs") != []:
             p.append("manifest.json lists simulated runs")
+        if manifest.get("warmup_runs", []) != sorted(r["run_id"] for r in warmups):
+            p.append("manifest.json warmup_runs differ from the warm-up passes under warmup/ (D-8)")
     elif manifest is not None:
         p.append("manifest.json: not a JSON object")
     for t in _TIDY:
@@ -715,21 +805,25 @@ def _spread_line(report: dict | None) -> str:
     return f"spread {'PASS' if report['all_pass'] else 'FAIL'} ({counts}){worst}"
 
 
-def _draft_row(res: LandResult, runs: list[dict], session: dict | None, c: Contract, prereg: str) -> str:
+def _draft_row(res: LandResult, runs: list[dict], session: dict | None, c: Contract, prereg: str,
+               warmups: list[dict] = ()) -> str:
     first = min(runs, key=lambda r: r["started_at"]) if runs else None
     date = session["finished_at"][:10] if session and isinstance(session.get("finished_at"), str) \
         else (first["started_at"][:10] if first else "TBD")
     gpu = (f"{first['gpu_name']}, {first['gpu_count']} used of {first.get('host_gpu_count', '?')} on the host (TP=1)"
            if first else "unknown")
     hours = f"{session['session_hours']:g}" if session and _is_num(session.get("session_hours")) else "?"
-    what = (f"N2.1 first GPU run: {c.engine} {first['engine_version'] if first else '?'}, {c.model}, FP16, "
-            f"{c.cell} cell, concurrency {'/'.join(map(str, c.concurrency))} x{c.repeats} repeats; git "
+    warm = (f"; {len(warmups)} untimed warm-up pass(es) first, one per level, never scored (D-8)" if warmups else "")
+    what = (f"{c.label}: {c.engine} {first['engine_version'] if first else '?'}, {c.model}, FP16, "
+            f"{c.cell} cell, concurrency {'/'.join(map(str, c.concurrency))} x{c.repeats} repeats{warm}; git "
             f"{c.git_sha[:7]} (tag {c.tag}); prereg sha256 {prereg[:12] or '?'}; "
             f"driver {first['driver'] if first else '?'}; {res.spread_line}")
     if res.partial:
         what = (f"PARTIAL ({len(runs)} of {res.expected_runs} runs; failed at: {res.failed_step}). " + what)
-    return (f"| {date} | Kaggle | {_flat(gpu)} | {hours} | 0 | {_flat(what)} | "
-            f"{', '.join(sorted(r['run_id'] for r in runs))} |")
+    ids = ", ".join(sorted(r["run_id"] for r in runs))
+    if warmups:
+        ids += "; warm-up passes (not scored): " + ", ".join(sorted(r["run_id"] for r in warmups))
+    return f"| {date} | Kaggle | {_flat(gpu)} | {hours} | 0 | {_flat(what)} | {ids} |"
 
 
 # ------------------------------------------------------------------ which commit
@@ -771,17 +865,31 @@ def _resolve(repo: Path, c: Contract, tag: str | None, sha: str | None, res: Lan
 
 # ------------------------------------------------------------------ landing
 
-def _repo_problems(repo: Path, run_ids: list[str], c: Contract, res: LandResult) -> None:
+def dest_problem(dest: str) -> str | None:
+    """--dest is results/ or a new folder directly under it, never one of a session's own folders (D-8)."""
+    if not _DEST_RE.fullmatch(dest or "") or dest.split("/")[-1] in _DEST_RESERVED and dest != "results":
+        return (f"--dest {dest!r} must be results or a new folder directly under it (results/<name>, letters, digits, "
+                f"'-' and '_'; not {', '.join(sorted(_DEST_RESERVED))})")
+    return None
+
+
+def _repo_problems(repo: Path, run_ids: list[str], c: Contract, res: LandResult, dest: str = "results") -> None:
     results = repo / "results"
-    for rid in run_ids:
-        if (results / "raw" / rid).exists():
-            res.problems.append(f"run_id {rid} already exists in results/raw (never overwritten)")
+    target = repo / dest
     if results.is_symlink() or (results.exists() and not results.is_dir()):
         res.problems.append("results/ exists and is not a plain folder")
-    elif results.is_dir() and any(results.iterdir()):
-        res.problems.append("results/ is not empty: landing a second run needs a merge and a rebuild of the tidy "
-                            "tables, which this tool does not do (move the old results away or land into a clean "
-                            "checkout)")
+        return
+    for rid in run_ids:              # anywhere a session keeps runs: results/ itself or a session folder under it
+        hits = [h for pattern in (f"*/{rid}", f"*/*/{rid}") for h in results.glob(pattern)] if results.is_dir() else []
+        if hits:
+            res.problems.append(f"run_id {rid} already exists in {hits[0].parent.relative_to(repo)} (never overwritten)")
+    if dest == "results" and results.is_dir() and any(results.iterdir()):
+        res.problems.append("results/ is not empty (it holds a landed session): land a second session into its own "
+                            "folder with --dest results/<name>, which leaves the first untouched (D-8)")
+    elif dest != "results" and (target.is_symlink() or (target.exists() and not target.is_dir())):
+        res.problems.append(f"{dest}/ exists and is not a plain folder")
+    elif dest != "results" and target.is_dir() and any(target.iterdir()):
+        res.problems.append(f"{dest}/ is not empty: a session lands only into a new or empty folder")
     log = repo / "docs" / "compute-log.md"
     text = log.read_text(encoding="utf-8") if log.is_file() else ""
     for rid in run_ids:
@@ -789,25 +897,31 @@ def _repo_problems(repo: Path, run_ids: list[str], c: Contract, res: LandResult)
             res.problems.append(f"docs/compute-log.md already names run_id {rid}")
 
 
-def _copy_in(src: Path, repo: Path, marker: dict | None) -> None:
-    results = repo / "results"
+def _copy_in(src: Path, repo: Path, marker: dict | None, dest: str = "results") -> None:
+    results = repo / dest
+    results.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".ibench-land-", dir=repo))
     try:
         staged = stage / "results"
         shutil.copytree(src, staged, copy_function=shutil.copyfile)
         if marker is not None:
             (staged / "partial.json").write_text(json.dumps(marker, indent=2, sort_keys=True) + "\n")
-        staged.rename(results)  # an empty results/ is replaced; a non-empty one was refused before this point
+        staged.rename(results)  # an empty folder is replaced; a non-empty one was refused before this point
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
 
 def land(zip_path: Path, repo_root: Path, *, contract: Contract = N21, limits: Limits = Limits(),
          apply: bool = True, failed_step: str | None = None, tmp_parent: Path | None = None, tag: str | None = None,
-         sha: str | None = None) -> LandResult:
-    """Validate the zip and, on PASS with apply=True, copy its results into repo_root/results."""
-    res = LandResult(checked_only=not apply)
+         sha: str | None = None, dest: str = "results") -> LandResult:
+    """Validate the zip and, on PASS with apply=True, copy its results into repo_root/<dest> (results/, or a new
+    folder under it for a second session, D-8)."""
+    res = LandResult(checked_only=not apply, dest=dest)
     zip_path, repo = Path(zip_path), Path(repo_root)
+    why = dest_problem(dest)
+    if why:
+        res.problems.append(why)
+        return res
     if not zip_path.is_file():
         res.problems.append(f"no such file: {zip_path}")
         return res
@@ -863,7 +977,7 @@ def _land(zip_path: Path, repo: Path, c: Contract, limits: Limits, apply: bool, 
     if res.partial and stopped_early and isinstance(record.get("run_ids"), list) and record["run_ids"] \
             and isinstance(record["run_ids"][-1], str):
         cut = (record["run_ids"][-1], record_stop)
-    runs, _ = _check_runs(root / "raw", c, res, res.partial, cut)
+    runs, warmups = _check_runs(root, c, res, res.partial, cut)
     if session_file.is_file():
         session = _check_session(session_file, c, runs, res)
     elif res.partial:
@@ -873,19 +987,20 @@ def _land(zip_path: Path, repo: Path, c: Contract, limits: Limits, apply: bool, 
     if not (root / "logs").is_dir() or not any((root / "logs").glob("*.log")):
         p.append("logs/ has no engine log (*.log)")
     _check_engine_log(root, c, res)
-    _check_bench_record(root, c, runs, session, res)
+    _check_bench_record(root, c, runs, session, res, warmups)
     if not (root / "pip-freeze.txt").is_file():
         res.warnings.append("pip-freeze.txt is missing")
     if res.partial and session and isinstance(session.get("failed_step"), str) and len(runs) == c.expected_runs:
         res.warnings.append("failed_step is set but all runs are present: landing as partial")
     prereg = _check_prereg(repo, c, session, res)
-    report = _check_tables(root, runs, c, res, res.partial, work)
+    report = _check_tables(root, runs, c, res, res.partial, work, warmups)
     res.spread_line = _spread_line(report)
     res.run_ids = sorted(r["run_id"] for r in runs)
-    _repo_problems(repo, res.run_ids, c, res)
+    res.warmup_run_ids = sorted(r["run_id"] for r in warmups)
+    _repo_problems(repo, res.run_ids + res.warmup_run_ids, c, res, res.dest)
     if p:
         return
-    res.log_row = _draft_row(res, runs, session, c, prereg)
+    res.log_row = _draft_row(res, runs, session, c, prereg, warmups)
     if apply:
         marker = None
         if res.partial:
@@ -893,7 +1008,7 @@ def _land(zip_path: Path, repo: Path, c: Contract, limits: Limits, apply: bool, 
                       "expected_runs": c.expected_runs, "landed_by": "ibench land",
                       "note": "This run did not complete. Results are published pass or fail; the numbers here "
                               "are partial and do not satisfy the node's repeat requirement."}
-        _copy_in(root, repo, marker)
+        _copy_in(root, repo, marker, res.dest)
         res.landed = True
 
 
@@ -910,7 +1025,10 @@ def render(res: LandResult) -> str:
         (["check only; nothing copied"] if res.checked_only else [])
     head = "PASS" + (f" ({'; '.join(tags)})" if tags else "")
     where = "would land" if res.checked_only else "landed"
-    lines = [f"{head}: {len(res.run_ids)} run(s) {where} in results/.", f"  {res.spread_line}"]
+    lines = [f"{head}: {len(res.run_ids)} run(s) {where} in {res.dest}/.", f"  {res.spread_line}"]
+    if res.warmup_run_ids:
+        lines.insert(1, f"  plus {len(res.warmup_run_ids)} warm-up pass(es) {where} in {res.dest}/{WARMUP_DIR}/: landed "
+                        "and counted, never scored (D-8)")
     if res.warnings:
         lines += ["", "Warnings:"] + [f"  - {w}" for w in res.warnings]
     lines += ["", "Draft docs/compute-log.md row (paste it; this tool does not edit the log):", "", res.log_row, "",
@@ -924,5 +1042,5 @@ def render(res: LandResult) -> str:
         lines += ["  1. Paste the row above into the table in docs/compute-log.md (the contract test looks for the run ids).",
                   f"  2. {TESTS_COMMAND} tests/test_n21_first_run.py -rs",
                   "  3. python3 harness/node_converge.py N2.1",
-                  "  4. git add results docs/compute-log.md && git commit -m \"N2.1: first GPU run results\""]
+                  "  4. git add results docs/compute-log.md && git commit -m \"N2.1: GPU run results\""]
     return "\n".join(lines)

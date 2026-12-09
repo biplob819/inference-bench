@@ -18,7 +18,7 @@ from .land import land, render
 from .loadgen import ApiKeyError, StopRule, check_api_key, closed_loop, is_mock_endpoint, run_open_loop
 from .mock_server import MockConfig, MockServer, ProcessMockServer
 from .prereg import prereg_unfilled
-from .results import build, config_hash, write_raw
+from .results import WARMUP_REPEAT, build, config_hash, write_raw
 from .schema import SCHEMA_VERSION
 from .server import EngineError, EngineServer, EngineSpec, check_extra_args, prefix_cache_flag
 from .spread import spread_report
@@ -120,6 +120,9 @@ def _parser() -> argparse.ArgumentParser:
     bn.add_argument("--requests", type=int, help="requests per level; default: the grid's")
     bn.add_argument("--warmup", type=int, help="warm-up requests per level; default: the grid's")
     bn.add_argument("--repeats", type=int, help="default: the grid's")
+    bn.add_argument("--warmup-pass", action="store_true",
+                    help="before each level's first timed repeat, one untimed warm-up pass with the same requests and "
+                         "prompts, written under warmup/ and never scored (D-8)")
     bn.add_argument("--api", default="completions", choices=["completions", "chat"])
     bn.add_argument("--timeout-s", type=float, default=300.0)
     bn.add_argument("--gpu-interval-s", type=float, default=1.0)
@@ -138,6 +141,8 @@ def _parser() -> argparse.ArgumentParser:
     ld.add_argument("--failed-step", help="the run failed: name the step; lands the results marked partial")
     ld.add_argument("--tag", help="the tag the notebook cloned; default: the notebook's TAG constant")
     ld.add_argument("--sha", help="the commit the runs must report (40 hex); default: the tag's commit here")
+    ld.add_argument("--dest", default="results",
+                    help="where to land: results (empty), or results/<name> for a second session next to the first (D-8)")
 
     sp = sub.add_parser("spread", help="spread across repeats per configuration (D-4) → results/spread.json")
     sp.add_argument("--results", type=Path, default=Path("results"))
@@ -296,13 +301,18 @@ def _bench(args: argparse.Namespace) -> list[str]:
                           on_spawn=spawned)
     deadline = session_start + args.deadline_s if args.deadline_s is not None else None
     stop = StopRule(max_consecutive_failures=args.max_consecutive_failures, deadline=deadline, alive=server.alive)
-    planned = [(rep, conc) for rep in range(repeats) for conc in levels]
+    scored = [(rep, conc) for rep in range(repeats) for conc in levels]
+    # D-8: a level's warm-up pass runs just before its first timed repeat; the timed order is unchanged.
+    planned = [step for rep, conc in scored
+               for step in ([(WARMUP_REPEAT, conc)] if args.warmup_pass and rep == 0 else []) + [(rep, conc)]]
     record.update({"engine_command": list(server.command), "engine_pgid": None, "engine_stopped": None,
                    "stop_reason": None, "deadline_s": args.deadline_s,
-                   "max_consecutive_failures": args.max_consecutive_failures, "planned_runs": len(planned),
-                   "run_ids": [], "started_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None})
+                   "max_consecutive_failures": args.max_consecutive_failures, "planned_runs": len(scored),
+                   "run_ids": [], "planned_warmup_runs": len(planned) - len(scored), "warmup_run_ids": [],
+                   "started_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None})
     _write_record(record_path, record)
     run_ids: list[str] = record["run_ids"]
+    warmup_ids: list[str] = record["warmup_run_ids"]
 
     def terminated(signum, frame) -> None:
         raise SystemExit(SIGTERM_REASON)
@@ -325,7 +335,7 @@ def _bench(args: argparse.Namespace) -> list[str]:
                 break
             run = _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, api_key, stop, reader,
                              gpu_name, gpu_count, gpu_index, host_gpus, driver, cuda, simulated)
-            run_ids.append(run)
+            (warmup_ids if rep == WARMUP_REPEAT else run_ids).append(run)
             if stop.reason:
                 break
         record["stop_reason"] = stop.reason or "completed"
@@ -340,14 +350,17 @@ def _bench(args: argparse.Namespace) -> list[str]:
         record["finished_at"] = datetime.now(UTC).isoformat(timespec="seconds")
         _write_record(record_path, record)
     if record["stop_reason"] != "completed":
-        raise SystemExit(f"bench stopped early ({record['stop_reason']}) after {len(run_ids)} of {len(planned)} runs; "
+        raise SystemExit(f"bench stopped early ({record['stop_reason']}) after {len(run_ids)} of {len(scored)} runs; "
                          f"see {record_path}")
     return run_ids
 
 
 def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, api_key, stop, reader, gpu_name,
                gpu_count, gpu_index, host_gpus, driver, cuda, simulated) -> str:
-    """One run: GPU sampling around warm-up and measured requests, then run.json, requests and GPU rows."""
+    """One run: GPU sampling around warm-up and measured requests, then run.json, requests and GPU rows. With rep -1
+    it is a level's warm-up pass (D-8): the same configuration, requests and prompts, written under warmup/ with
+    warmup_pass true, never scored. It shares its level's config_hash, which covers neither repeat nor warmup_pass."""
+    warmup_pass = rep == WARMUP_REPEAT
     spec = server.spec
     run = {"project": args.project, "git_sha": sha, "provider": args.provider, "gpu_name": gpu_name,
            "gpu_count": gpu_count, "driver": driver, "cuda": cuda, "engine": args.engine,
@@ -361,8 +374,10 @@ def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, a
            "arrival_rate_rps": None, "requests": len(prompts), "warmup_requests": len(warmup), "seed": wl.seed,
            "api": args.api, "sampling": loadgen.sampling_json(), "gpu_index": gpu_index, "host_gpu_count": host_gpus,
            "repeat": rep, "simulated": simulated}
+    if warmup_pass:
+        run["warmup_pass"] = True
     h = config_hash({k: run[k] for k in HASHED_FIELDS})
-    run_id = f"{stamp}-{args.engine}-{cell.name}-c{conc}-r{rep}-{h[:8]}"
+    run_id = f"{stamp}-{args.engine}-{cell.name}-c{conc}-{'warmup' if warmup_pass else f'r{rep}'}-{h[:8]}"
     started = datetime.now(UTC).isoformat(timespec="seconds")
     sampler = gpu.GpuSampler(reader, args.gpu_interval_s) if reader else None
     if sampler:
@@ -384,7 +399,7 @@ def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, a
     note = f"; sampler error: {sampler.last_error}" if sampler and sampler.last_error else ""
     warm_note = f"; {out.warmup_failed} of {out.warmup_sent} warm-up failed" if out.warmup_failed else ""
     stop_note = f"; STOPPED: {out.stop_reason}" if out.stop_reason else ""
-    print(f"{run_id}: {ok}/{len(out.records)} ok, {len(samples)} GPU samples{' (simulated)' if simulated else ''}"
+    print(f"{'warm-up pass (not scored) ' if warmup_pass else ''}{run_id}: {ok}/{len(out.records)} ok, {len(samples)} GPU samples{' (simulated)' if simulated else ''}"
           f"{warm_note}{note}{stop_note}", flush=True)
     return run_id
 
@@ -405,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "land":
         res = land(args.zip, args.repo_root, apply=not args.check_only, failed_step=args.failed_step, tag=args.tag,
-                   sha=args.sha)
+                   sha=args.sha, dest=args.dest)
         print(render(res))
         return 1 if res.problems else 0
     if args.cmd == "spread":

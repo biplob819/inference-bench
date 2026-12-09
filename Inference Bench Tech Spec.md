@@ -82,7 +82,7 @@ Static pages: Overview, Engines, Levers, Quality vs speed, Cost explorer (utilis
 ## 9. Milestones (each ends with tests green and a changelog line)
 - **M0 Scaffold:** repo, licence, CI, docs skeleton, prereg.md with thresholds filled by Biplob. *Accept:* CI green, prereg committed before any measured run.
 - **M1 Harness on CPU:** loadgen + mock server + results builder + schema. *Accept:* integration test passes.
-- **M2 First GPU run:** vLLM, 1 model, FP16, Kaggle T4. *Accept:* 3 repeats within the spread threshold; results committed.
+- **M2 First GPU run:** vLLM, 1 model, FP16, Kaggle T4. *Accept:* 3 repeats judged against the prereg spread threshold, results committed and published pass or fail; after the first run's FAIL, the owner chose a rerun with one untimed warm-up pass per level (D-8), and M2 closes on the second run, published pass or fail.
 - **M3 Full vLLM sweep:** 3 models × precisions × concurrency; TP=2 on 2x T4; prefix caching; spec decoding. *Accept:* all configs in tidy tables.
 - **M4 SGLang:** same grid (T4, or a rented L4 if unsupported; logged in compute-log). *Accept:* engine comparison complete.
 - **M5 Quality + cost:** EvalKit per precision; cost model; held-out cost prediction check. *Accept:* prereg cost threshold evaluated, pass or fail published.
