@@ -36,7 +36,8 @@ def _prompts(n):
 
 # ---------------------------------------------------------------- the prereg guard: one case per refusal key (L-11)
 
-@pytest.mark.parametrize("slot", ["[X]", "[ ]", "<N>", "{value}", "XX%", "X.X%", "____", "(date)", "TBD", "TODO"])
+@pytest.mark.parametrize("slot", ["[X]", "[ ]", "<N>", "{value}", "XX%", "X.X%", "____", "(date)", "TBD", "TODO",
+                                  "OWNER TO SET"])
 def test_every_kind_of_unfilled_slot_blocks_a_measured_run(slot, tmp_path):
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "prereg.md").write_text(f"Spread stays within 5%. Cost within {slot} of measured.")

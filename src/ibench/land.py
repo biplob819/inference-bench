@@ -35,6 +35,8 @@ from .results import (
     GPU_FIELDS,
     REQUEST_FIELDS,
     RUN_FIELDS,
+    RUN_FIELDS_V03,
+    RUN_LANDED_D7,
     RUN_OPTIONAL,
     WARMUP_DIR,
     WARMUP_REPEAT,
@@ -44,6 +46,7 @@ from .results import (
     check_raw_row,
 )
 from .schema import SCHEMA_VERSION
+from .server import QUANTIZATION_LOG_NAMES
 from .spread import spread_report
 
 MiB = 1024 * 1024
@@ -92,6 +95,13 @@ class Contract:
     threshold_pct: float = 5.0
     warmup_passes: int = 1        # per level, before its first timed repeat (D-8)
     label: str = "N2.1 rerun with warm-up"
+    # N3.1 sweep blocks (one contract per block); the defaults are N2.1's shape, so N21 is unchanged.
+    tp_size: int = 1
+    prefix_cache: bool = False
+    spec_decode: str = "off"
+    speculative_config: str | None = None     # canonical JSON, as bench records it
+    quantization: str | None = None           # vLLM's --quantization, None for FP16
+    require_v03: bool = False                 # run.json speculative_config required; engine log checked in full
 
     @property
     def expected_runs(self) -> int:
@@ -103,9 +113,19 @@ class Contract:
 
     def command_pairs(self) -> tuple[tuple[str, ...], ...]:
         """Flags (with their value) the engine command must carry."""
-        return (("--generation-config", "vllm"), ("--revision", self.revision), ("--no-enable-prefix-caching",),
-                ("--dtype", "float16"), ("--tensor-parallel-size", "1"), ("--max-model-len", str(self.max_model_len)),
-                ("--gpu-memory-utilization", f"{self.gpu_memory_utilization:g}"))
+        pairs = [("--generation-config", "vllm"), ("--revision", self.revision), (self.prefix_cache_flag,),
+                 ("--dtype", "float16"), ("--tensor-parallel-size", str(self.tp_size)),
+                 ("--max-model-len", str(self.max_model_len)),
+                 ("--gpu-memory-utilization", f"{self.gpu_memory_utilization:g}")]
+        if self.quantization is not None:
+            pairs.append(("--quantization", self.quantization))
+        if self.speculative_config is not None:
+            pairs.append(("--speculative-config", self.speculative_config))
+        return tuple(pairs)
+
+    @property
+    def prefix_cache_flag(self) -> str:
+        return "--enable-prefix-caching" if self.prefix_cache else "--no-enable-prefix-caching"
 
 
 N21 = Contract()
@@ -172,7 +192,9 @@ def _bad_path(name: str) -> str | None:
     return None
 
 
-def _header_problems(infos: list[zipfile.ZipInfo], limits: Limits, zip_size: int) -> list[str]:
+def _header_problems(infos: list[zipfile.ZipInfo], limits: Limits, zip_size: int, file_re: re.Pattern = _FILE_RE,
+                     dir_re: re.Pattern = _DIR_RE, layout: str = "results/ with raw/, warmup/, tidy/, logs/*.log and "
+                     "*.json, manifest.json, spread.json, session.json, pip-freeze.txt") -> list[str]:
     problems: list[str] = []
     if zip_size > limits.max_zip_bytes:
         problems.append(f"the zip is {zip_size} bytes, over the {limits.max_zip_bytes}-byte cap")
@@ -204,9 +226,8 @@ def _header_problems(infos: list[zipfile.ZipInfo], limits: Limits, zip_size: int
         if info.file_size > MiB and info.compress_size > 0 and info.file_size / info.compress_size > limits.max_ratio:
             problems.append(f"'{shown}': compression ratio {info.file_size // info.compress_size}:1 "
                             f"is over {limits.max_ratio}:1 (zip bomb?)")
-        if why is None and not (_DIR_RE.match(name) if name.endswith("/") else _FILE_RE.match(name)):
-            problems.append(f"'{shown}' is outside the expected layout (results/ with raw/, warmup/, tidy/, logs/*.log and "
-                            "*.json, manifest.json, spread.json, session.json, pip-freeze.txt)")
+        if why is None and not (dir_re.match(name) if name.endswith("/") else file_re.match(name)):
+            problems.append(f"'{shown}' is outside the expected layout ({layout})")
     return problems
 
 
@@ -415,9 +436,10 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult, cut: tuple
     _grouped(p, "provider", bad_values("provider", lambda v: v == c.provider), repr(c.provider))
     _grouped(p, "cell", bad_values("cell", lambda v: v == c.cell), repr(c.cell))
     _grouped(p, "mode", bad_values("mode", lambda v: v == "closed"), "'closed'")
-    _grouped(p, "tp_size", bad_values("tp_size", lambda v: v == 1), "1")
-    _grouped(p, "prefix_cache", bad_values("prefix_cache", lambda v: v is False), "false (D-4.6)")
-    _grouped(p, "spec_decode", bad_values("spec_decode", lambda v: v == "off"), "'off'")
+    _grouped(p, "tp_size", bad_values("tp_size", lambda v: v == c.tp_size), str(c.tp_size))
+    _grouped(p, "prefix_cache", bad_values("prefix_cache", lambda v: v is c.prefix_cache),
+             f"{str(c.prefix_cache).lower()}{'' if c.prefix_cache else ' (D-4.6)'}")
+    _grouped(p, "spec_decode", bad_values("spec_decode", lambda v: v == c.spec_decode), repr(c.spec_decode))
     _grouped(p, "engine_version", bad_values("engine_version", lambda v: v.strip() not in ("", "unknown", "n/a")),
              "the engine's real version")
     _grouped(p, "gpu_name", bad_values("gpu_name", lambda v: c.gpu_marker in v), f"a {c.gpu_marker} (not 'none')")
@@ -437,12 +459,13 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult, cut: tuple
         if r["repeat"] != WARMUP_REPEAT:
             bad_repeat.setdefault(repr(r["repeat"]), []).append(r["run_id"])
     _grouped(p, "repeat", bad_repeat, f"{WARMUP_REPEAT} for a warm-up pass (D-8)")
-    missing = {k: [r["run_id"] for r in runs if k not in r] for k in sorted(RUN_OPTIONAL)}
+    required = RUN_LANDED_D7 | (RUN_FIELDS_V03 if c.require_v03 else frozenset())
+    missing = {k: [r["run_id"] for r in runs if k not in r] for k in sorted(required)}
     for key, rids in missing.items():
         if rids:
             p.append(f"run.json {key} is missing in {len(rids)} run(s) ({', '.join(rids[:2])}"
                      f"{'...' if len(rids) > 2 else ''}): the v0.2.1 bench records it")
-    have = [r for r in runs if all(k in r for k in RUN_OPTIONAL)]
+    have = [r for r in runs if all(k in r for k in required)]
 
     def check(field_: str, ok, want: str, into: list[str] = p) -> None:
         out: dict[str, list[str]] = {}
@@ -455,7 +478,14 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult, cut: tuple
     check("max_model_len", lambda v: v == c.max_model_len, str(c.max_model_len))
     check("gpu_memory_utilization", lambda v: v == c.gpu_memory_utilization, str(c.gpu_memory_utilization))
     check("generation_config", lambda v: v == "vllm", "'vllm' (vLLM's neutral defaults, D-7)")
-    check("prefix_cache_flag", lambda v: v == "--no-enable-prefix-caching", "'--no-enable-prefix-caching'")
+    check("prefix_cache_flag", lambda v: v == c.prefix_cache_flag, repr(c.prefix_cache_flag))
+    if c.require_v03:
+        check("speculative_config", lambda v: v == c.speculative_config, repr(c.speculative_config))
+    else:                            # an N2.1 run never decodes speculatively
+        _grouped(p, "speculative_config", bad_values("speculative_config", lambda v: v is None)
+                 if all("speculative_config" in r for r in runs) else
+                 {repr(r["speculative_config"]): [r["run_id"]] for r in runs if r.get("speculative_config") is not None},
+                 "absent or null")
     check("engine_extra_args", lambda v: v == "[]", "'[]' (every engine setting is a recorded flag)")
     check("api", lambda v: v == c.api, repr(c.api))
     check("sampling", lambda v: v == c.sampling, c.sampling)
@@ -636,8 +666,13 @@ def _command_problems(cmd: list[str], c: Contract) -> list[str]:
     for pair in c.command_pairs():
         if not any(cmd[i:i + len(pair)] == list(pair) for i in range(len(cmd))):
             out.append(f"lacks {' '.join(pair)}")
-    if "--enable-prefix-caching" in cmd:
-        out.append("turns prefix caching on")
+    other = "--no-enable-prefix-caching" if c.prefix_cache else "--enable-prefix-caching"
+    if other in cmd:
+        out.append(f"turns prefix caching {'off' if c.prefix_cache else 'on'}")
+    if c.quantization is None and "--quantization" in cmd:
+        out.append("sets --quantization for an FP16 run")
+    if c.speculative_config is None and "--speculative-config" in cmd:
+        out.append("turns speculative decoding on")
     return out
 
 
@@ -706,12 +741,23 @@ def _check_engine_log(root: Path, c: Contract, res: LandResult) -> None:
         return
     text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in logs)
     gaps = res.warnings if res.partial else res.problems
-    if "enable_prefix_caching=True" in text:
-        res.problems.append("the engine log shows enable_prefix_caching=True")
-    elif "enable_prefix_caching=False" not in text:
-        gaps.append("the engine log never shows enable_prefix_caching=False")
+    if f"enable_prefix_caching={not c.prefix_cache}" in text:
+        res.problems.append(f"the engine log shows enable_prefix_caching={not c.prefix_cache}")
+    elif f"enable_prefix_caching={c.prefix_cache}" not in text:
+        gaps.append(f"the engine log never shows enable_prefix_caching={c.prefix_cache}")
     if f"revision={c.revision}" not in text:
         gaps.append(f"the engine log never shows revision={c.revision}")
+    if not c.require_v03:
+        return
+    # N3.1: vLLM's engine config line also prints these (seen in the N2.1 rerun's log, vLLM 0.34.0 on a T4).
+    if not re.search(rf"\btensor_parallel_size={c.tp_size}(?![\w.])", text):
+        gaps.append(f"the engine log never shows tensor_parallel_size={c.tp_size}")
+    names = QUANTIZATION_LOG_NAMES.get(c.quantization, (str(c.quantization),))
+    if not re.search(rf"\bquantization=({'|'.join(map(re.escape, names))})(?![\w.])", text):
+        gaps.append(f"the engine log never shows quantization={' or '.join(names)}")
+    if (c.speculative_config is None) != ("speculative_config=None" in text):
+        gaps.append("the engine log shows speculative_config=None" if c.speculative_config is not None else
+                    "the engine log never shows speculative_config=None")
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess | None:
@@ -990,7 +1036,8 @@ def _repo_problems(repo: Path, run_ids: list[str], c: Contract, res: LandResult,
         res.problems.append("results/ exists and is not a plain folder")
         return
     for rid in run_ids:              # anywhere a session keeps runs: results/ itself or a session folder under it
-        hits = [h for pattern in (f"*/{rid}", f"*/*/{rid}") for h in results.glob(pattern)] if results.is_dir() else []
+        hits = [h for pattern in (f"*/{rid}", f"*/*/{rid}", f"*/*/*/{rid}") for h in results.glob(pattern)] \
+            if results.is_dir() else []       # N3.1 sessions keep runs one level deeper: results/<session>/<block>/
         if hits:
             res.problems.append(f"run_id {rid} already exists in {hits[0].parent.relative_to(repo)} (never overwritten)")
     if dest == "results" and results.is_dir() and any(results.iterdir()):

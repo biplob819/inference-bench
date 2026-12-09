@@ -95,6 +95,8 @@ RUNS = pa.DataFrameSchema(
         "measured_offset_s": _opt(float),
         "gpu_sampler_error": _opt(str),
         "gpu_sampler_failures": _opt("Int64", _nonneg),
+        # Added in 0.3.0 (N3.1): vLLM's speculative config as canonical JSON; null when off.
+        "speculative_config": _opt(str),
     },
     checks=[Check(_mock_is_simulated, error="runs against the mock engine must say simulated=true"),
             Check(_mode_matches_fields, error="closed runs need concurrency>=1 and no rate; open runs need "

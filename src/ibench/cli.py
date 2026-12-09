@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -17,10 +18,17 @@ from . import __version__, gpu, loadgen
 from .land import land, render
 from .loadgen import ApiKeyError, StopRule, check_api_key, closed_loop, is_mock_endpoint, run_open_loop
 from .mock_server import MockConfig, MockServer, ProcessMockServer
-from .prereg import prereg_unfilled
+from .prereg import n31_prereg_unfilled, prereg_unfilled
 from .results import WARMUP_REPEAT, build, config_hash, write_raw
 from .schema import SCHEMA_VERSION
-from .server import EngineError, EngineServer, EngineSpec, check_extra_args, prefix_cache_flag
+from .server import (
+    PRECISION_ARGS,
+    EngineError,
+    EngineServer,
+    EngineSpec,
+    check_extra_args,
+    prefix_cache_flag,
+)
 from .spread import spread_report
 from .workload import load_workload, prompts_for
 
@@ -33,6 +41,19 @@ HASHED_FIELDS = ("engine", "engine_version", "model", "model_revision", "precisi
                  "prefix_cache_flag", "spec_decode", "generation_config", "max_model_len", "gpu_memory_utilization",
                  "engine_extra_args", "workload_id", "workload_version", "cell", "mode", "concurrency",
                  "arrival_rate_rps", "requests", "warmup_requests", "seed", "gpu_name", "gpu_count", "api", "sampling")
+# Hashed only when set (N3.1), so every run without it keeps the hash it had: config_hash stays reproducible from the
+# run.json of any run, old or new.
+HASHED_WHEN_SET = ("speculative_config",)
+# What makes a measured vLLM bench an N3.1 configuration, which runs only as a planned sweep block (--sweep).
+N31_FEATURES = {"tp": lambda a: a.tp != 1, "prefix_cache": lambda a: a.prefix_cache,
+                "spec_decode": lambda a: a.spec_decode != "off", "precision": lambda a: a.precision != "fp16"}
+
+
+def hashed_config(run: dict) -> dict:
+    """The run.json fields config_hash covers."""
+    out = {k: run[k] for k in HASHED_FIELDS}
+    out.update({k: run[k] for k in HASHED_WHEN_SET if run.get(k) is not None})
+    return out
 
 
 def _ints(text: str) -> list[int]:
@@ -99,9 +120,15 @@ def _parser() -> argparse.ArgumentParser:
     bn.add_argument("--model", required=True)
     bn.add_argument("--workload", default="v1")
     bn.add_argument("--cell", required=True)
-    bn.add_argument("--precision", default="fp16", choices=["fp16", "awq", "gptq"])
+    bn.add_argument("--precision", default="fp16", choices=sorted(PRECISION_ARGS))
     bn.add_argument("--tp", type=int, default=1)
     bn.add_argument("--prefix-cache", action="store_true")
+    bn.add_argument("--spec-decode", default="off", choices=["off", "ngram", "draft"],
+                    help="speculative decoding; ngram and draft need --speculative-config (N3.1)")
+    bn.add_argument("--speculative-config", help="vLLM --speculative-config JSON object, recorded in run.json")
+    bn.add_argument("--sweep", help="the sweep plan this bench is a block of (n31 or a YAML path); measured N3.1 "
+                                    "configurations run only this way")
+    bn.add_argument("--block", help="the plan's block id (with --sweep)")
     bn.add_argument("--port", type=int, default=0, help="0 = pick a free port")
     bn.add_argument("--revision", help="model repo commit, 40 hex characters (required for vllm)")
     bn.add_argument("--max-model-len", type=int)
@@ -143,6 +170,25 @@ def _parser() -> argparse.ArgumentParser:
     ld.add_argument("--sha", help="the commit the runs must report (40 hex); default: the tag's commit here")
     ld.add_argument("--dest", default="results",
                     help="where to land: results (empty), or results/<name> for a second session next to the first (D-8)")
+
+    sw = sub.add_parser("sweep", help="the N3.1 sweep plan: sessions and estimates, manifests, notebooks, report")
+    sw.add_argument("action", choices=("plan", "manifest", "notebooks", "report"))
+    sw.add_argument("--plan", default="n31", help="a built-in plan name or a plan file")
+    sw.add_argument("--session", help="manifest: the session to print (s1, s2, ...)")
+    sw.add_argument("--proposal", action="store_true",
+                    help="use the builder's proposal for the open owner decisions (a draft; never a measured run)")
+    sw.add_argument("--check", action="store_true", help="notebooks: fail if a committed notebook differs; write nothing")
+    sw.add_argument("--repo-root", type=Path, default=Path("."))
+    sw.add_argument("--out", type=Path, default=Path("results") / "n31-report", help="report: where to write it")
+
+    ls = sub.add_parser("land-sweep", help="validate one N3.1 session's zip and copy it into results/n31-<session>/")
+    ls.add_argument("zip", type=Path)
+    ls.add_argument("--session", required=True, help="the session the zip is from (s1, s2, ...)")
+    ls.add_argument("--plan", default="n31")
+    ls.add_argument("--repo-root", type=Path, default=Path("."), help="the checkout to land into")
+    ls.add_argument("--check-only", action="store_true", help="validate and draft the row; copy nothing")
+    ls.add_argument("--tag", help="the tag the notebook cloned; default: the plan's tag")
+    ls.add_argument("--sha", help="the commit the runs must report (40 hex); default: the tag's commit here")
 
     sp = sub.add_parser("spread", help="spread across repeats per configuration (D-4) → results/spread.json")
     sp.add_argument("--results", type=Path, default=Path("results"))
@@ -244,6 +290,75 @@ def _refuse_bad_bench_args(args: argparse.Namespace) -> None:
     if args.engine == "vllm" and not re.fullmatch(r"[0-9a-f]{40}", args.revision or ""):
         raise SystemExit("a measured vLLM run pins the model: --revision must be the model repo's 40-character "
                          f"commit sha, got {args.revision!r}")
+    if bool(args.sweep) != bool(args.block):
+        raise SystemExit("--sweep and --block go together: a sweep block names its plan and its id")
+    if args.tp < 1:
+        raise SystemExit(f"--tp must be at least 1, got {args.tp}")
+    problem = speculative_problem(args.spec_decode, args.speculative_config, args.tp)
+    if problem:
+        raise SystemExit(problem)
+
+
+def speculative_problem(spec_decode: str, config: str | None, tp: int) -> str | None:
+    """--spec-decode and --speculative-config must agree, and the config holds only what the plan allows (N3.1)."""
+    from .sweep import SPEC_KEYS, SPEC_METHODS
+
+    if spec_decode == "off":
+        return "--speculative-config needs --spec-decode ngram or draft" if config is not None else None
+    if config is None:
+        return f"--spec-decode {spec_decode} needs --speculative-config (the JSON vLLM gets, recorded in run.json)"
+    try:
+        cfg = json.loads(config)
+    except ValueError:
+        return f"--speculative-config is not JSON: {config!r}"
+    if not isinstance(cfg, dict):
+        return "--speculative-config must be a JSON object"
+    method = cfg.get("method")
+    if SPEC_METHODS.get(method) != spec_decode:
+        return f"--speculative-config method {method!r} does not match --spec-decode {spec_decode}"
+    extra = sorted(set(cfg) - SPEC_KEYS[method])
+    if extra:
+        return f"--speculative-config keys {extra} are not allowed for {method} (allowed: {sorted(SPEC_KEYS[method])})"
+    n = cfg.get("num_speculative_tokens")
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        return f"--speculative-config num_speculative_tokens must be a positive integer, got {n!r}"
+    if method == "draft_model":
+        if not isinstance(cfg.get("model"), str) or not cfg["model"]:
+            return "--speculative-config for draft_model names the draft model"
+        if not re.fullmatch(r"[0-9a-f]{40}", str(cfg.get("revision", ""))):
+            return "--speculative-config pins the draft model: revision must be a 40-character commit sha"
+        if cfg.get("draft_tensor_parallel_size") not in (1, tp):
+            return f"--speculative-config draft_tensor_parallel_size must be 1 or the target's {tp} (vLLM 0.34)"
+    return None
+
+
+def _refuse_unplanned_measured(args: argparse.Namespace) -> None:
+    """A measured vLLM bench with an N3.1 configuration runs only as a block of a filled sweep plan, under a filled
+    N3.1 prereg amendment, with exactly the block's settings (N3.1)."""
+    from .sweep import PlanError, check_bench_against_block, load_plan
+
+    features = [k for k, on in N31_FEATURES.items() if on(args)]
+    if features and not args.sweep:
+        raise SystemExit(f"refusing a measured run: {', '.join(features)} make this an N3.1 configuration, which runs "
+                         "only as a planned sweep block (--sweep n31 --block <id>)")
+    if not args.sweep:
+        return
+    try:
+        plan = load_plan(args.sweep)
+        plan.decisions(proposal=False)
+    except PlanError as exc:
+        raise SystemExit(f"refusing a measured sweep run: {exc}") from None
+    unfilled = n31_prereg_unfilled(args.repo_root)
+    if unfilled:
+        raise SystemExit(f"refusing a measured sweep run: the N3.1 prereg is not filled ({'; '.join(unfilled)})")
+    prereg = (args.repo_root / "docs" / "prereg.md").read_bytes()
+    sha = hashlib.sha256(prereg).hexdigest()
+    if sha != plan.raw["prereg_sha256"]:
+        raise SystemExit(f"refusing a measured sweep run: docs/prereg.md sha256 {sha[:12]}... is not the plan's "
+                         f"prereg_sha256 {str(plan.raw['prereg_sha256'])[:12]}...")
+    drift = check_bench_against_block(args, plan, args.block)
+    if drift:
+        raise SystemExit(f"refusing a measured sweep run: the bench differs from its block: {'; '.join(drift)}")
 
 
 def _write_record(path: Path, record: dict) -> None:
@@ -260,6 +375,8 @@ def _bench(args: argparse.Namespace) -> list[str]:
             raise SystemExit(f"refusing a measured run: prereg is not filled ({', '.join(unfilled)}). "
                              "Commit the owner's thresholds in docs/prereg.md first.")
     _refuse_bad_bench_args(args)
+    if not simulated:
+        _refuse_unplanned_measured(args)
     try:
         api_key = check_api_key(os.environ.get("IBENCH_API_KEY"))
     except ApiKeyError as exc:
@@ -285,7 +402,8 @@ def _bench(args: argparse.Namespace) -> list[str]:
     sha = _git_sha(args.repo_root)
     spec = EngineSpec(args.engine, args.model, precision=args.precision, tp_size=args.tp, port=args.port,
                       prefix_cache=args.prefix_cache, extra_args=list(args.engine_arg), revision=args.revision,
-                      max_model_len=args.max_model_len, gpu_memory_utilization=args.gpu_memory_utilization)
+                      max_model_len=args.max_model_len, gpu_memory_utilization=args.gpu_memory_utilization,
+                      speculative_config=json.loads(args.speculative_config) if args.speculative_config else None)
     log_path = args.results / "logs" / f"{stamp}-{args.engine}.log"
     record_path = log_path.with_suffix(".json")
     record: dict = {}
@@ -309,7 +427,8 @@ def _bench(args: argparse.Namespace) -> list[str]:
                    "stop_reason": None, "deadline_s": args.deadline_s,
                    "max_consecutive_failures": args.max_consecutive_failures, "planned_runs": len(scored),
                    "run_ids": [], "planned_warmup_runs": len(planned) - len(scored), "warmup_run_ids": [],
-                   "started_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None})
+                   "started_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None,
+                   "sweep": args.sweep, "block": args.block})
     _write_record(record_path, record)
     run_ids: list[str] = record["run_ids"]
     warmup_ids: list[str] = record["warmup_run_ids"]
@@ -366,7 +485,8 @@ def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, a
            "gpu_count": gpu_count, "driver": driver, "cuda": cuda, "engine": args.engine,
            "engine_version": server.version, "model": args.model, "model_revision": spec.revision,
            "precision": args.precision, "tp_size": args.tp, "prefix_cache": args.prefix_cache,
-           "prefix_cache_flag": prefix_cache_flag(server.command), "spec_decode": "off",
+           "prefix_cache_flag": prefix_cache_flag(server.command), "spec_decode": args.spec_decode,
+           "speculative_config": spec.speculative_json(),
            "generation_config": spec.recorded_generation_config(), "max_model_len": spec.max_model_len,
            "gpu_memory_utilization": spec.gpu_memory_utilization,
            "engine_extra_args": json.dumps(list(spec.extra_args)), "workload_id": wl.workload_id,
@@ -376,7 +496,7 @@ def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, a
            "repeat": rep, "simulated": simulated}
     if warmup_pass:
         run["warmup_pass"] = True
-    h = config_hash({k: run[k] for k in HASHED_FIELDS})
+    h = config_hash(hashed_config(run))
     run_id = f"{stamp}-{args.engine}-{cell.name}-c{conc}-{'warmup' if warmup_pass else f'r{rep}'}-{h[:8]}"
     started = datetime.now(UTC).isoformat(timespec="seconds")
     sampler = gpu.GpuSampler(reader, args.gpu_interval_s) if reader else None
@@ -404,6 +524,49 @@ def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, a
     return run_id
 
 
+def _sweep(args: argparse.Namespace) -> int:
+    from . import sweep, sweep_notebook, sweep_report
+
+    try:
+        plan = sweep.load_plan(args.plan)
+        if args.action == "plan":
+            print(sweep.summary(plan, args.repo_root, args.proposal))
+            return 0
+        if args.action == "manifest":
+            _, _, ss, _ = sweep.plan_sessions(plan, args.repo_root, args.proposal)
+            match = [s for s in ss if s.id == args.session]
+            if not match:
+                raise SystemExit(f"--session {args.session!r} is not one of {[s.id for s in ss]}")
+            print(json.dumps(sweep_notebook.manifest_for(plan, match[0], args.proposal), indent=2, sort_keys=True))
+            return 0
+        if args.action == "notebooks":
+            files = sweep_notebook.render_all(plan, args.repo_root, args.proposal)
+            folder = args.repo_root / sweep_notebook.NOTEBOOK_DIR
+            stale = sorted(p.name for p in folder.glob("*") if p.is_file()
+                           and p.relative_to(args.repo_root) not in {f for f in files}) if folder.is_dir() else []
+            differ = [str(rel) for rel, text in files.items() if not (args.repo_root / rel).is_file()
+                      or (args.repo_root / rel).read_text(encoding="utf-8") != text]
+            if args.check:
+                for what, names in (("differs from the plan", differ), ("is not a session of the plan", stale)):
+                    for name in names:
+                        print(f"{name} {what}")
+                print("notebooks match the plan" if not (differ or stale) else "re-render: ibench sweep notebooks")
+                return 1 if differ or stale else 0
+            for name in stale:
+                (folder / name).unlink()
+            for rel, text in files.items():
+                (args.repo_root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (args.repo_root / rel).write_text(text, encoding="utf-8")
+            print(f"wrote {len(files)} files to {folder} ({len(files) // 2} sessions); removed {len(stale)}")
+            return 0
+        rep = sweep_report.write(args.repo_root, plan, args.repo_root / args.out, args.proposal)
+    except (sweep.PlanError, ValueError) as exc:
+        raise SystemExit(f"sweep {args.action}: {exc}") from None
+    print(f"{rep['planned_cells']} planned cells: " + ", ".join(f"{k} {v}" for k, v in rep["counts"].items())
+          + f" -> {args.out}/report.md")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.cmd == "mock":
@@ -422,6 +585,19 @@ def main(argv: list[str] | None = None) -> int:
         res = land(args.zip, args.repo_root, apply=not args.check_only, failed_step=args.failed_step, tag=args.tag,
                    sha=args.sha, dest=args.dest)
         print(render(res))
+        return 1 if res.problems else 0
+    if args.cmd == "sweep":
+        return _sweep(args)
+    if args.cmd == "land-sweep":
+        from . import sweep, sweep_land
+
+        try:
+            plan = sweep.load_plan(args.plan)
+        except sweep.PlanError as exc:
+            raise SystemExit(str(exc)) from None
+        res = sweep_land.land_sweep(args.zip, args.repo_root, args.session, plan=plan, apply=not args.check_only,
+                                    tag=args.tag, sha=args.sha)
+        print(sweep_land.render(res))
         return 1 if res.problems else 0
     if args.cmd == "spread":
         report = spread_report(args.results, threshold_pct=args.threshold_pct,

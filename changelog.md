@@ -56,3 +56,15 @@
 - 2026-12-09 [N2.1]: `ibench land` lands only this session's runs (bebcf57, L-15): run folders the checkout already held must be byte-identical to the committed ones and are set aside; tables, manifest and spread are rebuilt from this session alone; the zip's mixed spread is kept as kaggle-spread-mixed-sessions.json, never the result. The notebook now empties results/ after the clone.
 - 2026-12-09 [N2.1]: rerun with warm-up landed (Kaggle free tier, T4, tag v0.2.2, 0.158 h, $0; 9 timed runs, 3 untimed warm-up passes, every request ok): spread FAIL at the prereg's 5% (c1 tokens/s 0.69% / TTFT 1.00% PASS, c4 0.09% / 1.01% PASS, c16 0.10% / 16.31% FAIL), published as preregistered. N2.1 closes on this run (D-8.6).
 - 2026-12-09 [N2.1]: IB-02 green after a fresh verifier PASS. N2.1 closes on the rerun (D-8.6), published as a spread FAIL at c16 TTFT 16.31%.
+
+## [N3.1] Full vLLM sweep (ibench 0.3.0)
+
+- 2026-12-09 [N3.1] (building, CPU only; nothing run on a GPU, nothing pushed, no tag):
+  - the sweep plan `src/ibench/sweeps/n31.yaml`: models pinned to Hugging Face commits with licences, Kaggle limits, the estimate's named assumptions, owner decisions OD-1 to OD-10 all `OWNER TO SET`, and the builder's proposal (sizing and draft notebooks only); `ibench sweep plan | manifest | notebooks [--check] | report`
+  - grid expansion into blocks (one engine start each) and cells; GPU-time estimates from N2.1's measured rerun; Kaggle sessions packed under a 4 h cap with comparison groups kept together (proposal: 21 blocks, 5 sessions, 16.39 GPU h estimated)
+  - `ibench bench`: `--tp 2` on both T4s, explicit prefix-cache flag, quantised precisions `awq-int4`, `gptq-int4`, `gptq-int8`, `--spec-decode` with `--speculative-config`, `--sweep --block`; any measured N3.1 configuration is refused unless it is exactly a planned block of a filled plan under a filled prereg amendment 2 (docs/prereg-n31-draft.md, all slots `OWNER TO SET`)
+  - run.json and tidy runs gain optional `speculative_config`, hashed only when set (earlier config hashes unchanged); ibench 0.3.0, schema_version "1"
+  - one Kaggle notebook per session under notebooks/kaggle/n31/, rendered from the plan (drafts, pinned to the uncreated tag v0.3.0, prereg pin `OWNER TO SET`)
+  - `ibench land-sweep`: one session's zip into results/n31-<session>/, `ibench land`'s rules per block; failed or skipped blocks published as missing, early stops as partial
+  - `ibench sweep report`: every planned cell, PASS / FAIL / UNJUDGED / PARTIAL / MISSING under the owner's spread rule, lever ratios
+  - builder calls D-9; DATA_CARD rows for the N3.1 candidate models

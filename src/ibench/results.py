@@ -37,8 +37,14 @@ RUN_FIELDS: dict[str, str] = {
     "warmup_requests": "int?", "requests": "int?", "workload_version": "int?", "gpu_index": "str?",
     "host_gpu_count": "int?", "warmup_failed": "int?", "stop_reason": "str?", "measured_t0_unix": "num?",
     "sampler_t0_unix": "num?", "measured_offset_s": "num?", "gpu_sampler_error": "str?", "gpu_sampler_failures": "int?",
+    # Added in 0.3.0 (N3.1), within schema v1 and optional like the D-7 fields: vLLM's --speculative-config as
+    # canonical JSON, null when speculative decoding is off. An ibench older than 0.3.0 refuses a run that carries it.
+    "speculative_config": "str?",
 }
 RUN_OPTIONAL = frozenset(list(RUN_FIELDS)[list(RUN_FIELDS).index("model_revision"):])
+# The optional fields an N2.1 landing requires (D-7.10); N3.1 sweep blocks also require RUN_FIELDS_V03.
+RUN_FIELDS_V03 = frozenset({"speculative_config"})
+RUN_LANDED_D7 = RUN_OPTIONAL - RUN_FIELDS_V03
 # A warm-up pass (D-8) records every run field plus warmup_pass (always true) and repeat -1. It lives under warmup/,
 # never raw/, so the shared tidy schema is unchanged and a scored run never carries the field.
 WARMUP_DIR = "warmup"

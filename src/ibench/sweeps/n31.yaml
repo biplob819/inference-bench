@@ -1,0 +1,125 @@
+# N3.1 full vLLM sweep: the plan. Read specs/N3.1-full-vllm-sweep/spec.md first.
+#
+# Every owner decision under `owner:` is OWNER TO SET until the owner answers OD-1 to OD-10 (spec, "Owner decisions").
+# `proposal:` is the builder's recommendation for each, used ONLY to size the Kaggle sessions and to render draft
+# notebooks. `ibench bench --sweep` refuses a measured run while any owner slot, the plan's prereg_sha256 or the N3.1
+# prereg amendment (docs/prereg.md, amendment 2) is unfilled.
+sweep_id: n31
+tag: v0.3.0                       # the tag the session notebooks clone; it is NOT created yet
+prereg_sha256: OWNER TO SET       # sha256 of docs/prereg.md once amendment 2 is filled and committed
+
+kaggle:                           # free tier, 2x T4 (spec, "Kaggle limits", with sources)
+  gpu: T4
+  host_gpus: 2
+  session_max_h: 9                # the shorter of the two published GPU session limits (9 h, 12 h); unverified
+  week_quota_h: 30                # about 30 GPU h a week (secondary sources); the owner's quota page is the truth
+  quota_resets: "2026-12-12"
+  session_cap_h: 4.0              # builder call: a session's estimate, safety included, stays at or under this
+  deadline_factor: 1.5            # each block's bench --deadline-s is its estimate (safety included) times this
+  step_slack_min: 5               # a block's step budget is its deadline plus this
+  build_budget_min: 3             # per block
+  spread_budget_min: 2            # per block
+  setup_budget_min: 30
+  package_budget_min: 5
+
+run_shape:                        # the N2.1 rerun's shape (D-8): one untimed warm-up pass per level
+  requests: 64
+  warmup: 20
+  warmup_pass: true
+  api: completions
+  max_model_len: 4096
+  gpu_memory_utilization: 0.85    # explicit: vLLM 0.34 defaults it to 1.0 (vLLM PR 56492)
+  workload: v1
+
+estimate:                         # how a block's GPU time is estimated from N2.1's measured rerun (spec, "Estimates")
+  baseline: results/n21-run2      # measured: run times per level, engine start, setup minutes
+  baseline_model: qwen2.5-0.5b
+  precision_time_factor: {fp16: 1.0, awq-int4: 0.7, gptq-int4: 0.7, gptq-int8: 0.85}   # assumed
+  bytes_per_param: {fp16: 2.0, awq-int4: 0.75, gptq-int4: 0.75, gptq-int8: 1.17}       # from the repos' file sizes
+  tp2_efficiency: 0.6             # assumed: two T4s over PCIe, no NVLink
+  tp2_start_extra_s: 60           # assumed: a second worker and NCCL set-up
+  prefill_weight: 0.1             # assumed: a prompt token costs a tenth of an output token
+  download_gb_per_s: 0.151        # measured: N2.1 rerun log, 0.99 GB in 6.54 s
+  load_s_per_gb: 5                # assumed
+  block_overhead_s: 30            # build, spread and log copies per block (measured about 2 s; padded)
+  fit_gb_per_gpu: 10.0            # weights above this per GPU need tensor parallel 2 (16 GB T4, KV and activations)
+  safety_factor: 1.5
+
+models:                           # engineering facts, from https://huggingface.co/api/models/<id> on 2026-12-09
+  qwen2.5-0.5b:
+    id: Qwen/Qwen2.5-0.5B-Instruct
+    revision: 7ae557604adf67be50417f59c2c2f167def9a775
+    licence: apache-2.0
+    params_b: 0.494
+    vocab: 151936
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-0.5B-Instruct-AWQ, revision: db09cd27ead7fee40cdee309693cf83601b9c899}
+      gptq-int4: {id: Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4, revision: c34a4a91629f09f73a285f32dbd26106b033c654}
+      gptq-int8: {id: Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8, revision: c68601e5424e69cdaa6e073673e3c94db27b4397}
+  qwen2.5-1.5b:
+    id: Qwen/Qwen2.5-1.5B-Instruct
+    revision: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+    licence: apache-2.0
+    params_b: 1.544
+    vocab: 151936
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-1.5B-Instruct-AWQ, revision: 3ecffa0ceb27851800f45519bab9c457a04405e1}
+      gptq-int4: {id: Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4, revision: 4f5a0e31008e2966e8f787964bcc4e1105e03dc3}
+      gptq-int8: {id: Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8, revision: a4d4d713148f198ad81770c44a6fb14426ce7479}
+  qwen3-4b:
+    id: Qwen/Qwen3-4B
+    revision: 1cfa9a7208912126459214e8b04321603b3df60c
+    licence: apache-2.0
+    params_b: 4.022
+    vocab: 151936
+    variants:
+      awq-int4: {id: Qwen/Qwen3-4B-AWQ, revision: 74d4bd2bd4bff9cafc9345221320bffb08b406a3}
+  phi-3.5-mini:
+    id: microsoft/Phi-3.5-mini-instruct
+    revision: 2fe192450127e6a83f7441aef6e3ca586c338b77
+    licence: mit
+    params_b: 3.821
+    vocab: 32064
+    variants: {}
+  qwen2.5-7b:
+    id: Qwen/Qwen2.5-7B-Instruct
+    revision: a09a35458c702b33eeacc393d103063234e8bc28
+    licence: apache-2.0
+    params_b: 7.616
+    vocab: 152064
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-7B-Instruct-AWQ, revision: b25037543e9394b818fdfca67ab2a00ecc7dd641}
+      gptq-int4: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4, revision: e9c932ac1893a49ae0fc497ad6e1e86e2e39af20}
+      gptq-int8: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8, revision: 6711f2b6fc95545efe6018c469eca6832e28cefd}
+
+owner:                            # OD-1 .. OD-10: the owner's answers, transcribed; OWNER TO SET until then
+  models: OWNER TO SET            # OD-1
+  precisions: OWNER TO SET        # OD-2
+  concurrency: OWNER TO SET       # OD-3
+  repeats: OWNER TO SET           # OD-4a
+  spread_rule: OWNER TO SET       # OD-4b
+  spec_decode: OWNER TO SET       # OD-5
+  rerun_failed: OWNER TO SET      # OD-6
+  cells: OWNER TO SET             # OD-7
+  tp_comparison: OWNER TO SET     # OD-8
+  prefix_cache: OWNER TO SET      # OD-9
+  kaggle_hours: OWNER TO SET      # OD-10
+
+proposal:                         # the builder's recommendation for each OD (sizing and draft notebooks only)
+  models: {small: qwen2.5-0.5b, mid: qwen2.5-1.5b, large: qwen2.5-7b}
+  precisions: [fp16, awq-int4, gptq-int4, gptq-int8]
+  concurrency: [1, 4, 16, 64]
+  repeats: 3
+  spread_rule: {base_pct: 5.0, ttft_pct_high: null, high_from_concurrency: null}
+  spec_decode:
+    target: mid
+    precision: fp16
+    cell: short
+    methods:
+      - {method: ngram, num_speculative_tokens: 4, prompt_lookup_max: 4, prompt_lookup_min: 2}
+      - {method: draft_model, draft: small, num_speculative_tokens: 4}
+  rerun_failed: none
+  cells: {grid: [short], extra: [medium, long], extra_precision: fp16, extra_roles: [small, mid]}
+  tp_comparison: {model: large, precision: awq-int4}
+  prefix_cache: {model: mid, precision: fp16, cell: shared-system-prompt}
+  kaggle_hours: 30

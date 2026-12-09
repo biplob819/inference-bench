@@ -23,14 +23,26 @@ PRECISION_ARGS = {
     "fp16": ["--dtype", "float16"],  # T4 (Turing) has no bf16
     "awq": ["--quantization", "awq", "--dtype", "float16"],
     "gptq": ["--quantization", "gptq", "--dtype", "float16"],
+    # N3.1: the bit width is in the label, because it is a property of the quantised model repo. vLLM 0.34 treats
+    # `awq` and `gptq` as aliases and picks the kernel itself (auto_awq / auto_gptq, Marlin where it fits, and Marlin
+    # runs on compute capability 7.5); the spec cites the source. Which kernel a T4 really gets, only the GPU will show.
+    "awq-int4": ["--quantization", "awq", "--dtype", "float16"],
+    "gptq-int4": ["--quantization", "gptq", "--dtype", "float16"],
+    "gptq-int8": ["--quantization", "gptq", "--dtype", "float16"],
 }
+# The value vLLM's engine config line prints for each precision (`quantization=...`), checked when landing.
+PRECISION_QUANTIZATION = {k: (v[v.index("--quantization") + 1] if "--quantization" in v else None)
+                          for k, v in PRECISION_ARGS.items()}
+# The names vLLM may print for each --quantization value after it resolves the alias to a kernel.
+QUANTIZATION_LOG_NAMES = {"awq": ("awq", "awq_marlin", "auto_awq"), "gptq": ("gptq", "gptq_marlin", "auto_gptq")}
 
 
 # Engine flags ibench sets and records itself (D-7). Passing one through --engine-arg would change the run while
 # run.json said otherwise, so it is refused. vLLM accepts underscores for dashes and a few short aliases.
 RESERVED_ENGINE_ARGS = ("--model", "--served-model-name", "--host", "--port", "--tensor-parallel-size", "-tp",
                         "--dtype", "--quantization", "-q", "--enable-prefix-caching", "--no-enable-prefix-caching",
-                        "--generation-config", "--revision", "--max-model-len", "--gpu-memory-utilization")
+                        "--generation-config", "--revision", "--max-model-len", "--gpu-memory-utilization",
+                        "--speculative-config")
 PREFIX_CACHE_FLAGS = ("--enable-prefix-caching", "--no-enable-prefix-caching")
 
 
@@ -48,6 +60,10 @@ def prefix_cache_flag(command: list[str]) -> str | None:
     """The prefix-cache flag actually on the engine command line, if any."""
     found = [a for a in command if a in PREFIX_CACHE_FLAGS]
     return found[-1] if found else None
+
+
+def canonical_json(obj: dict) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"))
 
 
 class EngineError(RuntimeError):
@@ -68,6 +84,11 @@ class EngineSpec:
     max_model_len: int | None = None
     gpu_memory_utilization: float | None = None
     generation_config: str = "vllm"        # vLLM's neutral defaults, never the model's generation_config.json
+    speculative_config: dict | None = None  # vLLM --speculative-config (N3.1); None = no speculative decoding
+
+    def speculative_json(self) -> str | None:
+        """The speculative config as ibench passes and records it: canonical JSON (sorted keys), or None."""
+        return canonical_json(self.speculative_config) if self.speculative_config is not None else None
 
     def recorded_generation_config(self) -> str | None:
         return self.generation_config if self.engine == "vllm" else None
@@ -96,6 +117,8 @@ def engine_command(spec: EngineSpec, mock_config: MockConfig | None = None) -> l
             cmd += ["--max-model-len", str(spec.max_model_len)]
         if spec.gpu_memory_utilization is not None:
             cmd += ["--gpu-memory-utilization", f"{spec.gpu_memory_utilization:g}"]
+        if spec.speculative_config is not None:
+            cmd += ["--speculative-config", spec.speculative_json()]
         check_extra_args(list(spec.extra_args))
         return cmd + list(spec.extra_args)
     if spec.engine == "mock":
