@@ -106,6 +106,39 @@ def test_the_spread_step_judges_every_level_at_three_repeats():
     assert (spread.threshold_pct, spread.expect_concurrency, spread.min_repeats) == (5.0, [1, 4, 16], 3)
 
 
+def _steps(tmp_path, needle: str) -> tuple[dict, list[tuple[str, str, str | None]]]:
+    """The (step, command, cwd) calls one cell makes, recorded instead of run."""
+    ns = _ns(tmp_path)
+    calls: list[tuple[str, str, str | None]] = []
+    ns["measured"] = lambda step, cmd, cwd=None: calls.append((step, cmd, cwd)) or True
+    ns.update(EXTRA="", VLLM_SPEC="vllm==0.34.0")          # set by the CUDA cell
+    _exec(ns, needle)
+    return ns, calls
+
+
+def test_the_session_starts_from_an_empty_results_folder_so_spread_covers_it_alone(tmp_path):
+    """The v0.2.2 checkout held the first run's committed results/raw; build and spread then ran over both sessions.
+    Setup now empties the checkout's results/ after the clone and before bench writes into it."""
+    ns, setup = _steps(tmp_path, "git clone")
+    clone = next(i for i, (_, cmd, _) in enumerate(setup) if "git clone" in cmd)
+    wipes = [(i, cmd, cwd) for i, (_, cmd, cwd) in enumerate(setup) if "results" in cmd]
+    assert len(wipes) == 1 and wipes[0][0] > clone and wipes[0][2] is None       # in the checkout (REPO)
+    repo = Path(ns["REPO"])
+    for rel in ("raw/20261208T193510Z-vllm-short-c1-r0-84b1e8a7/run.json", "warmup/x/run.json", "logs/a.json",
+                "tidy/runs.parquet", "spread.json", "manifest.json", "n21-run2/raw/y/run.json", "session.json"):
+        (repo / "results" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / "results" / rel).write_text("{}")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "prereg.md").write_text("kept")
+    ns["run"]("setup", wipes[0][1])
+    assert (repo / "results").is_dir() and list((repo / "results").iterdir()) == []
+    assert (repo / "docs" / "prereg.md").read_text() == "kept"
+    cells = _cells()
+    assert cells.index(_cell("git clone")) < cells.index(_cell('measured("bench"'))
+    for c in _ibench_commands():                       # bench, build and spread all work in that results/
+        assert c[c.index("--results") + 1] == "results", c
+
+
 def test_every_step_goes_through_the_recording_helper():
     code = _code()
     for step in ("setup", "bench", "build", "spread"):

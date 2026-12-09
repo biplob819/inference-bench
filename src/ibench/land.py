@@ -121,6 +121,8 @@ class LandResult:
     failed_step: str | None = None
     run_ids: list[str] = field(default_factory=list)
     warmup_run_ids: list[str] = field(default_factory=list)
+    carried: list[str] = field(default_factory=list)      # raw/<id>, warmup/<id>, logs/<file>: the checkout's own
+    archived_spread: str | None = None                    # where the zip's mixed-session spread.json was kept
     dest: str = "results"
     log_row: str = ""
     spread_line: str = ""
@@ -145,6 +147,9 @@ _DIR_RE = re.compile(rf"^results/(?:raw/|tidy/|logs/|warmup/|(?:raw|warmup)/{_RI
 _DEST_RE = re.compile(r"^results(?:/[A-Za-z0-9][A-Za-z0-9_-]{0,63})?$")
 _DEST_RESERVED = frozenset({"raw", "tidy", "logs", WARMUP_DIR})
 _RAW_RE = re.compile(rf"^results/raw/({_RID})/")
+# A zip whose checkout still held committed sessions: their copies are set aside, and the zip's own spread.json,
+# built over every session in results/, is kept under this name, never as the result.
+MIXED_SPREAD = "kaggle-spread-mixed-sessions.json"
 _TIDY = ("runs", "requests", "gpu_samples")
 
 
@@ -806,6 +811,29 @@ def _check_tables(root: Path, runs: list[dict], c: Contract, res: LandResult, pa
     return expected
 
 
+def _rebuild_tables(root: Path, runs: list[dict], c: Contract, res: LandResult, work: Path) -> dict | None:
+    """Build the tidy tables, manifest and spread from this session's runs alone and put them in the landing tree,
+    in place of the zip's (which covered every session in the checkout's results/). Returns the spread report."""
+    if not runs:
+        return None
+    rebuilt = work / "rebuilt"
+    shutil.copytree(root / "raw", rebuilt / "raw")
+    if (root / WARMUP_DIR).is_dir():
+        shutil.copytree(root / WARMUP_DIR, rebuilt / WARMUP_DIR)
+    try:
+        build(rebuilt)
+        report = spread_report(rebuilt, threshold_pct=c.threshold_pct, expect_concurrency=c.concurrency,
+                               min_repeats=c.repeats, write=True)
+    except Exception as exc:  # noqa: BLE001 - any failure here is a reason to refuse, reported in full
+        res.problems.append(f"this session's runs do not build into tidy tables ({type(exc).__name__}: "
+                            f"{str(exc).replace(str(work), '<tmp>')[:300]})")
+        return None
+    shutil.copytree(rebuilt / "tidy", root / "tidy")
+    for name in ("manifest.json", "spread.json"):
+        shutil.copyfile(rebuilt / name, root / name)
+    return json.loads(json.dumps(report))
+
+
 def _frames_equal(a: pd.DataFrame, b: pd.DataFrame) -> bool:
     try:
         pd.testing.assert_frame_equal(a, b, check_dtype=False)
@@ -890,6 +918,59 @@ def _resolve(repo: Path, c: Contract, tag: str | None, sha: str | None, res: Lan
     elif want is not None and local is not None and local != want:
         res.problems.append(f"local tag {tag} is commit {local[:10]}, not {want[:10]}: the tag moved")
     return dataclasses.replace(c, tag=tag, git_sha=want or local)
+
+
+# ------------------------------------------------------------------ the checkout's own sessions
+
+def _same_tree(a: Path, b: Path) -> bool:
+    files = sorted(f.relative_to(a) for f in a.rglob("*") if f.is_file())
+    if files != sorted(f.relative_to(b) for f in b.rglob("*") if f.is_file()):
+        return False
+    return all((a / f).read_bytes() == (b / f).read_bytes() for f in files)
+
+
+def _set_aside_carried(repo: Path, root: Path, res: LandResult) -> None:
+    """The notebook clones the repo, and a checkout holds the sessions committed under results/. A zip may carry
+    copies of them next to this session's runs. This session is the bench record's runs (run_ids and
+    warmup_run_ids). Every other run folder, and every log file named like a committed one, must be byte-identical
+    to the committed copy and is set aside (never landed, never counted); a mismatch, or a run folder that is
+    neither this session's nor committed, is a problem."""
+    committed = repo / "results"
+    logs = root / "logs"
+    for f in sorted(logs.iterdir()) if logs.is_dir() else []:
+        theirs = committed / "logs" / f.name
+        if not f.is_file() or not theirs.is_file() or theirs.is_symlink():
+            continue
+        if f.read_bytes() == theirs.read_bytes():
+            res.carried.append(f"logs/{f.name}")
+            f.unlink()
+        else:
+            res.problems.append(f"logs/{f.name} in the zip differs from the committed results/logs/{f.name}: a file "
+                                "carried over from the checkout must be byte-identical")
+    # One record is left in a sound zip. If more are, the newest (its name starts with bench's UTC stamp) is this
+    # session's for this check, and the bench record check refuses the zip for holding more than one.
+    records = sorted(logs.glob("*.json"))[-1:] if logs.is_dir() else []
+    record = _load_json(records[0], "", []) if records else None
+    session = None
+    if isinstance(record, dict) and isinstance(record.get("run_ids"), list):
+        session = set(record["run_ids"]) | set(record.get("warmup_run_ids") or [])
+    for folder in ("raw", WARMUP_DIR):
+        base = root / folder
+        for d in sorted(base.iterdir()) if base.is_dir() else []:
+            if not d.is_dir() or (session is not None and d.name in session):
+                continue
+            rel, theirs = f"{folder}/{d.name}", committed / folder / d.name
+            if theirs.is_dir() and not theirs.is_symlink():
+                if _same_tree(d, theirs):
+                    res.carried.append(rel)
+                    shutil.rmtree(d)
+                else:
+                    res.problems.append(f"{rel} in the zip differs from the committed results/{rel}: a run folder "
+                                        "carried over from the checkout must be byte-identical")
+            elif session is not None:
+                res.problems.append(f"{rel} is neither this session's (bench record logs/{records[0].name}) nor a "
+                                    "committed run under results/: refused")
+    res.carried.sort()
 
 
 # ------------------------------------------------------------------ landing
@@ -986,6 +1067,15 @@ def _land(zip_path: Path, repo: Path, c: Contract, limits: Limits, apply: bool, 
     if not root.is_dir():
         p.append("the zip has no results/ folder")
         return
+    _set_aside_carried(repo, root, res)
+    mixed = any(not rel.startswith("logs/") for rel in res.carried)
+    if mixed:     # the zip's tables, manifest and spread were built over every session in results/, not this one
+        for name in ("manifest.json", "tidy"):
+            target = root / name
+            shutil.rmtree(target) if target.is_dir() else target.unlink(missing_ok=True)
+        if (root / "spread.json").is_file():
+            (root / "spread.json").rename(root / MIXED_SPREAD)
+            res.archived_spread = f"{res.dest}/{MIXED_SPREAD}"
 
     session_file = root / "session.json"
     claimed_step = failed_step
@@ -1022,7 +1112,8 @@ def _land(zip_path: Path, repo: Path, c: Contract, limits: Limits, apply: bool, 
     if res.partial and session and isinstance(session.get("failed_step"), str) and len(runs) == c.expected_runs:
         res.warnings.append("failed_step is set but all runs are present: landing as partial")
     prereg = _check_prereg(repo, c, session, res)
-    report = _check_tables(root, runs, c, res, res.partial, work, warmups)
+    report = _rebuild_tables(root, runs, c, res, work) if mixed else \
+        _check_tables(root, runs, c, res, res.partial, work, warmups)
     res.spread_line = _spread_line(report)
     res.run_ids = sorted(r["run_id"] for r in runs)
     res.warmup_run_ids = sorted(r["run_id"] for r in warmups)
@@ -1058,6 +1149,16 @@ def render(res: LandResult) -> str:
     if res.warmup_run_ids:
         lines.insert(1, f"  plus {len(res.warmup_run_ids)} warm-up pass(es) {where} in {res.dest}/{WARMUP_DIR}/: landed "
                         "and counted, never scored (D-8)")
+    folders = sum(1 for rel in res.carried if not rel.startswith("logs/"))
+    if res.carried:
+        lines.append(f"  set aside {folders} run folder(s) and {len(res.carried) - folders} log file(s) from the "
+                     "checkout: byte-identical to the committed results/, not this session's, not landed")
+    if folders:
+        lines.append("  the zip's tidy tables and manifest.json covered every session in results/ and were dropped; "
+                     "tables, manifest and spread.json were rebuilt from this session's runs alone")
+    if res.archived_spread:
+        lines.append(f"  the zip's own spread.json (every session in results/) is kept as {res.archived_spread}, "
+                     "never the result")
     if res.warnings:
         lines += ["", "Warnings:"] + [f"  - {w}" for w in res.warnings]
     lines += ["", "Draft docs/compute-log.md row (paste it; this tool does not edit the log):", "", res.log_row, "",

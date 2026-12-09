@@ -172,6 +172,41 @@ def _build_entries(runs: tuple, failed_step: str | None, tidy: bool, ttft_step: 
     return entries
 
 
+SECOND = "20000103T000000Z"                             # the second session's stamp (its own run ids)
+
+
+def derived(entries: dict[str, bytes]) -> dict[str, bytes]:
+    """Tidy tables, manifest and spread built over every raw/ and warmup/ folder in `entries`, as the notebook's
+    build and spread steps do over whatever results/ holds."""
+    from ibench.results import build
+    from ibench.spread import spread_report
+
+    out = {k: v for k, v in entries.items()
+           if not (k.startswith("results/tidy/") or k in ("results/manifest.json", "results/spread.json"))}
+    with tempfile.TemporaryDirectory() as tmp:
+        results = Path(tmp) / "results"
+        for k, v in entries.items():
+            if k.startswith(("results/raw/", "results/warmup/")):
+                (results / k[len("results/"):]).parent.mkdir(parents=True, exist_ok=True)
+                (results / k[len("results/"):]).write_bytes(v)
+        manifest = build(results)
+        spread_report(results, threshold_pct=5.0, expect_concurrency=CONCURRENCY, min_repeats=3)
+        out["results/manifest.json"] = (results / "manifest.json").read_bytes()
+        out["results/spread.json"] = (results / "spread.json").read_bytes()
+        for name in manifest["tables"].values():
+            out[f"results/{name['path']}"] = (results / name["path"]).read_bytes()
+    return out
+
+
+def mixed_entries() -> dict[str, bytes]:
+    """The second session's zip as the v0.2.2 notebook made it: the checkout still held the committed first session
+    (its raw/ folders and logs/, as `build_entries(warmups=False)` lands them in results/), bench added the second
+    session next to it, and build and spread ran over both, so the zip's tables, manifest and spread mix sessions."""
+    first = build_entries(warmups=False)
+    carried = {k: v for k, v in first.items() if k.startswith(("results/raw/", "results/logs/"))}
+    return derived({**build_entries(stamp=SECOND, tidy=False), **carried})
+
+
 # The three ways `ibench bench` cuts a run short (D-7.5). The session stops at (4, 1): repeats 0 complete, then
 # concurrency 1 of repeat 1, then the cut-short run. Build and spread never ran (the notebook skips them).
 CUT_RUNS = [(1, 0), (4, 0), (16, 0), (1, 1), (4, 1)]
@@ -248,6 +283,7 @@ def main() -> None:
               build_entries(PARTIAL, failed_step="bench: engine exited during repeat 1 at concurrency 4"))
     for kind in CUT:
         write_zip(OUT / f"n21_cut_{kind}.zip", cut_short_entries(kind))
+    write_zip(OUT / "n21_mixed_sessions.zip", mixed_entries())
     write_zip(OUT / "n21_traversal.zip", good, extra=[(raw_info("results/../../evil.txt"), b"x"),
                                                       (raw_info("../evil2.txt"), b"x")])
     write_zip(OUT / "n21_absolute.zip", good, extra=[(raw_info("/tmp/ibench-evil.txt"), b"x")])

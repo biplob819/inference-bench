@@ -10,6 +10,7 @@ import importlib.util
 import json
 import re
 import shutil
+import zipfile
 from pathlib import Path
 
 import pandas as pd
@@ -546,6 +547,140 @@ def test_ibench_land_takes_the_destination_on_the_command_line(repo, tmp_path, c
                    maker.SHA, "--dest", "results/n21-run2"])
     assert rc == 0, capsys.readouterr().out
     assert (repo / "results" / "n21-run2" / "warmup").is_dir()
+
+
+# ---------------------------------------------------------------- a zip that carries the committed first session
+
+ARCHIVED = "kaggle-spread-mixed-sessions.json"
+MIXED = maker.OUT / "n21_mixed_sessions.zip"
+
+
+def _second_ids():
+    e = maker.build_entries(stamp=maker.SECOND)
+    return (sorted(k.split("/")[2] for k in e if k.startswith("results/raw/") and k.endswith("/run.json")),
+            sorted(k.split("/")[2] for k in e if k.startswith("results/warmup/") and k.endswith("/run.json")))
+
+
+def test_the_mixed_fixture_is_what_the_v022_notebook_zipped():
+    e = maker.mixed_entries()
+    raw = {k.split("/")[2] for k in e if k.startswith("results/raw/")}
+    assert len(raw) == 18 and len({r for r in raw if r.startswith(maker.STAMP)}) == 9
+    assert len(json.loads(e["results/manifest.json"])["runs"]) == 18          # built over both sessions
+    assert len([k for k in e if k.startswith("results/logs/") and k.endswith(".json")]) == 2       # two records
+    with zipfile.ZipFile(MIXED) as z:
+        assert sorted(z.namelist()) == sorted(e)
+        assert all(z.read(k) == v for k, v in e.items() if not k.endswith(".parquet"))
+
+
+def test_a_zip_carrying_the_committed_first_session_lands_only_this_sessions_runs(repo, scratch, tmp_path):
+    before = _first_run_in(repo, scratch, tmp_path)
+    res = _land(MIXED, repo, scratch, dest="results/n21-run2")
+    assert res.problems == [] and res.landed
+    runs, warm = _second_ids()
+    assert res.run_ids == runs and res.warmup_run_ids == warm
+    first = sorted(p.name for p in (repo / "results" / "raw").iterdir())
+    assert res.carried == sorted([f"raw/{rid}" for rid in first]
+                                 + [f"logs/{maker.STAMP}-vllm.json", f"logs/{maker.STAMP}-vllm.log"])
+    run2 = repo / "results" / "n21-run2"
+    assert sorted(p.name for p in (run2 / "raw").iterdir()) == runs
+    assert sorted(p.name for p in (run2 / "logs").iterdir()) == [f"{maker.SECOND}-vllm.json", f"{maker.SECOND}-vllm.log"]
+    after = {p.relative_to(repo): p.read_bytes() for p in (repo / "results").rglob("*")
+             if p.is_file() and run2 not in p.parents}
+    assert after == before                                    # the first run's files: not one byte changed
+
+
+def test_the_landed_spread_tables_and_manifest_are_this_sessions_alone(repo, scratch, tmp_path):
+    _first_run_in(repo, scratch, tmp_path)
+    res = _land(MIXED, repo, scratch, dest="results/n21-run2")
+    assert res.landed, res.problems
+    run2 = repo / "results" / "n21-run2"
+    alone = maker.build_entries(stamp=maker.SECOND)        # the same session zipped from a clean results/
+    assert json.loads((run2 / "spread.json").read_text()) == json.loads(alone["results/spread.json"])
+    assert spread_report(run2, threshold_pct=5.0, expect_concurrency=(1, 4, 16), min_repeats=3, write=False) == \
+        json.loads((run2 / "spread.json").read_text())
+    manifest = json.loads((run2 / "manifest.json").read_text())
+    runs, warm = _second_ids()
+    assert manifest["runs"] == runs and manifest["warmup_runs"] == warm
+    assert sorted(pd.read_parquet(run2 / "tidy" / "runs.parquet")["run_id"]) == runs
+    assert set(pd.read_parquet(run2 / "tidy" / "requests.parquet")["run_id"]) == set(runs)
+    with zipfile.ZipFile(MIXED) as z:                     # the zip's own spread: archived, named for what it is
+        assert (run2 / ARCHIVED).read_bytes() == z.read("results/spread.json")
+    text = render(res)
+    assert f"results/n21-run2/{ARCHIVED}" in text and "never the result" in text
+    assert "9 run folder(s) and 2 log file(s) from the checkout" in text and "byte-identical" in text
+    assert "rebuilt from this session's runs alone" in text
+    assert spread_line_of(alone) in text
+
+
+def spread_line_of(entries) -> str:
+    from ibench.land import _spread_line
+    return _spread_line(json.loads(entries["results/spread.json"]))
+
+
+def test_a_zip_of_this_session_alone_lands_its_own_spread_and_archives_nothing(repo, scratch, tmp_path):
+    _first_run_in(repo, scratch, tmp_path)
+    res = _land(_second_zip(tmp_path), repo, scratch, dest="results/n21-run2")
+    assert res.landed and res.carried == []
+    assert not (repo / "results" / "n21-run2" / ARCHIVED).exists()
+    assert "from the checkout" not in render(res)
+
+
+@pytest.mark.parametrize("member", ["requests.jsonl", "run.json", "gpu.jsonl"])
+def test_a_carried_run_folder_that_differs_from_the_committed_one_is_refused(member, repo, scratch, tmp_path):
+    _first_run_in(repo, scratch, tmp_path)
+    rid = maker.run_id_for(4, 1)
+    e = maker.mixed_entries()
+    e[f"results/raw/{rid}/{member}"] = e[f"results/raw/{rid}/{member}"].replace(b"{", b"{ ", 1)
+    res = _land(_zip(tmp_path, e), repo, scratch, dest="results/n21-run2", apply=False)
+    assert f"raw/{rid} in the zip differs from the committed results/raw/{rid}" in "\n".join(res.problems), \
+        res.problems
+
+
+def test_a_carried_run_folder_missing_a_file_is_refused(repo, scratch, tmp_path):
+    _first_run_in(repo, scratch, tmp_path)
+    rid = maker.run_id_for(1, 0)
+    e = maker.mixed_entries()
+    e.pop(f"results/raw/{rid}/gpu.jsonl")
+    res = _land(_zip(tmp_path, e), repo, scratch, dest="results/n21-run2", apply=False)
+    assert f"raw/{rid} in the zip differs from the committed results/raw/{rid}" in "\n".join(res.problems), \
+        res.problems
+
+
+def test_a_carried_log_that_differs_from_the_committed_one_is_refused(repo, scratch, tmp_path):
+    _first_run_in(repo, scratch, tmp_path)
+    name = f"logs/{maker.STAMP}-vllm.log"
+    e = maker.mixed_entries()
+    e[f"results/{name}"] += b"edited\n"
+    res = _land(_zip(tmp_path, e), repo, scratch, dest="results/n21-run2", apply=False)
+    assert f"{name} in the zip differs from the committed results/{name}" in "\n".join(res.problems), res.problems
+
+
+def test_run_folders_that_are_neither_committed_nor_this_sessions_are_refused(repo, scratch, tmp_path):
+    res = _land(MIXED, repo, scratch, dest="results/n21-run2", apply=False)       # nothing committed: all unknown
+    text = "\n".join(res.problems)
+    for rid in (maker.run_id_for(c, r) for c in (1, 4, 16) for r in range(3)):
+        assert f"raw/{rid} is neither this session's (bench record logs/{maker.SECOND}-vllm.json) nor a " \
+               "committed run under results/" in text, res.problems
+    assert not res.landed
+
+
+def test_an_unknown_warmup_folder_is_refused(repo, scratch, tmp_path):
+    _first_run_in(repo, scratch, tmp_path)
+    e = maker.mixed_entries()
+    src, other = maker.warmup_id_for(4, maker.SECOND), maker.warmup_id_for(4, "20000104T000000Z")
+    for name in [k for k in e if f"results/warmup/{src}/" in k]:
+        e[name.replace(src, other)] = e[name].replace(src.encode(), other.encode())
+    res = _land(_zip(tmp_path, e), repo, scratch, dest="results/n21-run2", apply=False)
+    assert f"warmup/{other} is neither this session's" in "\n".join(res.problems), res.problems
+
+
+def test_a_partial_session_with_an_unknown_run_folder_is_refused(repo, scratch, tmp_path):
+    e = maker.build_entries([(1, 0)], failed_step="bench")
+    extra = maker.build_entries(stamp="20000104T000000Z")
+    rid = maker.run_id_for(4, 0, "20000104T000000Z")
+    e.update({k: v for k, v in extra.items() if f"results/raw/{rid}/" in k})
+    res = _land(_zip(tmp_path, e), repo, scratch, apply=False)
+    assert f"raw/{rid} is neither this session's" in "\n".join(res.problems), res.problems
 
 
 # ---------------------------------------------------------------- the rerun's contract test (IB-02's proof, D-8)

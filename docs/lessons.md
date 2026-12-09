@@ -164,3 +164,11 @@ It also found:
 - A verdict needs every expected level with 3 valid repeats; tests cover nothing judged, a missing level, a short level and an invalid run (D-6).
 - The notebook's own cells run in the tests, with Kaggle's paths moved to a temp folder: a failed step, no GPU and a clean session each end with session.json and the zip (tests/test_n21_notebook.py).
 - Single-key mutations for every refusal set added here are in the N2.1 RUN-STATE (L-11).
+
+## L-15: The second session's spread was computed over the first session too
+
+**What happened:** The N2.1 rerun (D-8) ran at tag v0.2.2. Its checkout already held the first run's committed results/raw/ and results/logs/, and the notebook benched into that same results/. `ibench build` and `ibench spread` then ran over both sessions, so the spread printed on Kaggle had 6 runs per level, and the zip's tidy tables, manifest and spread.json mixed the two sessions. `ibench land` took every folder under raw/ as this session's.
+**Why:** Every fixture and test zip held one session. Nothing modelled a checkout that carries committed results, and the notebook's tests started from an empty fake repo.
+**Control:**
+- The notebook's setup empties the checkout's results/ after the clone and before bench (tests/test_n21_notebook.py runs that step on a folder holding earlier sessions).
+- `ibench land` takes only the runs its bench record lists. A run folder or log file from the checkout must be byte-identical to the committed copy and is set aside. A mismatch, or a run folder that is neither committed nor this session's, is refused. When it sets folders aside, it rebuilds the tables, manifest and spread from this session alone and keeps the zip's spread as kaggle-spread-mixed-sessions.json (tests/test_n21_warmup.py, fixture tests/fixtures/land/n21_mixed_sessions.zip).
