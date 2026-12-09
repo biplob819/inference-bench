@@ -1,10 +1,11 @@
 # N3.1 run state
 
-**Now:** CPU build done and committed (not pushed, no tag): the sweep plan with every owner decision OD-1 to OD-10
-`OWNER TO SET`, estimates and sessions from N2.1's measured rerun, per-session manifests and draft Kaggle notebooks,
-the bench plumbing (TP 2, prefix cache, quantised precisions, speculative config), the N3.1 prereg guard,
-`ibench land-sweep` and `ibench sweep report`; ibench 0.3.0. Waiting on the owner's answers to OD-1 to OD-10 and
-prereg amendment 2. IB-03 stays building; its contract test skips until the Kaggle sessions land.
+**Now:** the owner answered OD-1 to OD-10 on 2026-12-09, choosing option (a) for each (D-10). The plan is filled,
+prereg amendment 2 is in docs/prereg.md (sha256 2b73b88095b7e38502750ba1f1cb1a72de30f97170ccff21ed6645ecda81a910),
+and the five session notebooks are re-rendered to pin that sha256 and tag v0.3.0. Annotated tag v0.3.0 is created
+locally; nothing is pushed and no Kaggle session has run. Next: the pre-run review (L-9), then the owner's go to push
+main and the tag, then the sessions from 2026-12-12 (up to 20 GPU h, 16.39 h estimated). IB-03 stays building; its
+contract test skips until the sessions land.
 
 ## History
 - 2026-12-09: `node_start.py N3.1 --mark-building` (base 6d42ff7). Spec skeleton, criteria, tasks.
@@ -48,7 +49,18 @@ prereg amendment 2. IB-03 stays building; its contract test skips until the Kagg
 - 2026-12-09: gates at 26b6b6a plus records: full suite `1062 passed, 2 skipped` (the IB-03 contract test, waiting
   for results; one millisecond-timing test, skipped by conftest because the host's socket round trip was over
   1 ms), `ruff check .` clean, `node_converge.py N3.1` PASS (0 failing gates; proofs SKIP, no green row).
+- 2026-12-09: the owner's answers (D-10, quoted verbatim there). OD-1 to OD-10 all at option (a): the plan's
+  `owner:` filled (equal to the proposal, except `kaggle_hours`, which is now {max_h: 20, from: 2026-12-12} in
+  both). Prereg amendment 2 appended to docs/prereg.md, written slot by slot by the new `ibench sweep prereg` from the
+  plan; the draft docs/prereg-n31-draft.md removed. New guard: `ibench bench --sweep` also refuses unless each
+  amendment 2 slot is exactly what the plan's decisions say (`sweep.prereg_drift`). Before this, nothing tied the
+  plan's decision values to the prereg text except the sha256 pin, so a plan edited after the prereg was committed
+  would still have run. Every planned block of the built-in plan now passes the guard under the committed prereg,
+  and a bench that differs from its block is still refused (tests/test_n31_bench.py). docs/prereg.md only grows, so
+  the N2.1 notebook's pin (3cfcbccf...) is the file's head before amendment 2. The N2.1 tests and fixtures now take
+  that head (`make_land_fixtures.n21_prereg`) instead of the whole file. Notebooks re-rendered (no draft banner,
+  `source: owner decisions`). `ibench sweep plan`: 21 blocks, 5 sessions, 16.39 h, "OD-10 allows up to 20 h from
+  2026-12-12: fits".
 
-## Open owner decisions
-OD-1 to OD-10, each with options and a recommendation: spec.md, "Owner decisions". Prereg amendment 2 is
-docs/prereg-n31-draft.md. None is decided here.
+## Owner decisions
+Answered 2026-12-09: D-10 (the owner's words) and spec.md, "Owner decisions" (the options as shown).

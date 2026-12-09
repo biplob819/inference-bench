@@ -171,6 +171,25 @@
 **Why it loses:** N2.1 ran exactly this shape (one engine session, warm-up per level) and its verdicts were per level; restarting the engine per level would add 2 to 4 minutes per level (several GPU hours over the sweep) for an effect no run has shown.
 **Reopen if:** A landed session shows drift within a block (for example r0 consistently off at every level), or the owner asks for a restart per level.
 
+## D-10: The N3.1 sweep's content: OD-1 to OD-10 (N3.1)
+
+**Date:** 2026-12-09 · **Decided by:** the owner, from the question widget on 2026-12-09 (four questions; the answers reached this build session through the orchestrating session, quoted as given). The builder only transcribed them into the plan and prereg amendment 2, and made no choice of its own.
+
+**The owner's decisions, verbatim.**
+1. Asked "N3.1 scope", the owner chose "Recommended plan (Recommended)". The option text was: everything listed, about 16.4 GPU h, 5 sessions of at most 4 h each. The question listed: models Qwen2.5 0.5B, 1.5B and 7B Instruct; precisions fp16, AWQ-int4, GPTQ-int4, GPTQ-int8; concurrency 1, 4, 16, 64, with 3 timed repeats after a warm-up; speculative decoding on 1.5B, ngram plus 0.5B as a draft; tensor parallel with 7B AWQ on 1 vs 2 GPUs; prefix caching off vs on, on 1.5B; medium and long prompts for the two small models in fp16. This settles OD-1, OD-2, OD-3, OD-4a, OD-5, OD-7, OD-8 and OD-9 at option (a).
+2. Asked "Spread rule", the owner chose "Keep 5% everywhere (Recommended)". This settles OD-4b (a).
+3. Asked "Failed cell", the owner chose "No re-run, publish (Recommended)". This settles OD-6 (a).
+4. Asked "Kaggle hours", the owner chose "Up to 20 h from Dec 12 (Recommended)". This settles OD-10 (a).
+
+**Context:** specs/N3.1-full-vllm-sweep/spec.md, "Owner decisions", gives each option with its GPU hours. The N2.1 c16 TTFT spread failed 5% twice (15.31%, 16.31%). Under answer 2 the same rule applies to every N3.1 level, so such cells are published as FAIL.
+**Decision (as transcribed):**
+1. `src/ibench/sweeps/n31.yaml` `owner:` holds the answers: roles small/mid/large = qwen2.5-0.5b, qwen2.5-1.5b, qwen2.5-7b at the pinned revisions; precisions fp16, awq-int4, gptq-int4, gptq-int8; concurrency 1, 4, 16, 64; 3 repeats; spread 5% for tokens/s and TTFT at every level (no higher TTFT threshold); speculative decoding on the mid model at fp16 on the short cell with ngram (k 4, lookup 4/2) and the small model as draft (k 4); no re-run (`rerun_failed: none`); the short cell for the grid plus medium and long for small and mid at fp16; TP 1 vs 2 on the large model at awq-int4; prefix caching off vs on for the mid model at fp16 on the shared-system-prompt cell; up to 20 Kaggle GPU hours from 2026-12-12. The plan estimates 16.39 h in 5 sessions; that is an estimate, not a measurement.
+2. docs/prereg.md amendment 2 records the same, slot by slot, written by `ibench sweep prereg` from the plan and committed before any N3.1 measured run. The plan pins the file's sha256. `ibench bench --sweep` refuses a measured run unless the prereg hashes to that pin and every slot is exactly what the plan's decisions say, so a plan that differs from the prereg never runs.
+3. The five session notebooks are re-rendered from the owner's decisions; they pin that sha256 and tag v0.3.0.
+**Strongest argument against:** The builder recommended every option the owner chose, so the sweep's content is the builder's proposal.
+**Why it loses:** Each question showed its options and their GPU hours, and the owner chose among them. The spread rule kept the prereg's 5% rather than loosening it after N2.1's FAILs.
+**Reopen if:** The owner changes any answer before a session runs. That is a new prereg amendment, a re-rendered notebook set and a new tag, recorded before the run.
+
 ## Owner-written decisions
 
 The owner writes these entries, in the owner's own words, once the evidence exists. Build sessions leave them alone and never draft them.

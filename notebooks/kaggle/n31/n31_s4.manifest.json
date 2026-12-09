@@ -144,9 +144,9 @@
     }
   ],
   "estimate_h": 3.39,
-  "prereg_sha256": "OWNER TO SET",
+  "prereg_sha256": "2b73b88095b7e38502750ba1f1cb1a72de30f97170ccff21ed6645ecda81a910",
   "session_id": "s4",
-  "source": "proposal (owner decisions open; never a measured run)",
+  "source": "owner decisions",
   "spread_threshold_pct": 5.0,
   "sweep_id": "n31",
   "tag": "v0.3.0"

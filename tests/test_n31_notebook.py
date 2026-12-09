@@ -41,10 +41,14 @@ def _keep_env(monkeypatch):
         monkeypatch.setenv(key, os.environ.get(key, "unset-by-test"))
 
 
-def _proposal():
+def _owner():
+    """The built-in plan under the owner's decisions (D-10): the plan the committed notebooks are rendered from."""
     plan = sweep.load_plan("n31")
-    _, _, ss, _ = sweep.plan_sessions(plan, ROOT, proposal=True)
+    _, _, ss, _ = sweep.plan_sessions(plan, ROOT, proposal=False)
     return plan, ss
+
+
+PREREG_SHA = hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
 
 
 def _committed(sid: str) -> list[str]:
@@ -54,8 +58,8 @@ def _committed(sid: str) -> list[str]:
 # ---------------------------------------------------------------- the committed notebooks are the plan's
 
 def test_the_committed_notebooks_are_exactly_what_the_plan_renders_and_nothing_else():
-    plan, ss = _proposal()
-    files = sweep_notebook.render_all(plan, ROOT, proposal=True)
+    plan, ss = _owner()
+    files = sweep_notebook.render_all(plan, ROOT, proposal=False)
     assert len(files) == 2 * len(ss)
     for rel, text in files.items():
         assert (ROOT / rel).read_text(encoding="utf-8") == text, f"{rel}: re-render with `ibench sweep notebooks`"
@@ -63,12 +67,12 @@ def test_the_committed_notebooks_are_exactly_what_the_plan_renders_and_nothing_e
 
 
 def test_the_check_command_fails_on_a_drifted_or_stray_notebook(tmp_path, capsys):
-    plan, ss = _proposal()
-    for rel, text in sweep_notebook.render_all(plan, ROOT, proposal=True).items():
+    plan, ss = _owner()
+    for rel, text in sweep_notebook.render_all(plan, ROOT, proposal=False).items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text)
     (tmp_path / "results").symlink_to(ROOT / "results")         # the estimate's baseline
-    args = ["sweep", "notebooks", "--proposal", "--check", "--repo-root", str(tmp_path)]
+    args = ["sweep", "notebooks", "--check", "--repo-root", str(tmp_path)]
     assert cli.main(args) == 0
     first = tmp_path / sweep_notebook.notebook_path(ss[0].id)
     first.write_text(first.read_text().replace("PCI_BUS_ID", "FASTEST_FIRST"))
@@ -81,29 +85,39 @@ def test_the_check_command_fails_on_a_drifted_or_stray_notebook(tmp_path, capsys
 
 
 def test_each_notebook_embeds_its_own_session_manifest_and_the_committed_manifest_file_matches():
-    plan, ss = _proposal()
+    plan, ss = _owner()
     for s in ss:
         ns: dict = {}
         exec(_committed(s.id)[0], ns)                           # noqa: S102 - our own notebook
         want = json.loads((ROOT / sweep_notebook.manifest_path(s.id)).read_text())
-        assert ns["MANIFEST"] == want == json.loads(json.dumps(sweep_notebook.manifest_for(plan, s, True)))
+        assert ns["MANIFEST"] == want == json.loads(json.dumps(sweep_notebook.manifest_for(plan, s, False)))
         assert ns["SESSION"] == s.id and [b["id"] for b in want["blocks"]] == [b.id for b in s.blocks]
 
 
 # ---------------------------------------------------------------- what each notebook pins
 
-def test_a_draft_notebook_pins_the_uncreated_tag_and_no_prereg_and_says_it_cannot_run():
-    plan, ss = _proposal()
-    assert plan.tag == "v0.3.0"
+def test_each_notebook_pins_tag_v030_and_the_committed_prereg_and_is_no_draft():
+    plan, ss = _owner()
+    assert plan.tag == "v0.3.0" and plan.raw["prereg_sha256"] == PREREG_SHA
     for s in ss:
         nb = json.loads((ROOT / sweep_notebook.notebook_path(s.id)).read_text())
         assert nb["metadata"]["kaggle"] == {"accelerator": "nvidiaTeslaT4", "isInternetEnabled": True}
         ns: dict = {}
         exec(_committed(s.id)[0], ns)                           # noqa: S102
-        assert (ns["TAG"], ns["PREREG_SHA256"]) == ("v0.3.0", "OWNER TO SET")
+        assert (ns["TAG"], ns["PREREG_SHA256"]) == ("v0.3.0", PREREG_SHA)
+        assert ns["MANIFEST"]["source"] == "owner decisions"
         intro = "".join(nb["cells"][0]["source"])
-        assert "**DRAFT" in intro and "cannot run" in intro and "GPU T4 x2" in intro
-        assert f"n31_{s.id}_results.zip" in intro
+        assert "DRAFT" not in intro and "GPU T4 x2" in intro and f"n31_{s.id}_results.zip" in intro
+
+
+def test_a_proposal_render_is_still_a_draft_that_says_it_cannot_run():
+    plan = sweep.load_plan("n31")
+    _, _, ss, _ = sweep.plan_sessions(plan, ROOT, proposal=True)
+    nb, _ = sweep_notebook.render(plan, ss[0], proposal=True)
+    ns: dict = {}
+    exec(ses.cells(nb)[0], ns)                                  # noqa: S102
+    intro = "".join(json.loads(nb)["cells"][0]["source"])
+    assert ns["PREREG_SHA256"] == "OWNER TO SET" and "**DRAFT" in intro and "cannot run" in intro
 
 
 def test_a_filled_plan_renders_its_prereg_sha_and_no_draft_banner(tmp_path):
@@ -119,7 +133,7 @@ def test_a_filled_plan_renders_its_prereg_sha_and_no_draft_banner(tmp_path):
 
 
 def test_the_gpus_are_both_t4s_in_pci_order_and_each_bench_narrows_to_its_blocks_tp(tmp_path):
-    for s in _proposal()[1]:
+    for s in _owner()[1]:
         cs = _committed(s.id)
         ns = ses.namespace(cs, tmp_path / s.id)
         assert os.environ["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID" and os.environ["CUDA_VISIBLE_DEVICES"] == "0,1"
@@ -140,7 +154,7 @@ def test_setup_clones_the_tag_checks_the_prereg_then_empties_results_before_any_
     exec(ses.cell(cs, "git clone"), ns)                        # noqa: S102
     cmds = [c for _, c, _ in calls]
     clone = next(i for i, c in enumerate(cmds) if "git clone" in c and "--branch v0.3.0" in c)
-    pin = next(i for i, c in enumerate(cmds) if "docs/prereg.md" in c and "OWNER TO SET" in c)
+    pin = next(i for i, c in enumerate(cmds) if "docs/prereg.md" in c and PREREG_SHA in c)
     wipe = [i for i, c in enumerate(cmds) if c == "rm -rf results && mkdir results"]
     assert clone < pin < wipe[0] and len(wipe) == 1 and calls[wipe[0]][2] is None      # in the checkout
     probe = next(c for c in cmds if "device_count()" in c)
@@ -162,7 +176,7 @@ def test_the_prereg_pin_refuses_any_other_prereg(tmp_path):
     (repo / "docs" / "prereg.md").write_text("some other prereg\n")
     with pytest.raises(RuntimeError, match="failed"):
         ns["run"]("setup", check)
-    assert "is not the pinned OWNER TO SET" in "\n".join(ns["TAIL"])
+    assert f"is not the pinned {PREREG_SHA}" in "\n".join(ns["TAIL"])
 
 
 def _block_calls(ns: dict, cs: list[str], fail: str | None = None) -> list[tuple[str, str]]:
@@ -180,7 +194,7 @@ def _block_calls(ns: dict, cs: list[str], fail: str | None = None) -> list[tuple
 
 
 def test_every_block_runs_its_manifest_bench_command_then_build_then_spread(tmp_path):
-    _plan, ss = _proposal()
+    _plan, ss = _owner()
     for s in ss:
         cs = _committed(s.id)
         ns = ses.namespace(cs, tmp_path / s.id)
@@ -202,14 +216,14 @@ def test_every_block_runs_its_manifest_bench_command_then_build_then_spread(tmp_
 def test_each_bench_command_is_exactly_its_block_once_the_owner_fills_the_proposal(tmp_path):
     """The proposal filled in as the owner's decisions: every committed bench command passes the drift check."""
     plan = sup.load(sup.filled_raw(small=False), tmp_path)
-    for s in _proposal()[1]:
+    for s in _owner()[1]:
         for b in json.loads((ROOT / sweep_notebook.manifest_path(s.id)).read_text())["blocks"]:
             args = cli._parser().parse_args(["bench", *b["bench_argv"]])
             assert sweep.check_bench_against_block(args, plan, b["id"]) == [], b["id"]
 
 
 def test_step_budgets_cover_each_block_deadline_and_the_session_fits_kaggles_limit():
-    plan, ss = _proposal()
+    plan, ss = _owner()
     k = plan.raw["kaggle"]
     for s in ss:
         ns: dict = {}
@@ -274,7 +288,7 @@ def test_a_failed_setup_skips_every_block_and_says_why(tmp_path):
 
 
 def test_model_weights_are_deleted_after_their_last_block_and_kept_until_then(tmp_path):
-    _plan, ss = _proposal()
+    _plan, ss = _owner()
     s = next(x for x in ss if any(b.spec_decode == "draft" for b in x.blocks))      # a draft model shares the cache
     cs = _committed(s.id)
     ns = ses.namespace(cs, tmp_path)
@@ -309,9 +323,9 @@ def cpu_session(tmp_path_factory):
     for key in ("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "HF_HOME", "PATH", "IBENCH_TEST_PLAN",
                 "IBENCH_TEST_FAIL_BLOCK", "IBENCH_TEST_STOP_BLOCK"):
         mp.setenv(key, os.environ.get(key, "unset-by-test"))
-    prereg = ((ROOT / "docs" / "prereg.md").read_text() + "\n" + sup.amendment()).encode()
     raw = sup.filled_raw(precisions=["awq-int4"], cells={"grid": ["short"], "extra": [], "extra_precision": "fp16",
                                                          "extra_roles": []})
+    prereg = sup.prereg_text(raw).encode()
     raw["prereg_sha256"] = hashlib.sha256(prereg).hexdigest()
     path = sup.write_plan(tmp, raw)
     plan = sweep.load_plan(path)

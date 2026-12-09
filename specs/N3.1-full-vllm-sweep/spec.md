@@ -10,7 +10,8 @@ session by session without mixing sessions (L-15). Every number has to trace to 
 ## Scope
 Delivers (CPU side, this build):
 - **The plan**, `src/ibench/sweeps/n31.yaml`: models with pinned revisions and licences, the run shape, the Kaggle
-  limits, the estimate's assumptions, the owner slots (OD-1 to OD-10, all `OWNER TO SET`) and the builder's proposal.
+  limits, the estimate's assumptions, the owner's decisions (OD-1 to OD-10: `OWNER TO SET` until the owner answered
+  on 2026-12-09, now D-10) and the builder's proposal, which the owner chose.
   `ibench sweep plan [--proposal]` prints blocks, sessions and estimates.
 - **Grid expansion** (`ibench.sweep.expand`): a *block* is one engine start (model, revision, precision, TP size,
   prefix cache, speculative config, cell), run at each concurrency level with one untimed warm-up pass per level
@@ -26,11 +27,15 @@ Delivers (CPU side, this build):
   `--sweep n31 --block <id>`: a measured run with any N3.1 feature is refused unless it is exactly a planned block
   of a filled plan under a filled N3.1 prereg whose sha256 the plan pins.
 - **The N3.1 prereg guard** (`ibench.prereg.n31_prereg_unfilled`): docs/prereg.md must hold "Amendment 2: the N3.1
-  sweep" with its 10 slots filled. The draft is `docs/prereg-n31-draft.md` (every slot `OWNER TO SET`).
-  docs/prereg.md itself is unchanged, so the N2.1 notebook's pinned sha256 still holds.
+  sweep" with its 10 slots filled, and each slot must say exactly what the plan's decisions say
+  (`ibench.sweep.prereg_slots`; `ibench sweep prereg` prints the section). Until the owner answered, the amendment
+  was a draft (`docs/prereg-n31-draft.md`, every slot `OWNER TO SET`, removed once filled) and docs/prereg.md was
+  unchanged. Amendment 2 was appended on 2026-12-09 (D-10). The file only grows, so the N2.1 notebook's pin is the
+  file's head before amendment 2 (tests/fixtures/make_land_fixtures.py `n21_prereg`).
 - **One Kaggle notebook per session**, `notebooks/kaggle/n31/n31_sN.ipynb` plus its manifest, rendered by
-  `ibench sweep notebooks` and checked byte-for-byte (`--check`, and tests/test_n31_notebook.py). Committed now as
-  drafts from the proposal: `PREREG_SHA256 = "OWNER TO SET"`, so setup fails at the pin and every block is refused.
+  `ibench sweep notebooks` and checked byte-for-byte (`--check`, and tests/test_n31_notebook.py). Rendered from the
+  owner's decisions (D-10): each pins docs/prereg.md's sha256 and tag v0.3.0. Before the answers they were drafts
+  from the proposal (`PREREG_SHA256 = "OWNER TO SET"`), which a `--proposal` render still produces.
 - **`ibench land-sweep <zip> --session sN`**: lands one session into `results/n31-sN/`, block by block, under
   `ibench land`'s rules (below).
 - **`ibench sweep report`**: `results/n31-report/report.json` and `report.md`.
@@ -166,8 +171,9 @@ https://github.com/vllm-project/vllm/blob/v0.34.0/ (files named below) and the r
 - Every estimate above: download speed for 7B, load time, the precision and TP factors.
 - The Kaggle session limit (9 h or 12 h) and the quota left in the week of the run.
 
-## Owner decisions (open; the builder does not decide them)
-Each is `OWNER TO SET` in the plan and, for OD-1 to OD-9, in prereg amendment 2. The recommendation is the
+## Owner decisions (answered 2026-12-09: option (a) for each, D-10)
+The owner chose option (a), the recommendation, for every decision below (D-10 quotes the answers). The plan's
+`owner:` and prereg amendment 2 hold them. The options are kept here as the owner saw them. The recommendation is the
 proposal the session table above is sized on.
 
 - **OD-1 Models (three roles).** (a) Qwen2.5-0.5B / 1.5B / 7B Instruct: Apache-2.0, official AWQ, GPTQ-Int4 and

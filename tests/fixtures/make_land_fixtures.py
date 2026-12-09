@@ -26,6 +26,16 @@ ENGINE_LOG = (b"INFO 01-02 00:00:00 core.py:134] Initializing a V1 LLM engine (v
               b"revision=7ae557604adf67be50417f59c2c2f167def9a775, tokenizer_revision=None, dtype=torch.float16, "
               b"enable_prefix_caching=False, enable_chunked_prefill=True\nfixture engine log\n")
 PREREG = Path(__file__).resolve().parents[2] / "docs" / "prereg.md"
+
+
+def n21_prereg() -> bytes:
+    """The prereg the N2.1 runs ran under: docs/prereg.md before amendment 2 (N3.1). The file is append-only, so this
+    is byte for byte the text the N2.1 notebook pins."""
+    text = PREREG.read_text(encoding="utf-8")
+    cut = text.find("\n## Amendment 2: the N3.1 sweep\n")
+    return (text if cut < 0 else text[:cut].rstrip("\n") + "\n").encode("utf-8")
+
+
 STAMP = "20000102T000000Z"
 CONCURRENCY = (1, 4, 16)
 REQUESTS = 64
@@ -108,7 +118,7 @@ def session(failed_step: str | None = None) -> dict:
             "gpus": ["Tesla T4, 000.00-fixture, 15360 MiB", "Tesla T4, 000.00-fixture, 15360 MiB"],
             "cuda_visible_devices": "0", "cuda_device_order": "PCI_BUS_ID", "kernel_python": "3.0.0",
             "vllm": "0.0.0-fixture", "torch": "0.0.0", "torch_cuda": "0.0", "venv_python": "3.0.0",
-            "prereg_sha256": hashlib.sha256(PREREG.read_bytes()).hexdigest(), "engine_command": ENGINE_COMMAND,
+            "prereg_sha256": hashlib.sha256(n21_prereg()).hexdigest(), "engine_command": ENGINE_COMMAND,
             "bench_stop_reason": stop_reason(failed_step), "deadline_s": 10800,
             "steps_min": {"setup": 1.0, "bench": 1.0}, "step_exit": {"setup": 0, "bench": 0 if failed_step is None else 1},
             "failed_step": failed_step, "error": None if failed_step is None else f"step {failed_step} failed (exit 1)",

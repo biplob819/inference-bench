@@ -21,10 +21,10 @@ def _landed() -> list[Path]:
 def test_the_sweep_is_committed_with_every_planned_cell_in_its_report():
     landed = _landed()
     if not landed:
-        pytest.skip("waiting for the owner's decisions (OD-1..OD-10) and the N3.1 Kaggle sessions: nothing under "
-                    "results/n31-s*/ yet")
+        pytest.skip("waiting for the N3.1 Kaggle sessions (owner decisions D-10 and prereg amendment 2 are in): "
+                    "nothing under results/n31-s*/ yet")
     plan = sweep.load_plan("n31")
-    plan.decisions(proposal=False)                       # a landed session means the owner filled the plan
+    plan.decisions(proposal=False)                       # the owner's decisions (D-10)
     _, blocks, ss, _ = sweep.plan_sessions(plan, ROOT, proposal=False)
     assert sorted(p.name for p in landed) == sorted(f"n31-{s.id}" for s in ss), "every planned session lands"
     for s in ss:

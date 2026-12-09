@@ -1,12 +1,12 @@
 # N3.1 full vLLM sweep: the plan. Read specs/N3.1-full-vllm-sweep/spec.md first.
 #
-# Every owner decision under `owner:` is OWNER TO SET until the owner answers OD-1 to OD-10 (spec, "Owner decisions").
-# `proposal:` is the builder's recommendation for each, used ONLY to size the Kaggle sessions and to render draft
-# notebooks. `ibench bench --sweep` refuses a measured run while any owner slot, the plan's prereg_sha256 or the N3.1
-# prereg amendment (docs/prereg.md, amendment 2) is unfilled.
+# `owner:` holds the owner's answers to OD-1 to OD-10 (2026-12-09, decision D-10). `proposal:` was the builder's
+# recommendation for each, used to size the sessions before the answers; the owner chose it. `ibench bench --sweep`
+# refuses a measured run unless docs/prereg.md hashes to prereg_sha256 and its amendment 2 says exactly what `owner:`
+# says (`ibench sweep prereg` prints it).
 sweep_id: n31
-tag: v0.3.0                       # the tag the session notebooks clone; it is NOT created yet
-prereg_sha256: OWNER TO SET       # sha256 of docs/prereg.md once amendment 2 is filled and committed
+tag: v0.3.0                       # the tag the session notebooks clone
+prereg_sha256: 2b73b88095b7e38502750ba1f1cb1a72de30f97170ccff21ed6645ecda81a910   # sha256 of docs/prereg.md with amendment 2
 
 kaggle:                           # free tier, 2x T4 (spec, "Kaggle limits", with sources)
   gpu: T4
@@ -92,20 +92,26 @@ models:                           # engineering facts, from https://huggingface.
       gptq-int4: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4, revision: e9c932ac1893a49ae0fc497ad6e1e86e2e39af20}
       gptq-int8: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8, revision: 6711f2b6fc95545efe6018c469eca6832e28cefd}
 
-owner:                            # OD-1 .. OD-10: the owner's answers, transcribed; OWNER TO SET until then
-  models: OWNER TO SET            # OD-1
-  precisions: OWNER TO SET        # OD-2
-  concurrency: OWNER TO SET       # OD-3
-  repeats: OWNER TO SET           # OD-4a
-  spread_rule: OWNER TO SET       # OD-4b
-  spec_decode: OWNER TO SET       # OD-5
-  rerun_failed: OWNER TO SET      # OD-6
-  cells: OWNER TO SET             # OD-7
-  tp_comparison: OWNER TO SET     # OD-8
-  prefix_cache: OWNER TO SET      # OD-9
-  kaggle_hours: OWNER TO SET      # OD-10
+owner:                            # OD-1 .. OD-10: the owner's answers of 2026-12-09, decision D-10 (docs/decisions.md)
+  models: {small: qwen2.5-0.5b, mid: qwen2.5-1.5b, large: qwen2.5-7b}          # OD-1 (a)
+  precisions: [fp16, awq-int4, gptq-int4, gptq-int8]                           # OD-2 (a)
+  concurrency: [1, 4, 16, 64]                                                  # OD-3 (a)
+  repeats: 3                                                                   # OD-4a (a)
+  spread_rule: {base_pct: 5.0, ttft_pct_high: null, high_from_concurrency: null}   # OD-4b (a): 5% everywhere
+  spec_decode:                                                                 # OD-5 (a)
+    target: mid
+    precision: fp16
+    cell: short
+    methods:
+      - {method: ngram, num_speculative_tokens: 4, prompt_lookup_max: 4, prompt_lookup_min: 2}
+      - {method: draft_model, draft: small, num_speculative_tokens: 4}
+  rerun_failed: none                                                           # OD-6 (a): no re-run, publish
+  cells: {grid: [short], extra: [medium, long], extra_precision: fp16, extra_roles: [small, mid]}   # OD-7 (a)
+  tp_comparison: {model: large, precision: awq-int4}                           # OD-8 (a)
+  prefix_cache: {model: mid, precision: fp16, cell: shared-system-prompt}      # OD-9 (a)
+  kaggle_hours: {max_h: 20, from: "2026-12-12"}                                # OD-10 (a)
 
-proposal:                         # the builder's recommendation for each OD (sizing and draft notebooks only)
+proposal:                         # the builder's recommendation for each OD (sizing before the answers)
   models: {small: qwen2.5-0.5b, mid: qwen2.5-1.5b, large: qwen2.5-7b}
   precisions: [fp16, awq-int4, gptq-int4, gptq-int8]
   concurrency: [1, 4, 16, 64]
@@ -122,4 +128,4 @@ proposal:                         # the builder's recommendation for each OD (si
   cells: {grid: [short], extra: [medium, long], extra_precision: fp16, extra_roles: [small, mid]}
   tp_comparison: {model: large, precision: awq-int4}
   prefix_cache: {model: mid, precision: fp16, cell: shared-system-prompt}
-  kaggle_hours: 30
+  kaggle_hours: {max_h: 20, from: "2026-12-12"}

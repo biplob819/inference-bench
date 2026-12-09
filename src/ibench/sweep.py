@@ -518,6 +518,10 @@ def summary(plan: Plan, repo: Path, proposal: bool) -> str:
     total = sum(s.estimate_h for s in ss)
     lines.append(f"total {total:.2f} h of {plan.raw['kaggle']['week_quota_h']} h a week (quota resets "
                  f"{plan.raw['kaggle']['quota_resets']}); over the session cap: {over_cap(plan, ss) or 'none'}")
+    hours = dec.get("kaggle_hours")
+    if isinstance(hours, dict) and "max_h" in hours:
+        lines.append(f"OD-10 allows up to {hours['max_h']} h from {hours.get('from')}: "
+                     + ("fits" if total <= float(hours["max_h"]) else f"OVER by {total - float(hours['max_h']):.2f} h"))
     gaps = missing_variants(plan, dec)
     if gaps:
         lines.append(f"no checkpoint for: {', '.join(gaps)}")
@@ -545,3 +549,61 @@ def check_bench_against_block(args, plan: Plan, block_id: str) -> list[str]:
             pass
     return [f"--{k.replace('_', '-')} is {got[k]!r}, block {block_id} plans {v!r}" for k, v in want.items()
             if got[k] != v]
+
+
+# ------------------------------------------------------------------ prereg amendment 2, from the plan
+
+def _pct(v: object) -> str:
+    return f"{float(v):g}%"
+
+
+def _spec_method(m: dict, dec: dict, plan: Plan) -> str:
+    if m["method"] == "ngram":
+        return (f"ngram (num_speculative_tokens {m['num_speculative_tokens']}, prompt_lookup_max "
+                f"{m['prompt_lookup_max']}, prompt_lookup_min {m['prompt_lookup_min']})")
+    draft = plan.models[dec["models"][m["draft"]]]
+    return (f"draft_model with the {m['draft']} model {draft.id} at {draft.revision} as the draft "
+            f"(num_speculative_tokens {m['num_speculative_tokens']}, draft_tensor_parallel_size 1)")
+
+
+def prereg_slots(plan: Plan, dec: dict) -> dict[str, str]:
+    """Amendment 2's slot values, written from the plan's decisions. `ibench bench --sweep` refuses a measured run
+    unless docs/prereg.md's amendment 2 says exactly this, so a plan whose decisions differ from the prereg never
+    runs (`ibench sweep prereg` prints the section)."""
+    shape, models = plan.raw["run_shape"], plan.models
+    rule = dec["spread_rule"]
+    spread = f"{_pct(rule['base_pct'])} for tokens/s and for TTFT at every concurrency level"
+    if rule.get("ttft_pct_high") is not None and rule.get("high_from_concurrency") is not None:
+        spread = (f"{_pct(rule['base_pct'])} for tokens/s at every concurrency level; TTFT {_pct(rule['base_pct'])} "
+                  f"below concurrency {rule['high_from_concurrency']} and {_pct(rule['ttft_pct_high'])} from "
+                  f"concurrency {rule['high_from_concurrency']} on")
+    sd, cells, tpc, pc = dec["spec_decode"], dec["cells"], dec["tp_comparison"], dec["prefix_cache"]
+    extra = (f"; {' and '.join(cells['extra'])} also for the {' and '.join(cells.get('extra_roles', ROLES))} models at "
+             f"{cells['extra_precision']}") if cells.get("extra") else ""
+    rerun = {"none": "none: a cell that fails its spread is published as FAIL and not re-run",
+             "once": "once: a cell that fails its spread is re-run once in a later session; both runs are published"}
+    return {
+        "Models": "; ".join(f"{role} {models[dec['models'][role]].id} at {models[dec['models'][role]].revision}"
+                            for role in ROLES) + " (each quantised precision from the checkpoint the plan pins)",
+        "Precisions": ", ".join(dec["precisions"]) or "none on the grid (only the comparison blocks run)",
+        "Concurrency levels": ", ".join(str(c) for c in dec["concurrency"]) + " (closed loop)",
+        "Repeats": (f"{dec['repeats']} timed repeats per level of {shape['requests']} requests after "
+                    f"{shape['warmup']} warm-up requests, after one untimed warm-up pass per level"),
+        "Spread rule": f"{spread}, the spread as in D-4 and D-6",
+        "Speculative decoding": (f"on the {sd['target']} model at {sd['precision']}, {sd['cell']} cell: "
+                                 + " and ".join(_spec_method(m, dec, plan) for m in sd["methods"])
+                                 + ", each against the same block with speculative decoding off"),
+        "Re-run rule": rerun[dec["rerun_failed"]],
+        "Workload cells": f"{', '.join(cells['grid'])} for every block{extra}",
+        "Tensor parallel comparison": (f"the {tpc['model']} model at {tpc['precision']}, {cells['grid'][0]} cell, "
+                                       "tensor parallel 1 vs 2"),
+        "Prefix caching comparison": (f"the {pc['model']} model at {pc['precision']}, {pc['cell']} cell, prefix "
+                                      "caching off vs on"),
+    }
+
+
+def prereg_drift(plan: Plan, slots: dict[str, str]) -> list[str]:
+    """Each amendment 2 slot whose text is not what the plan's decisions say."""
+    want = prereg_slots(plan, plan.decisions(proposal=False))
+    return [f"amendment 2 slot '{label}' says {slots.get(label)!r}, the plan says {text!r}"
+            for label, text in want.items() if slots.get(label) != text]

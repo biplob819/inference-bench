@@ -194,7 +194,7 @@ def repo(tmp_path):
     r = tmp_path / "repo"
     (r / "docs").mkdir(parents=True)
     (r / "docs" / "compute-log.md").write_text(LOG_HEADER)
-    (r / "docs" / "prereg.md").write_text((ROOT / "docs" / "prereg.md").read_text())
+    (r / "docs" / "prereg.md").write_bytes(maker.n21_prereg())         # the prereg N2.1 ran under
     return r
 
 
@@ -762,8 +762,11 @@ def _code() -> str:
 def test_the_notebook_pins_the_sha256_of_this_prereg():
     m = re.search(r'^PREREG_SHA256 = "([0-9a-f]{64})"', _code(), re.MULTILINE)
     assert m, "the notebook pins the prereg it runs under"
-    assert m.group(1) == hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
+    assert m.group(1) == hashlib.sha256(maker.n21_prereg()).hexdigest()
     assert m.group(1) == first_run.PINNED_PREREG_SHA256
+    # N3.1 only appended amendment 2: every byte the N2.1 notebook pinned is still the head of docs/prereg.md
+    now = (ROOT / "docs" / "prereg.md").read_bytes()
+    assert now.startswith(maker.n21_prereg()) and b"## Amendment 2: the N3.1 sweep" in now[len(maker.n21_prereg()):]
 
 
 def test_the_notebook_runs_the_warmup_pass_and_otherwise_the_first_runs_shape():
@@ -797,13 +800,13 @@ def _keep_env(monkeypatch):
 
 
 def test_the_setup_step_passes_on_the_pinned_prereg(tmp_path, _keep_env):
-    ns, line = _setup_ns(tmp_path, (ROOT / "docs" / "prereg.md").read_bytes())
+    ns, line = _setup_ns(tmp_path, maker.n21_prereg())
     exec(line, ns)                                             # noqa: S102
     assert ns["FAILED"] is None and ns["EXIT"]["setup"] == 0
 
 
 def test_the_setup_step_fails_and_records_it_on_any_other_prereg(tmp_path, _keep_env):
-    ns, line = _setup_ns(tmp_path, (ROOT / "docs" / "prereg.md").read_bytes() + b"\nedited after the pin\n")
+    ns, line = _setup_ns(tmp_path, maker.n21_prereg() + b"\nedited after the pin\n")
     exec(line, ns)                                             # noqa: S102
     assert ns["FAILED"]["step"] == "setup" and "prereg" in " ".join(ns["FAILED"]["tail"])
 

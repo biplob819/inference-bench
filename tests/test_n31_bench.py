@@ -13,7 +13,6 @@ import pytest
 from ibench import cli, gpu, sweep
 from ibench.prereg import (
     N31_AMENDMENT,
-    N31_DRAFT,
     N31_SLOTS,
     amendment_slots,
     n31_prereg_unfilled,
@@ -91,7 +90,7 @@ def _two_gpus(monkeypatch):
 
 def _sweep_bench(tmp_path, raw, block_id, *, results=None, change=None):
     """Run one filled-plan block on the vLLM path (stand-in engine), from its own bench_argv."""
-    repo = sup.prereg_repo(tmp_path)
+    repo = sup.prereg_repo(tmp_path, raw=raw)
     raw = dict(raw)
     raw["prereg_sha256"] = hashlib.sha256((repo / "docs" / "prereg.md").read_bytes()).hexdigest()
     path = sup.write_plan(tmp_path, raw)
@@ -262,15 +261,44 @@ def test_an_n31_configuration_runs_only_as_a_planned_sweep_block(feature, extra,
     assert not (tmp_path / "r").exists()
 
 
-def test_the_builtin_plan_refuses_every_measured_sweep_run_now(tmp_path):
-    """Every owner decision is OWNER TO SET, so the committed plan cannot run."""
-    with pytest.raises(SystemExit, match="unfilled owner decisions: OD-1 models"):
-        _measured(tmp_path, "--sweep", "n31", "--block", "small-fp16-tp1-short")
-    assert not (tmp_path / "r").exists()
+def _guard(argv: list[str], repo: Path) -> None:
+    """The measured-run refusals of `ibench bench` for these bench args, without starting anything."""
+    args = cli._parser().parse_args(["bench", *argv, "--repo-root", str(repo)])
+    cli._refuse_bad_bench_args(args)
+    cli._refuse_unplanned_measured(args)
+
+
+def test_every_block_of_the_builtin_plan_passes_the_guard_under_the_committed_prereg():
+    """The owner answered OD-1 to OD-10 (D-10) and amendment 2 is committed: each planned block may run as planned."""
+    plan = sweep.load_plan("n31")
+    blocks = sweep.expand(plan, plan.decisions(proposal=False))
+    assert len(blocks) == 21
+    for b in blocks:
+        _guard(b.bench_argv(sweep="n31", deadline_s=600, results="results/x"), ROOT)
+
+
+def test_the_builtin_plan_still_refuses_a_bench_that_differs_from_its_block(tmp_path):
+    plan = sweep.load_plan("n31")
+    b = next(b for b in sweep.expand(plan, plan.decisions(proposal=False)) if b.id == "small-fp16-tp1-short")
+    argv = _swap(b.bench_argv(sweep="n31", deadline_s=600, results="results/x"), "--concurrency", "1,4,16")
+    with pytest.raises(SystemExit, match="--concurrency is .*block small-fp16-tp1-short plans"):
+        _guard(argv, ROOT)
+
+
+@pytest.mark.parametrize("key", ["models", "spread_rule", "kaggle_hours"])
+def test_a_plan_with_an_open_owner_decision_is_refused_even_under_a_good_prereg(key, tmp_path):
+    raw = sup.filled_raw()
+    repo = sup.prereg_repo(tmp_path, raw=raw)
+    raw["prereg_sha256"] = hashlib.sha256((repo / "docs" / "prereg.md").read_bytes()).hexdigest()
+    raw["owner"][key] = "OWNER TO SET"
+    path = sup.write_plan(tmp_path, raw)
+    with pytest.raises(SystemExit, match=f"refusing a measured sweep run: the N3.1 plan has unfilled owner decisions: "
+                                         f"OD-[0-9ab]+ {key}"):
+        _measured(tmp_path, "--sweep", str(path), "--block", "small-fp16-tp1-short", repo=repo)
 
 
 def test_a_filled_plan_is_refused_while_the_n31_prereg_is_unfilled(tmp_path):
-    repo = sup.prereg_repo(tmp_path, (ROOT / "docs" / "prereg.md").read_text())   # no amendment 2
+    repo = sup.prereg_repo(tmp_path, sup.base_prereg())   # no amendment 2
     path = sup.write_plan(tmp_path, sup.filled_raw(repo))
     with pytest.raises(SystemExit, match="the N3.1 prereg is not filled"):
         _measured(tmp_path, "--sweep", str(path), "--block", "small-fp16-tp1-short", repo=repo)
@@ -353,15 +381,52 @@ def test_the_written_out_slots_are_the_guards():
     assert SLOTS == N31_SLOTS
 
 
-def test_the_draft_amendment_has_every_slot_and_each_is_owner_to_set():
-    slots = amendment_slots((ROOT / N31_DRAFT).read_text())
-    assert slots == dict.fromkeys(N31_SLOTS, "OWNER TO SET")
-
-
-def test_this_repos_prereg_stays_filled_for_other_nodes_and_refuses_n31_runs():
+def test_this_repos_prereg_is_filled_for_every_node_and_for_the_n31_sweep():
     assert prereg_unfilled(ROOT) == []
-    assert n31_prereg_unfilled(ROOT) == [(f"docs/prereg.md has no '{N31_AMENDMENT[3:]}' (the owner fills the draft, "
-                                         f"{N31_DRAFT}, first)")]
+    assert n31_prereg_unfilled(ROOT) == []
+
+
+def test_the_committed_amendment_2_is_exactly_the_builtin_plans_decisions_and_the_plan_pins_it():
+    plan = sweep.load_plan("n31")
+    text = (ROOT / "docs" / "prereg.md").read_text()
+    assert plan.raw["prereg_sha256"] == hashlib.sha256(text.encode()).hexdigest()
+    assert amendment_slots(text) == sweep.prereg_slots(plan, plan.decisions(proposal=False))
+    assert sweep.prereg_drift(plan, amendment_slots(text)) == []
+    assert text.count(N31_AMENDMENT + "\n") == 1
+
+
+def test_the_prereg_slots_are_the_guards_labels():
+    plan = sweep.load_plan("n31")
+    assert list(sweep.prereg_slots(plan, plan.decisions(proposal=False))) == list(SLOTS)
+
+
+@pytest.mark.parametrize("label", list(SLOTS))
+def test_a_prereg_slot_that_says_other_than_the_plan_refuses_the_run(label, tmp_path):
+    raw = sup.filled_raw()
+    repo = sup.prereg_repo(tmp_path, sup.prereg_text(raw, {label: "something else, 5%"}))
+    raw["prereg_sha256"] = hashlib.sha256((repo / "docs" / "prereg.md").read_bytes()).hexdigest()
+    path = sup.write_plan(tmp_path, raw)
+    with pytest.raises(SystemExit, match=rf"the plan's decisions are not the prereg's: amendment 2 slot '{label}' says"):
+        _measured(tmp_path, "--sweep", str(path), "--block", "small-fp16-tp1-short", repo=repo)
+
+
+@pytest.mark.parametrize("owner", [{"concurrency": [1, 4]}, {"repeats": 2},
+                                   {"spread_rule": {"base_pct": 5.0, "ttft_pct_high": 20.0, "high_from_concurrency": 16}},
+                                   {"rerun_failed": "once"}, {"precisions": ["fp16", "awq-int4"]}])
+def test_a_plan_whose_decisions_differ_from_the_committed_prereg_is_refused(owner, tmp_path):
+    raw = sup.filled_raw(small=False, **owner)
+    raw["prereg_sha256"] = hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
+    path = sup.write_plan(tmp_path, raw)
+    with pytest.raises(SystemExit, match="the plan's decisions are not the prereg's"):
+        _measured(tmp_path, "--sweep", str(path), "--block", "small-fp16-tp1-short")
+
+
+def test_the_spread_rule_slot_names_a_higher_ttft_threshold_when_one_is_set(tmp_path):
+    raw = sup.filled_raw(spread_rule={"base_pct": 5.0, "ttft_pct_high": 20.0, "high_from_concurrency": 16})
+    assert sup.slots_of(raw)["Spread rule"] == (
+        "5% for tokens/s at every concurrency level; TTFT 5% below concurrency 16 and 20% from concurrency 16 on, "
+        "the spread as in D-4 and D-6")
+    assert sup.slots_of(sup.filled_raw(rerun_failed="once"))["Re-run rule"].startswith("once: ")
 
 
 def test_a_filled_amendment_passes(tmp_path):
@@ -370,7 +435,7 @@ def test_a_filled_amendment_passes(tmp_path):
 
 @pytest.mark.parametrize("label", list(SLOTS))
 def test_each_missing_slot_refuses_n31_runs(label, tmp_path):
-    text = (ROOT / "docs" / "prereg.md").read_text() + "\n" + sup.amendment()
+    text = sup.prereg_text()
     text = "\n".join(ln for ln in text.splitlines() if not ln.startswith(f"- **{label}**:")) + "\n"
     assert n31_prereg_unfilled(sup.prereg_repo(tmp_path, text)) == [
         f"amendment 2 has no '{label}' slot ({SLOTS[label]})"]
@@ -379,21 +444,21 @@ def test_each_missing_slot_refuses_n31_runs(label, tmp_path):
 @pytest.mark.parametrize("label", list(SLOTS))
 def test_each_slot_left_owner_to_set_refuses_n31_runs(label, tmp_path):
     body = sup.amendment({label: "OWNER TO SET"})
-    repo = sup.prereg_repo(tmp_path, (ROOT / "docs" / "prereg.md").read_text() + "\n" + body)
+    repo = sup.prereg_repo(tmp_path, sup.base_prereg() + "\n" + body)
     assert n31_prereg_unfilled(repo) == ["OWNER TO SET"]     # the base guard sees the new placeholder kind first
 
 
 @pytest.mark.parametrize("label", list(SLOTS))
 def test_each_empty_slot_refuses_n31_runs(label, tmp_path):
     body = sup.amendment({label: ""})
-    repo = sup.prereg_repo(tmp_path, (ROOT / "docs" / "prereg.md").read_text() + "\n" + body)
+    repo = sup.prereg_repo(tmp_path, sup.base_prereg() + "\n" + body)
     assert n31_prereg_unfilled(repo) == [f"amendment 2 slot '{label}' ({SLOTS[label]}) is empty"]
 
 
 @pytest.mark.parametrize("value", ["[X]", "TBD", "TODO", "<N>", "{value}", "XX%", "____", "(date)", "OWNER TO SET", ""])
 def test_every_placeholder_kind_in_a_slot_refuses_n31_runs(value, tmp_path):
     body = sup.amendment({"Spread rule": value})
-    repo = sup.prereg_repo(tmp_path, (ROOT / "docs" / "prereg.md").read_text() + "\n" + body)
+    repo = sup.prereg_repo(tmp_path, sup.base_prereg() + "\n" + body)
     assert n31_prereg_unfilled(repo)
 
 
@@ -403,7 +468,7 @@ def test_a_slot_is_read_only_inside_amendment_2(tmp_path):
     outside = "\n".join(f"- **{lb}**: filled outside" for lb in labels)
     body = sup.amendment()
     body = "\n".join(ln for ln in body.splitlines() if not ln.startswith(f"- **{labels[0]}**:")) + "\n"
-    text = (ROOT / "docs" / "prereg.md").read_text() + "\n" + outside + "\n\n" + body + "\n## Later section\n" \
+    text = sup.base_prereg() + "\n" + outside + "\n\n" + body + "\n## Later section\n" \
         + f"- **{labels[0]}**: filled after\n"
     assert n31_prereg_unfilled(sup.prereg_repo(tmp_path, text)) == [
         f"amendment 2 has no '{labels[0]}' slot ({N31_SLOTS[labels[0]]})"]

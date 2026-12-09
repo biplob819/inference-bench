@@ -52,9 +52,9 @@ def _session_run(tmp: Path, env: dict[str, str] | None = None, key: str = "good"
     for name in ENV_KEYS:
         mp.setenv(name, os.environ.get(name, "unset-by-test"))
     try:
-        prereg = ((ROOT / "docs" / "prereg.md").read_text() + "\n" + sup.amendment()).encode()
         raw = sup.filled_raw(precisions=[], tp_comparison={"model": "mid", "precision": "awq-int4"},
                              cells={"grid": ["short"], "extra": [], "extra_precision": "fp16", "extra_roles": []})
+        prereg = sup.prereg_text(raw).encode()
         raw["prereg_sha256"] = hashlib.sha256(prereg).hexdigest()
         raw["kaggle"]["session_cap_h"] = 9.0
         path = sup.write_plan(tmp, raw)
@@ -182,10 +182,12 @@ def test_the_cli_lands_and_returns_nonzero_on_a_refusal(good, tmp_path, capsys, 
 # ---------------------------------------------------------------- refusals: the plan and the session
 
 def test_a_plan_with_open_owner_decisions_cannot_land(good, tmp_path):
-    builtin = sweep_land.land_sweep(good["zip"], _clone_origin(good, tmp_path), good["session"].id,
-                                    plan=sweep.load_plan("n31"))
-    assert len(builtin.problems) == 1 and builtin.problems[0].startswith("the plan cannot land a session: ")
-    assert "OD-1 models" in builtin.problems[0]
+    raw = sweep.load_plan("n31").raw
+    (tmp_path / "p").mkdir()
+    open_plan = sweep.load_plan(sup.write_plan(tmp_path / "p", dict(raw, owner={**raw["owner"], "models": "OWNER TO SET"})))
+    res = sweep_land.land_sweep(good["zip"], _clone_origin(good, tmp_path), good["session"].id, plan=open_plan)
+    assert len(res.problems) == 1 and res.problems[0].startswith("the plan cannot land a session: ")
+    assert "OD-1 models" in res.problems[0]
 
 
 def test_a_tag_that_moved_is_refused(good, tmp_path):

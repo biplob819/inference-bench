@@ -1,8 +1,9 @@
 """Prereg guard: no measured (non-simulated) run while docs/prereg.md has an unfilled threshold.
 
 N3.1 adds a second guard for sweep runs: docs/prereg.md must hold amendment 2 (the N3.1 sweep) with every one of its
-slots filled. Until the owner fills them, the amendment lives in docs/prereg-n31-draft.md with each slot OWNER TO SET,
-so docs/prereg.md stays filled for every other node.
+slots filled. Until the owner answered (2026-12-09, D-10) the amendment lived in a draft with each slot OWNER TO SET,
+so docs/prereg.md stayed filled for every other node. `ibench bench --sweep` also refuses unless each slot is
+exactly what the sweep plan's decisions say (ibench.sweep.prereg_slots).
 """
 from __future__ import annotations
 
@@ -13,7 +14,6 @@ PLACEHOLDER = re.compile(r"\[[^\]\n]{0,15}\](?!\()|<[A-Za-z?]+>|\{[A-Za-z?]+\}|\
                          r"|\bOWNER TO SET\b")
 
 N31_AMENDMENT = "## Amendment 2: the N3.1 sweep"
-N31_DRAFT = Path("docs") / "prereg-n31-draft.md"
 # Every slot amendment 2 must fill, by its bold label, with the owner decision it records (spec, "Owner decisions").
 N31_SLOTS = {"Models": "OD-1", "Precisions": "OD-2", "Concurrency levels": "OD-3", "Repeats": "OD-4a",
              "Spread rule": "OD-4b", "Speculative decoding": "OD-5", "Re-run rule": "OD-6", "Workload cells": "OD-7",
@@ -50,7 +50,7 @@ def n31_prereg_unfilled(repo_root: Path) -> list[str]:
     text = (repo_root / "docs" / "prereg.md").read_text(encoding="utf-8")
     slots = amendment_slots(text)
     if slots is None:
-        return [f"docs/prereg.md has no '{N31_AMENDMENT[3:]}' (the owner fills the draft, {N31_DRAFT}, first)"]
+        return [f"docs/prereg.md has no '{N31_AMENDMENT[3:]}' (write it from the owner's decisions: ibench sweep prereg)"]
     out = []
     for label, od in N31_SLOTS.items():
         value = slots.get(label)

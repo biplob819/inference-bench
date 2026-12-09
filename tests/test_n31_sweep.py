@@ -2,6 +2,7 @@
 Kaggle session packing and per-session manifests. CPU only; nothing here starts an engine."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import math
@@ -36,15 +37,46 @@ def _proposal_blocks():
 
 # ---------------------------------------------------------------- owner slots stay OWNER TO SET (OD-1..OD-10)
 
-def test_every_owner_decision_is_owner_to_set_until_the_owner_answers():
+# The owner's answers of 2026-12-09 (D-10), written out (L-11): the plan must hold exactly these.
+D10 = {
+    "models": {"small": "qwen2.5-0.5b", "mid": "qwen2.5-1.5b", "large": "qwen2.5-7b"},
+    "precisions": ["fp16", "awq-int4", "gptq-int4", "gptq-int8"],
+    "concurrency": [1, 4, 16, 64],
+    "repeats": 3,
+    "spread_rule": {"base_pct": 5.0, "ttft_pct_high": None, "high_from_concurrency": None},
+    "spec_decode": {"target": "mid", "precision": "fp16", "cell": "short", "methods": [
+        {"method": "ngram", "num_speculative_tokens": 4, "prompt_lookup_max": 4, "prompt_lookup_min": 2},
+        {"method": "draft_model", "draft": "small", "num_speculative_tokens": 4}]},
+    "rerun_failed": "none",
+    "cells": {"grid": ["short"], "extra": ["medium", "long"], "extra_precision": "fp16", "extra_roles": ["small", "mid"]},
+    "tp_comparison": {"model": "large", "precision": "awq-int4"},
+    "prefix_cache": {"model": "mid", "precision": "fp16", "cell": "shared-system-prompt"},
+    "kaggle_hours": {"max_h": 20, "from": "2026-12-12"},
+}
+
+
+def test_the_plan_holds_the_owners_answers_and_pins_the_committed_prereg():
     plan = sweep.load_plan("n31")
-    assert set(plan.raw["owner"]) == set(OWNER_KEYS)
-    assert all(v == OWNER_TO_SET for v in plan.raw["owner"].values())
-    assert plan.raw["prereg_sha256"] == OWNER_TO_SET
-    assert plan.unfilled() == [f"{od} {k}" for k, od in OWNER_KEYS.items()] + [
-        "prereg_sha256 (sha256 of docs/prereg.md with amendment 2)"]
-    with pytest.raises(PlanError, match="unfilled owner decisions"):
-        plan.decisions(proposal=False)
+    assert set(D10) == set(OWNER_KEYS)
+    assert plan.raw["owner"] == D10
+    assert plan.unfilled() == []
+    assert plan.decisions(proposal=False) == D10
+    assert plan.raw["prereg_sha256"] == hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
+
+
+def test_the_owner_chose_the_proposal_and_it_fits_the_owners_kaggle_hours():
+    plan = sweep.load_plan("n31")
+    assert plan.raw["proposal"] == D10
+    _, _, ss, _ = sweep.plan_sessions(plan, ROOT, False)
+    assert len(ss) == 5 and sum(s.estimate_h for s in ss) <= D10["kaggle_hours"]["max_h"]
+    assert "OD-10 allows up to 20 h from 2026-12-12: fits" in sweep.summary(plan, ROOT, False)
+
+
+def test_an_owner_slot_left_open_still_refuses(tmp_path):
+    raw = sup.filled_raw()
+    raw["owner"]["repeats"] = OWNER_TO_SET
+    with pytest.raises(PlanError, match="unfilled owner decisions: OD-4a repeats"):
+        sup.load(raw, tmp_path).decisions(proposal=False)
 
 
 def test_the_proposal_answers_every_owner_decision():

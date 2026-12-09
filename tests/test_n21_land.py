@@ -40,7 +40,7 @@ def repo(tmp_path):
     r = tmp_path / "repo"
     (r / "docs").mkdir(parents=True)
     (r / "docs" / "compute-log.md").write_text(LOG_HEADER)
-    (r / "docs" / "prereg.md").write_text((ROOT / "docs" / "prereg.md").read_text())
+    (r / "docs" / "prereg.md").write_bytes(maker.n21_prereg())         # the prereg N2.1 ran under
     return r
 
 

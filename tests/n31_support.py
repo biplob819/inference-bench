@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -14,21 +15,39 @@ ROOT = Path(__file__).resolve().parents[1]
 PLAN = ROOT / "src" / "ibench" / "sweeps" / "n31.yaml"
 
 
-def amendment(values: dict[str, str] | None = None) -> str:
-    """Amendment 2 with every slot filled (stand-in values that name no real decision), or the given values."""
-    values = values or {}
+def base_prereg() -> str:
+    """This repo's prereg up to (not including) amendment 2: the text a test adds its own amendment 2 to."""
+    text = (ROOT / "docs" / "prereg.md").read_text()
+    cut = text.find("\n" + N31_AMENDMENT + "\n")
+    return text if cut < 0 else text[:cut].rstrip("\n") + "\n"
+
+
+def slots_of(raw: dict) -> dict[str, str]:
+    """Amendment 2's slots as the given plan's owner decisions write them (sweep.prereg_slots)."""
+    with tempfile.TemporaryDirectory() as d:
+        plan = load(raw, Path(d))
+    return sweep.prereg_slots(plan, raw["owner"])
+
+
+def amendment(values: dict[str, str] | None = None, raw: dict | None = None) -> str:
+    """Amendment 2 with every slot as the plan `raw` (default: filled_raw()) writes it, or the given values."""
+    slots = {**slots_of(raw if raw is not None else filled_raw()), **(values or {})}
     lines = [N31_AMENDMENT, ""]
-    lines += [f"- **{label}**: {values.get(label, f'test value for {od}, 5% where a number is needed')}"
-              for label, od in N31_SLOTS.items()]
+    lines += [f"- **{label}**: {slots[label]}" for label in N31_SLOTS]
     return "\n".join(lines) + "\n"
 
 
-def prereg_repo(tmp_path: Path, text: str | None = None) -> Path:
-    """A repo root whose docs/prereg.md is this repo's prereg plus a filled amendment 2 (or the given text)."""
+def prereg_text(raw: dict | None = None, values: dict[str, str] | None = None) -> str:
+    """A prereg whose amendment 2 is what the plan `raw` says (the shape `ibench bench --sweep` accepts)."""
+    return base_prereg() + "\n" + amendment(values, raw)
+
+
+def prereg_repo(tmp_path: Path, text: str | None = None, raw: dict | None = None) -> Path:
+    """A repo root whose docs/prereg.md is this repo's prereg with amendment 2 as the plan `raw` writes it (default:
+    filled_raw()), or the given text."""
     repo = tmp_path / "repo"
     (repo / "docs").mkdir(parents=True, exist_ok=True)
-    body = (ROOT / "docs" / "prereg.md").read_text() + "\n" + amendment() if text is None else text
-    (repo / "docs" / "prereg.md").write_text(body)
+    (repo / "docs" / "prereg.md").write_text(prereg_text(raw) if text is None else text)
     return repo
 
 

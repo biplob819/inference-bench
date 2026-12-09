@@ -18,7 +18,7 @@ from . import __version__, gpu, loadgen
 from .land import land, render
 from .loadgen import ApiKeyError, StopRule, check_api_key, closed_loop, is_mock_endpoint, run_open_loop
 from .mock_server import MockConfig, MockServer, ProcessMockServer
-from .prereg import n31_prereg_unfilled, prereg_unfilled
+from .prereg import N31_AMENDMENT, amendment_slots, n31_prereg_unfilled, prereg_unfilled
 from .results import WARMUP_REPEAT, build, config_hash, write_raw
 from .schema import SCHEMA_VERSION
 from .server import (
@@ -172,7 +172,8 @@ def _parser() -> argparse.ArgumentParser:
                     help="where to land: results (empty), or results/<name> for a second session next to the first (D-8)")
 
     sw = sub.add_parser("sweep", help="the N3.1 sweep plan: sessions and estimates, manifests, notebooks, report")
-    sw.add_argument("action", choices=("plan", "manifest", "notebooks", "report"))
+    sw.add_argument("action", choices=("plan", "manifest", "notebooks", "report", "prereg"),
+                    help="prereg: print amendment 2's slots as the plan's decisions write them")
     sw.add_argument("--plan", default="n31", help="a built-in plan name or a plan file")
     sw.add_argument("--session", help="manifest: the session to print (s1, s2, ...)")
     sw.add_argument("--proposal", action="store_true",
@@ -335,7 +336,7 @@ def speculative_problem(spec_decode: str, config: str | None, tp: int) -> str | 
 def _refuse_unplanned_measured(args: argparse.Namespace) -> None:
     """A measured vLLM bench with an N3.1 configuration runs only as a block of a filled sweep plan, under a filled
     N3.1 prereg amendment, with exactly the block's settings (N3.1)."""
-    from .sweep import PlanError, check_bench_against_block, load_plan
+    from .sweep import PlanError, check_bench_against_block, load_plan, prereg_drift
 
     features = [k for k, on in N31_FEATURES.items() if on(args)]
     if features and not args.sweep:
@@ -356,6 +357,9 @@ def _refuse_unplanned_measured(args: argparse.Namespace) -> None:
     if sha != plan.raw["prereg_sha256"]:
         raise SystemExit(f"refusing a measured sweep run: docs/prereg.md sha256 {sha[:12]}... is not the plan's "
                          f"prereg_sha256 {str(plan.raw['prereg_sha256'])[:12]}...")
+    differs = prereg_drift(plan, amendment_slots(prereg.decode("utf-8")) or {})
+    if differs:
+        raise SystemExit(f"refusing a measured sweep run: the plan's decisions are not the prereg's: {'; '.join(differs)}")
     drift = check_bench_against_block(args, plan, args.block)
     if drift:
         raise SystemExit(f"refusing a measured sweep run: the bench differs from its block: {'; '.join(drift)}")
@@ -531,6 +535,13 @@ def _sweep(args: argparse.Namespace) -> int:
         plan = sweep.load_plan(args.plan)
         if args.action == "plan":
             print(sweep.summary(plan, args.repo_root, args.proposal))
+            return 0
+        if args.action == "prereg":
+            open_ = [u for u in plan.unfilled() if not u.startswith("prereg_sha256")]   # the sha comes after
+            if open_ and not args.proposal:
+                raise sweep.PlanError(f"the N3.1 plan has unfilled owner decisions: {', '.join(open_)}")
+            slots = sweep.prereg_slots(plan, plan.raw["proposal" if args.proposal else "owner"])
+            print("\n".join([N31_AMENDMENT, "", *(f"- **{k}**: {v}" for k, v in slots.items())]))
             return 0
         if args.action == "manifest":
             _, _, ss, _ = sweep.plan_sessions(plan, args.repo_root, args.proposal)

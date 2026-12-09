@@ -14,8 +14,9 @@ outlives --timeout (its whole process group is killed).
 The copy runs on this checkout's .venv with PYTHONPATH pointing at the copy's src/, so the copy's code is what is
 imported (subprocesses inherit it). Breaks of the notebook templates re-render the copy's committed notebooks, and
 the byte-for-byte test is then deselected: the notebook's behaviour must be what fails. Breaks of landing and report
-code reuse one session zip made by the unbroken code (IBENCH_N31_SESSION_CACHE, made by the baseline). A lock keeps
-two runs from sharing a work folder. Results: <work>/mutations.tsv.
+code reuse one session zip made by the unbroken code (IBENCH_N31_SESSION_CACHE, made by the baseline). Nothing in
+the copy writes bytecode: a break that keeps a file's size, written in the same second as the last restore, would
+otherwise load the stale .pyc. A lock keeps two runs from sharing a work folder. Results: <work>/mutations.tsv.
 """
 from __future__ import annotations
 
@@ -109,8 +110,8 @@ def breaks() -> list[Break]:
     # ---- the N3.1 prereg guard (ibench.prereg)
     add(_b("P-owner-to-set-kind", PREREG, r'r"|\bOWNER TO SET\b")', r'r"|\bNEVER-MATCHES\b")', BENCH, N21_CLAIMS, SWEEP))
     add(_b("P-amendment-absent", PREREG,
-           "        return [f\"docs/prereg.md has no '{N31_AMENDMENT[3:]}' (the owner fills the draft, {N31_DRAFT}, "
-           "first)\"]", "        return []", BENCH))
+           "        return [f\"docs/prereg.md has no '{N31_AMENDMENT[3:]}' (write it from the owner's decisions: "
+           "ibench sweep prereg)\"]", "        return []", BENCH))
     add(_b("P-slot-missing", PREREG, "            out.append(f\"amendment 2 has no '{label}' slot ({od})\")",
            "            pass", BENCH))
     add(_b("P-slot-empty", PREREG, "            out.append(f\"amendment 2 slot '{label}' ({od}) is empty\")",
@@ -134,6 +135,16 @@ def breaks() -> list[Break]:
     add(_b("C-prereg-sha", CLI, '    if sha != plan.raw["prereg_sha256"]:', "    if False:", BENCH))
     add(_b("C-drift", CLI, "    drift = check_bench_against_block(args, plan, args.block)\n    if drift:",
            "    drift = check_bench_against_block(args, plan, args.block)\n    if False:", BENCH))
+    add(_b("C-prereg-drift", CLI, "    if differs:\n        raise SystemExit(f\"refusing a measured sweep run: the plan's",
+           "    if False:\n        raise SystemExit(f\"refusing a measured sweep run: the plan's", BENCH))
+    drift = "            for label, text in want.items() if slots.get(label) != text]"
+    for label in SLOT_LABELS:
+        add(_b(f"W-prereg-slot-{label.lower().replace(' ', '-')}", SWP, drift,
+               drift.replace("if slots.get", f'if label != "{label}" and slots.get'), BENCH))
+    add(_b("W-prereg-high-ttft", SWP,
+           '    if rule.get("ttft_pct_high") is not None and rule.get("high_from_concurrency") is not None:',
+           "    if False:", BENCH))
+    add(_b("W-prereg-no-precisions", SWP, ' or "none on the grid (only the comparison blocks run)",', ",", LAND))
     add(_b("C-measured-only", CLI, "    if not simulated:\n        _refuse_unplanned_measured(args)",
            "    if False:\n        _refuse_unplanned_measured(args)", BENCH))
     add(_b("C-sweep-block-pair", CLI, "    if bool(args.sweep) != bool(args.block):", "    if False:", BENCH))
@@ -419,7 +430,8 @@ def _copy_tree(work: Path) -> Path:
 
 def _pytest(tree: Path, work: Path, tests: tuple[str, ...], cache: bool, deselect: str | None,
             timeout: int) -> tuple[str, float, str]:
-    env = {**os.environ, "PYTHONPATH": str(tree / "src"), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+    env = {**os.environ, "PYTHONPATH": str(tree / "src"), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+           "PYTHONDONTWRITEBYTECODE": "1"}       # a same-size break written in the same second would load stale .pyc
     env.pop("IBENCH_N31_SESSION_CACHE", None)
     if cache:
         env["IBENCH_N31_SESSION_CACHE"] = str(work / "cache")
@@ -447,9 +459,9 @@ def _pytest(tree: Path, work: Path, tests: tuple[str, ...], cache: bool, deselec
 
 
 def _rerender(tree: Path) -> None:
-    env = {**os.environ, "PYTHONPATH": str(tree / "src")}
-    subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-m", "ibench.cli", "sweep", "notebooks", "--proposal",
-                    "--repo-root", str(tree)], cwd=tree, env=env, check=True, capture_output=True)
+    env = {**os.environ, "PYTHONPATH": str(tree / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
+    subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-m", "ibench.cli", "sweep", "notebooks", "--repo-root",
+                    str(tree)], cwd=tree, env=env, check=True, capture_output=True)
 
 
 def check(items: list[Break]) -> list[str]:

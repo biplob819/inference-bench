@@ -192,7 +192,9 @@ def test_the_cli_writes_the_report_files_for_a_filled_plan_and_refuses_an_open_o
     assert cli.main(["sweep", "report", "--plan", str(path), "--repo-root", str(tmp_path), "--out", str(out)]) == 0
     rep = json.loads((out / "report.json").read_text())
     assert rep["counts"]["MISSING"] == rep["planned_cells"] and (out / "report.md").is_file()
+    (tmp_path / "open").mkdir()
+    open_plan = sup.write_plan(tmp_path / "open", dict(raw, owner={**raw["owner"], "cells": "OWNER TO SET"}))
     with pytest.raises(SystemExit, match="unfilled owner decisions"):
-        cli.main(["sweep", "report", "--repo-root", str(ROOT), "--out", str(tmp_path / "o2")])
+        cli.main(["sweep", "report", "--plan", str(open_plan), "--repo-root", str(tmp_path), "--out", str(tmp_path / "o2")])
     assert cli.main(["sweep", "report", "--proposal", "--repo-root", str(ROOT), "--out", str(tmp_path / "o3")]) == 0
     assert json.loads((tmp_path / "o3" / "report.json").read_text())["source"] == "proposal"
