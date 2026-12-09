@@ -234,6 +234,15 @@ def test_a_failed_block_is_recorded_and_the_next_block_still_runs(tmp_path):
     assert ns["BLOCKS"][second]["failed_step"] is None
 
 
+def test_a_failed_build_skips_that_blocks_spread(tmp_path):
+    cs = _committed("s1")
+    ns = ses.namespace(cs, tmp_path)
+    first, second = (b["id"] for b in ns["MANIFEST"]["blocks"][:2])
+    steps = [st for st, _ in _block_calls(ns, cs, fail=f"build:{first}")]
+    assert steps[:3] == [f"bench:{first}", f"build:{first}", f"bench:{second}"]
+    assert ns["BLOCKS"][first]["failed_step"] == f"build:{first}"
+
+
 def test_a_block_that_cannot_finish_inside_the_session_limit_is_skipped_and_recorded(tmp_path):
     cs = _committed("s1")
     ns = ses.namespace(cs, tmp_path)

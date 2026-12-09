@@ -433,3 +433,25 @@ def test_the_bench_args_of_a_filled_plans_block_match_it_exactly(tmp_path):
     for b in sweep.expand(plan, raw["owner"]):
         args = cli._parser().parse_args(["bench", *b.bench_argv(sweep="x", deadline_s=60, results="r")])
         assert sweep.check_bench_against_block(args, plan, b.id) == []
+
+
+def test_the_drift_check_names_the_engine_when_it_is_not_vllm(tmp_path):
+    # ibench bench only reaches this check for --engine vllm; the check itself still holds the engine to the plan
+    raw = sup.filled_raw()
+    plan = sup.load(raw, tmp_path)
+    b = sweep.expand(plan, raw["owner"])[0]
+    args = cli._parser().parse_args(["bench", *b.bench_argv(sweep="x", deadline_s=60, results="r")])
+    args.engine = "mock"
+    assert any(d.startswith("--engine is 'mock'") for d in sweep.check_bench_against_block(args, plan, b.id))
+
+
+def test_a_workload_cell_name_that_is_not_a_safe_folder_name_is_refused(tmp_path):
+    # block ids become folder names under results/; a cell name from the workload file is the one free part
+    text = (ROOT / "src" / "ibench" / "workloads" / "v1.yaml").read_text().replace(
+        "  - {name: short,", "  - {name: Short_X, prompt_tokens: 128, output_tokens: 128}\n  - {name: short,")
+    (tmp_path / "w.yaml").write_text(text)
+    raw = sup.filled_raw(cells={"grid": ["Short_X"]})
+    raw["run_shape"]["workload"] = str(tmp_path / "w.yaml")
+    plan = sup.load(raw, tmp_path)
+    with pytest.raises(sweep.PlanError, match="block id .*Short_X.* is not a safe folder name"):
+        sweep.expand(plan, raw["owner"])

@@ -49,7 +49,7 @@ def _unfilled(value: object) -> bool:
     if value is None:
         return True
     if isinstance(value, str):
-        return not value.strip() or OWNER_TO_SET in value or bool(PLACEHOLDER.search(value))
+        return not value.strip() or bool(PLACEHOLDER.search(value))     # PLACEHOLDER matches OWNER TO SET too
     return False
 
 

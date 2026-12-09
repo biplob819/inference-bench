@@ -396,6 +396,8 @@ BREAKS = [
     ("wrong model", _each_run("model", "other/model"), "model"),
     ("wrong provider", _each_run("provider", "local"), "provider"),
     ("prefix cache on", _each_run("prefix_cache", True), "prefix_cache"),
+    ("every run decoded speculatively", _each_run("speculative_config", '{"method":"ngram"}'), "speculative_config"),
+    ("one run decoded speculatively", _one_run("speculative_config", '{"method":"ngram"}'), "speculative_config"),
     ("no engine version", _each_run("engine_version", ""), "engine_version"),
     ("engine version unknown", _each_run("engine_version", "unknown"), "engine_version"),
     ("no gpu", _each_run("gpu_name", "none"), "gpu_name"),

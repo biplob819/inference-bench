@@ -237,6 +237,10 @@ def test_session_blocks_must_be_exactly_this_sessions_blocks(good, tmp_path):
     res2, _ = _land(good, tmp_path / "2", lambda e: _json_edit(
         e, "results/session.json", lambda s: s["blocks"][first].pop("skipped")))
     assert any(f"blocks.{first} must have" in p for p in res2.problems)
+    (tmp_path / "3").mkdir()
+    res3, _ = _land(good, tmp_path / "3", lambda e: _json_edit(
+        e, "results/session.json", lambda s: s["blocks"].__setitem__("other-block", s["blocks"][first])))
+    assert any("blocks must name exactly this session's blocks" in p for p in res3.problems), res3.problems
 
 
 @pytest.mark.parametrize("key", BLOCK_KEYS)
@@ -536,6 +540,14 @@ def test_a_block_stopped_early_lands_as_partial_and_a_failed_one_as_missing(stop
         == {"landed"}
     marker = json.loads((repo / "results" / f"n31-{stopped['session'].id}" / "partial.json").read_text())
     assert marker["blocks"] == res.blocks
+
+
+def test_a_block_whose_bench_record_says_stopped_is_partial_even_if_session_json_says_it_did_not_fail(
+        stopped, tmp_path):
+    bid = "mid-awq-int4-tp2-short"
+    res, _ = _land(stopped, tmp_path, lambda e: _json_edit(e, "results/session.json", lambda s: s["blocks"][bid].update(
+        failed_step=None, error=None, exit={"bench": 0, "build": 0, "spread": 0})))
+    assert res.blocks[bid] == "partial", sweep_land.render(res)
 
 
 def test_a_session_with_no_block_results_has_nothing_to_land(good, tmp_path):
