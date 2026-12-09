@@ -61,6 +61,17 @@ contract test skips until the sessions land.
   that head (`make_land_fixtures.n21_prereg`) instead of the whole file. Notebooks re-rendered (no draft banner,
   `source: owner decisions`). `ibench sweep plan`: 21 blocks, 5 sessions, 16.39 h, "OD-10 allows up to 20 h from
   2026-12-12: fits".
+- 2026-12-09: break check after D-10, with breaks added for the new guard (C-prereg-drift, one W-prereg-slot break per
+  slot, W-prereg-high-ttft, W-prereg-no-precisions). Pass 4: 237 breaks, 235 caught, 2 survived. C-plan-decisions
+  survived because the test that caught it (the built-in plan refusing) no longer applies; a test now gives an open
+  owner slot under a good prereg (3 cases). N-probe-two-gpus survived only because of the break-check script: the
+  break keeps the file's size, and written in the same second as the last restore, Python loaded the stale .pyc
+  (it was caught when rerun alone). A stale .pyc could also carry a break into the next run and make a later
+  break look caught. The script now writes no bytecode in its scratch tree (PYTHONDONTWRITEBYTECODE). Pass 6 at
+  3412664: 237 breaks, 237 caught, 0 survived, 0 errors, 0 timeouts (baseline green in 166 s).
+- 2026-12-09: gates at 3412664: full suite `1087 passed, 1 skipped` (exit 0; the skip is the IB-03 contract test,
+  waiting for the sessions), `ruff check .` clean (exit 0), `node_converge.py N3.1` RESULT: PASS (0 failing gates; exit 0; proofs SKIP, no
+  green row).
 
 ## Owner decisions
 Answered 2026-12-09: D-10 (the owner's words) and spec.md, "Owner decisions" (the options as shown).
