@@ -184,6 +184,8 @@ def _parser() -> argparse.ArgumentParser:
                          "session, refuse if the landed hours plus its worst case would pass the owner's hours (OD-10)")
     sw.add_argument("--plan", default="n31", help="a built-in plan name or a plan file")
     sw.add_argument("--session", help="manifest: the session to print (s1, s2, ...)")
+    sw.add_argument("--running", default="", help="budget: sessions running now, not landed (comma list); each one's "
+                                                   "worst case counts against the owner's hours")
     sw.add_argument("--proposal", action="store_true",
                     help="use the builder's proposal for the open owner decisions (a draft; never a measured run)")
     sw.add_argument("--check", action="store_true", help="notebooks: fail if a committed notebook differs; write nothing")
@@ -597,17 +599,32 @@ def _sweep_budget(plan, args: argparse.Namespace) -> int:
         landed.append(s.id)
     worst = sweep_notebook.worst_case_h(plan, match[0])
     od = plan.owner_keys["kaggle_hours"]
-    print(f"{used:.2f} h landed ({', '.join(landed) or 'none'}); {args.session} worst case {worst:.2f} h, expected "
-          f"{match[0].estimate_h:.2f} h; total {used + worst:.2f} h of {limit:g} h ({od})")
+    running = [r for r in args.running.split(",") if r.strip()]
+    by_id = {s.id: s for s in ss}
+    bad = [r for r in running if r not in by_id]
+    if bad:
+        raise SystemExit(f"--running {bad} is not one of {list(by_id)}")
+    others = 0.0
+    for r in running:
+        if r in landed:
+            problems.append(f"--running {r} has already landed (its hours are counted as landed)")
+            continue
+        w = sweep_notebook.worst_case_h(plan, by_id[r])
+        others += w
+        print(f"running {r} worst case {w:.2f} h (counted until it lands)")
+    safety = float(plan.raw["estimate"]["safety_factor"])
+    print(f"{used:.2f} h landed ({', '.join(landed) or 'none'}); {args.session} worst case {worst:.2f} h, estimate "
+          f"{match[0].estimate_h:.2f} h (safety included), expected {match[0].estimate_h / safety:.2f} h; total "
+          f"{used + others + worst:.2f} h of {limit:g} h ({od})")
     if plan.engine == "sglang":
         print(f"also by hand (the D-14 rule): `kaggle quota` must show at least {worst + 0.5:.2f} h left after the "
-              "worst-case remainder of every session still running")
+              "worst-case remainder of every session still running, in any repo")
     if args.session in landed:
         problems.append(f"{args.session} has already landed")
     if problems:
         print("STOP: " + "; ".join(problems))
         return 1
-    if used + worst > limit:
+    if used + others + worst > limit:
         print(f"STOP: ask the owner before running {args.session}: its worst case would pass the owner's {limit:g} h")
         return 1
     print(f"OK: {args.session} fits the owner's {limit:g} h even if every step uses its whole budget")

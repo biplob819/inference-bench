@@ -88,6 +88,35 @@ def test_an_attention_backend_other_than_the_commands_is_refused():
         sweep.expand(sweep.Plan(raw, "x", plan.models), raw["owner"])
 
 
+# Written out, not read from ibench.sweep, so dropping a key there fails its case here (L-11).
+N41_OWNER = {"hardware": "OD-1", "engine_version": "OD-3", "models": "OD-4", "precisions": "OD-4",
+             "attention_backend": "OD-5", "spec_decode": "OD-6", "spread_rule": "OD-7", "rerun_failed": "OD-8",
+             "concurrency": "OD-9", "repeats": "OD-9", "cells": "OD-9", "tp_comparison": "OD-10",
+             "prefix_cache": "OD-10", "kaggle_hours": "OD-11"}
+
+
+def test_the_written_out_owner_keys_are_the_modules():
+    assert sweep.N41_OWNER_KEYS == N41_OWNER
+
+
+@pytest.mark.parametrize("key", list(N41_OWNER))
+def test_each_n41_owner_decision_left_open_refuses_the_plan(key):
+    plan = sweep.load_plan("n41")
+    raw = json.loads(json.dumps(plan.raw))
+    raw["owner"][key] = "OWNER TO SET"
+    with pytest.raises(sweep.PlanError, match=f"{N41_OWNER[key]} {key}"):
+        sweep.Plan(raw, "x", plan.models).decisions(proposal=False)
+
+
+def test_a_block_n31_never_measured_is_refused_not_guessed():
+    plan = sweep.load_plan("n41")
+    raw = json.loads(json.dumps(plan.raw))
+    raw["owner"]["tp_comparison"] = {"model": "mid", "precision": "awq-int4"}        # mid AWQ at TP 2: not in N3.1
+    bad = sweep.Plan(raw, plan.path, plan.models)
+    with pytest.raises(sweep.PlanError, match="mid-awq-int4-tp2-short: no measured minutes"):
+        sweep.plan_sessions(bad, ROOT, proposal=False)
+
+
 def test_the_speculative_blocks_carry_sglangs_config_and_keep_n31s_block_ids():
     _, _, blocks, _, _ = _plan()
     sd = {b.id: b for b in blocks if b.spec_decode != "off"}
@@ -157,6 +186,8 @@ def test_the_budget_check_counts_landed_n41_hours_against_od11(tmp_path, capsys)
     assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[0].id, "--repo-root", str(ROOT)]) == 0
     out = capsys.readouterr().out
     assert "0.00 h landed (none)" in out and "of 20.07 h (OD-11)" in out and "kaggle quota" in out
+    assert f"estimate {ss[0].estimate_h:.2f} h (safety included), expected {ss[0].estimate_h / 1.5:.2f} h" in out
+    assert "expected 2.35 h" not in out                     # the with-safety estimate is never called expected
     (tmp_path / "results" / f"n41-{ss[0].id}").mkdir(parents=True)
     (tmp_path / "results" / f"n41-{ss[0].id}" / "session.json").write_text(json.dumps({"session_hours": 19.9}))
     import shutil
@@ -164,6 +195,24 @@ def test_the_budget_check_counts_landed_n41_hours_against_od11(tmp_path, capsys)
                     ignore=shutil.ignore_patterns("n41-*"))
     assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[1].id, "--repo-root", str(tmp_path)]) == 1
     assert "STOP: ask the owner" in capsys.readouterr().out
+
+
+def test_a_session_started_while_another_runs_counts_the_others_worst_case(capsys):
+    """Two sessions at once: the 20.07 h check adds each running, unlanded session's worst case (review minor)."""
+    plan, _, _, ss, _ = _plan()
+    worst = {s.id: sweep_notebook.worst_case_h(plan, s) for s in ss}
+    assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[1].id, "--running", ss[0].id,
+                     "--repo-root", str(ROOT)]) == 0
+    out = capsys.readouterr().out
+    assert f"running {ss[0].id} worst case {worst[ss[0].id]:.2f} h" in out
+    assert f"total {worst[ss[0].id] + worst[ss[1].id]:.2f} h of 20.07 h" in out
+    many = [s.id for s in ss[1:5]]
+    assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[0].id, "--running", ",".join(many),
+                     "--repo-root", str(ROOT)]) == 1        # four running worst cases pass 20.07 h with s1's
+    assert "STOP: ask the owner" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="is not one of"):
+        cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[0].id, "--running", "s99",
+                  "--repo-root", str(ROOT)])
 
 
 # ---------------------------------------------------------------- prereg amendment 3
@@ -211,6 +260,58 @@ def test_the_speculative_slot_records_what_the_start_check_resolved():
         log = (s2 / sid / "engine.log").read_text(errors="replace")
         assert all(w in log for w in want), sid
     assert "12 draft tokens" in slot and "4 draft tokens" in slot
+
+
+S2 = ROOT / "results" / "n41-start-check" / "s2"
+
+
+def _s2_log(sid: str) -> str:
+    return (S2 / sid / "engine.log").read_text(errors="replace")
+
+
+def test_the_resolved_speculative_settings_are_what_the_start_check_logged():
+    """server.SGLANG_SPEC_RESOLVED (what landing enforces and amendment 3 states) is what s2's engines resolved."""
+    for method, sid in (("NGRAM", "mid-fp16-tp1-ngram"), ("STANDALONE", "mid-fp16-tp1-standalone")):
+        log = _s2_log(sid)
+        for key, value in server.SGLANG_SPEC_RESOLVED[method].items():
+            assert f"'{key}': {value!r}" in log, (sid, key)
+    assert server.SGLANG_SPEC_RESOLVED == {
+        "NGRAM": {"speculative_num_steps": 1, "speculative_eagle_topk": 10, "speculative_num_draft_tokens": 12,
+                  "max_running_requests": 48},
+        "STANDALONE": {"speculative_num_steps": 3, "speculative_eagle_topk": 1, "speculative_num_draft_tokens": 4,
+                       "max_running_requests": 48}}
+
+
+def test_amendment_3_states_the_48_request_cap_of_the_speculative_blocks_and_its_effect_at_c64():
+    """B1 of the v0.5.0 review: SGLang resets max running requests to 48 for speculative decoding; the other blocks
+    resolve to 4096, and vLLM ran all 64. Amendment 3 says so, and what it does at concurrency 64."""
+    for sid in ("mid-fp16-tp1-ngram", "mid-fp16-tp1-standalone"):
+        assert "Max running requests is reset to 48 for speculative decoding" in _s2_log(sid), sid
+    for sid in ("small-fp16-tp1", "small-awq-int4-tp1", "small-fp16-tp2", "small-fp16-tp1-radix-on"):
+        assert "max_running_requests=4096" in _s2_log(sid), sid
+    slot = amendment_slots(PREREG, N41_AMENDMENT)["Speculative decoding"]
+    assert "at most 48 requests at once" in slot and "16 of the 64" in slot and "4096" in slot
+    assert "vLLM 0.34 ran all 64" in slot
+
+
+def test_amendment_3_states_the_engine_differences_the_comparison_carries():
+    """S2 of the review: decode CUDA graphs (SGLang 1-8 on the T4, vLLM up to 512), AWQ kernels (dequantize against
+    Marlin), and STANDALONE's 3 drafted tokens per step against vLLM's 4, each from the logs or the plans."""
+    for sid in ("small-fp16-tp1", "small-awq-int4-tp1", "small-fp16-tp2", "small-fp16-tp1-radix-on"):
+        assert "'decode': {'backend': 'full', 'max_bs': 8, 'bs': [1, 2, 4, 8]" in _s2_log(sid), sid
+    for sid in ("mid-fp16-tp1-ngram", "mid-fp16-tp1-standalone"):
+        assert "'decode': {'backend': 'full', 'max_bs': 8, 'bs': [1, 2, 3, 4, 5, 6, 7, 8]" in _s2_log(sid), sid
+    n31_awq = "\n".join(p.read_text(errors="replace") for p in (ROOT / "results" / "n31-s1").glob(
+        "small-awq-int4-tp1-short/logs/*.log"))
+    assert "'max_cudagraph_capture_size': 512" in n31_awq and "Using MarlinLinearKernel" in n31_awq
+    n31_draft = next(m for m in sweep.load_plan("n31").decisions()["spec_decode"]["methods"]
+                     if m["method"] == "draft_model")
+    assert n31_draft["num_speculative_tokens"] == 4
+    slots = amendment_slots(PREREG, N41_AMENDMENT)
+    assert "decode CUDA graphs only for batch sizes 1 to 8" in slots["Engine version"]
+    assert "up to 512" in slots["Engine version"] and "c16 and c64" in slots["Engine version"]
+    assert "Marlin" in slots["Precisions"] and "results/n31-s1" in slots["Precisions"]
+    assert "3 drafted tokens per step against vLLM's 4" in slots["Speculative decoding"]
 
 
 # ---------------------------------------------------------------- the SGLang bench path of a planned block
@@ -343,6 +444,7 @@ def test_each_n41_notebook_installs_sglang_links_libcuda_and_pins_tag_and_prereg
         setup = ses.cell(cs, "git clone")
         assert "docs/prereg.md" in setup and "{PREREG_SHA256}" in setup
         assert '"{ENGINE_SPEC}" -e {REPO}' in setup and "--link-libcuda {LIBCUDA_DIR}" in setup
+        assert "assert ibench.__version__ == '{IBENCH_VERSION}'" in setup and ns["IBENCH_VERSION"] == "0.5.0"
         assert setup.index("uv pip install") < setup.index("--link-libcuda") < setup.index("os.environ.update(")
         assert "vllm" not in "\n".join(cs).lower().replace("vllm 0.34", "")
         assert not any("wheels.vllm.ai" in c or "VLLM_SPEC" in c for c in cs)   # no vLLM wheel picker

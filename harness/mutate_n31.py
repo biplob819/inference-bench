@@ -116,8 +116,8 @@ def breaks() -> list[Break]:
            "            pass", BENCH))
     add(_b("P-slot-empty", PREREG, "            out.append(f\"amendment 2 slot '{label}' ({od}) is empty\")",
            "            pass", BENCH))
-    add(_b("P-base-guard-first", PREREG, "    base = prereg_unfilled(repo_root)\n    if base:",
-           "    base = prereg_unfilled(repo_root)\n    if False:", BENCH))
+    add(_b("P-base-guard-first", PREREG, "    if base:\n        return base\n    text = (repo_root",
+           "    if False:\n        return base\n    text = (repo_root", BENCH))
     add(_b("P-amendment-scope", PREREG, "    body = body if end < 0 else body[:end]", "    body = body", BENCH))
     slots = _span(PREREG, "N31_SLOTS = {", "}")
     for label in SLOT_LABELS:
@@ -130,8 +130,8 @@ def breaks() -> list[Break]:
     add(_b("C-features-without-sweep", CLI, "    if features and not args.sweep:", "    if False:", BENCH))
     add(_b("C-plan-decisions", CLI, "        plan = load_plan(args.sweep)\n        plan.decisions(proposal=False)",
            "        plan = load_plan(args.sweep)", BENCH))
-    add(_b("C-n31-prereg", CLI, "    unfilled = n31_prereg_unfilled(args.repo_root)\n    if unfilled:",
-           "    unfilled = n31_prereg_unfilled(args.repo_root)\n    if False:", BENCH))
+    add(_b("C-n31-prereg", CLI, "    if unfilled:\n        raise SystemExit(f\"refusing a measured sweep run: the {plan.label}",
+           "    if False:\n        raise SystemExit(f\"refusing a measured sweep run: the {plan.label}", BENCH))
     add(_b("C-prereg-sha", CLI, '    if sha != plan.raw["prereg_sha256"]:', "    if False:", BENCH))
     add(_b("C-drift", CLI, "    drift = check_bench_against_block(args, plan, args.block)\n    if drift:",
            "    drift = check_bench_against_block(args, plan, args.block)\n    if False:", BENCH))
@@ -150,8 +150,10 @@ def breaks() -> list[Break]:
     add(_b("C-sweep-block-pair", CLI, "    if bool(args.sweep) != bool(args.block):", "    if False:", BENCH))
     add(_b("C-tp-positive", CLI, "    if args.tp < 1:", "    if False:", BENCH))
     add(_b("C-speculative-called", CLI,
-           "    problem = speculative_problem(args.spec_decode, args.speculative_config, args.tp)\n    if problem:",
-           "    problem = speculative_problem(args.spec_decode, args.speculative_config, args.tp)\n    if False:",
+           "    problem = speculative_problem(args.spec_decode, args.speculative_config, args.tp, args.engine)\n"
+           "    if problem:",
+           "    problem = speculative_problem(args.spec_decode, args.speculative_config, args.tp, args.engine)\n"
+           "    if False:",
            BENCH))
     add(_b("S-off-with-config", CLI,
            'return "--speculative-config needs --spec-decode ngram or draft" if config is not None else None',
@@ -189,8 +191,9 @@ def breaks() -> list[Break]:
            "            pass", BENCH))
     for prec in ("awq-int4", "gptq-int4", "gptq-int8"):
         q = "awq" if prec.startswith("awq") else "gptq"
-        add(_b(f"V-quant-{prec}", SRV, f'"{prec}": ["--quantization", "{q}", "--dtype", "float16"],',
-               f'"{prec}": ["--dtype", "float16"],', BENCH))
+        lead = "only the GPU will show.\n    " if prec == "awq-int4" else ""      # SGLang's map has the same awq line
+        add(_b(f"V-quant-{prec}", SRV, f'{lead}"{prec}": ["--quantization", "{q}", "--dtype", "float16"],',
+               f'{lead}"{prec}": ["--dtype", "float16"],', BENCH))
     for q, names in (("awq", ("awq", "awq_marlin", "auto_awq")), ("gptq", ("gptq", "gptq_marlin", "auto_gptq"))):
         text = f'"{q}": {names!r}'.replace("'", '"')
         for name in names:
@@ -219,8 +222,10 @@ def breaks() -> list[Break]:
     add(_b("L-pair-tp", LND, '("--tensor-parallel-size", str(self.tp_size))', '("--tensor-parallel-size",)', LAND,
            cache=True))
     add(_b("L-cmd-opposite-prefix", LND, "    if other in cmd:", "    if False:", LAND, N21_LAND, cache=True))
-    add(_b("L-cmd-fp16-quant", LND, '    if c.quantization is None and "--quantization" in cmd:', "    if False:",
-           LAND, cache=True))
+    add(_b("L-cmd-fp16-quant", LND, '    if c.quantization is None and "--quantization" in cmd:\n        out.append('
+           '"sets --quantization for an FP16 run")\n    if c.speculative_config is None and "--speculative-config"',
+           '    if False:\n        out.append("sets --quantization for an FP16 run")\n    if c.speculative_config is None '
+           'and "--speculative-config"', LAND, cache=True))
     add(_b("L-cmd-off-speculative", LND, '    if c.speculative_config is None and "--speculative-config" in cmd:',
            "    if False:", LAND, cache=True))
     add(_b("L-log-opposite-prefix", LND, '    if f"enable_prefix_caching={not c.prefix_cache}" in text:',
@@ -252,7 +257,7 @@ def breaks() -> list[Break]:
     add(_b("W-draft-vocab", SWP, "            if draft.vocab != model.vocab:", "            if False:", SWEEP))
     add(_b("W-spec-keys", SWP, "        extra = set(config) - SPEC_KEYS[method]\n        if extra:",
            "        extra = set(config) - SPEC_KEYS[method]\n        if False:", SWEEP))
-    add(_b("W-spec-method", SWP, "        if method not in SPEC_METHODS:", "        if False:", SWEEP))
+    add(_b("W-spec-method", SWP, "        if method not in ENGINE_SPEC_METHODS[plan.engine]:", "        if False:", SWEEP))
     add(_b("W-block-id", SWP, "    if not _ID_RE.fullmatch(bid):", "    if False:", SWEEP))
     add(_b("W-role", SWP, '        if dec["models"].get(role) not in plan.models:', "        if False:", SWEEP))
     add(_b("W-precision", SWP, "        if p not in PRECISION_ARGS:\n            raise PlanError(f\"OD-2",
@@ -269,8 +274,8 @@ def breaks() -> list[Break]:
            "if key in owner and _unfilled(owner[key])", SWEEP))
     add(_b("W-prereg-sha", SWP, 'if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):',
            "if not isinstance(sha, str):", SWEEP, BENCH))
-    add(_b("W-decisions", SWP, "        if missing:\n            raise PlanError(f\"the N3.1 plan has unfilled",
-           "        if False:\n            raise PlanError(f\"the N3.1 plan has unfilled", SWEEP, BENCH))
+    add(_b("W-decisions", SWP, "        if missing:\n            raise PlanError(f\"the {self.label} plan has unfilled",
+           "        if False:\n            raise PlanError(f\"the {self.label} plan has unfilled", SWEEP, BENCH))
     add(_b("W-licence", SWP, '        if m.get("licence") not in LICENCES:', "        if False:", SWEEP))
     add(_b("W-licence-set", SWP, 'LICENCES = ("apache-2.0", "mit")', 'LICENCES = ("apache-2.0", "mit", "other")',
            SWEEP))
@@ -355,8 +360,7 @@ def breaks() -> list[Break]:
                              ("spec-decode", 'spec_decode=block["spec_decode"]', 'spec_decode="off"'),
                              ("speculative", 'speculative_config=block["speculative_config"]',
                               "speculative_config=None"),
-                             ("quantization", 'quantization=PRECISION_QUANTIZATION[block["precision"]]',
-                              "quantization=None"),
+                             ("quantization", "quantization=quant,", "quantization=None,"),
                              ("require-v03", "require_v03=True)", "require_v03=False)"),
                              ("revision", 'revision=block["revision"]', 'revision="main"'),
                              ("warmup-passes", 'warmup_passes=1 if block["warmup_pass"] else 0', "warmup_passes=0")):
@@ -380,7 +384,8 @@ def breaks() -> list[Break]:
            '    if False:\n        return False', *nb, rerender=True))
     add(_b("N-prereg-pin", SNB, "sys.exit(None if h == '{PREREG_SHA256}' else", "sys.exit(None if True else", *nb,
            rerender=True))
-    add(_b("N-probe-two-gpus", SNB, "device_count() >= 2", "device_count() >= 1", *nb, rerender=True))
+    add(_b("N-probe-two-gpus", SNB, '\\"import torch, vllm, ibench; assert torch.cuda.device_count() >= 2',
+           '\\"import torch, vllm, ibench; assert torch.cuda.device_count() >= 1', *nb, rerender=True))
     add(_b("N-manifest-written", SNB, "        json.dump(MANIFEST, f, indent=2, sort_keys=True)",
            "        json.dump({}, f)", *nb, rerender=True))
     add(_b("N-bench-budget", SNB, 'f"bench:{{_b[\'id\']}}": _b["step_budget_min"],', 'f"bench:{{_b[\'id\']}}": 1,', *nb,
@@ -388,7 +393,7 @@ def breaks() -> list[Break]:
     add(_b("N-spread-repeats", SNB, "--min-repeats {b['repeats']}", "--min-repeats 1", *nb, rerender=True))
     add(_b("N-zip", SNB, '    run("package", f"cd {REPO} && zip -qr {ZIP} results", cwd=WORK)', "    pass", *nb,
            rerender=True))
-    for key, old in (("commit", '"commit": _out(f"git -C {REPO} rev-parse HEAD") or None, '),
+    for key, old in (("commit", '    "commit": _out(f"git -C {REPO} rev-parse HEAD") or None, '),
                      ("cuda-order", '"cuda_device_order": os.environ["CUDA_DEVICE_ORDER"], '),
                      ("prereg", '"prereg_sha256": _sha256(f"{REPO}/docs/prereg.md"),'),
                      ("blocks", '"blocks": blocks, ')):
@@ -407,7 +412,7 @@ def breaks() -> list[Break]:
     add(_b("B-worst-cap", SNB, '    return min(minutes / 60, float(k["session_max_h"]))', "    return minutes / 60",
            "tests/test_n31_budget.py"))
     budget = ("tests/test_n31_budget.py",)
-    add(_b("B-over-limit", CLI, "    if used + worst > limit:", "    if False:", *budget))
+    add(_b("B-over-limit", CLI, "    if used + others + worst > limit:", "    if False:", *budget))
     add(_b("B-landed-again", CLI, "    if args.session in landed:", "    if False:", *budget))
     add(_b("B-hours-type", CLI,
            "        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours < 0:",
@@ -498,8 +503,8 @@ def check(items: list[Break]) -> list[str]:
     return problems
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+def main(argv: list[str] | None = None, make_breaks=None, doc: str | None = None) -> int:
+    ap = argparse.ArgumentParser(description=(doc or __doc__).split("\n\n")[0])
     ap.add_argument("--work", type=Path, help="scratch folder (outside the repo)")
     ap.add_argument("--only", nargs="*", help="break ids to run")
     ap.add_argument("--list", action="store_true")
@@ -507,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=int, default=900, help="seconds per pytest run")
     ap.add_argument("--no-baseline", action="store_true", help="skip the green baseline (not for a counted pass)")
     args = ap.parse_args(argv)
-    items = breaks()
+    items = (make_breaks or breaks)()
     if args.list:
         for b in items:
             print(f"{b.id}\t{b.file}\t{' '.join(b.tests)}")

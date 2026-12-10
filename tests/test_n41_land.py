@@ -169,6 +169,11 @@ def test_the_cli_lands_an_n41_session(good, tmp_path, capsys):
     ("'tp_size': 1", "'tp_size': 3", "never shows tp_size 1"),
     ("'dtype': 'float16'", "'dtype': 'bfloat16'", "never shows dtype 'float16'"),
     ("'speculative_algorithm': None", "'speculative_algorithm': 'NGRAM'", "never shows speculative_algorithm None"),
+    ("'context_length': 4096", "'context_length': 2048", "never shows context_length 4096"),
+    ("'mem_fraction_static': 0.85", "'mem_fraction_static': 0.9", "never shows mem_fraction_static 0.85"),
+    ("'revision': '", "'revision': 'main', 'x': '", "never shows revision"),
+    ("server_args={", "server_args_moved={", "the engine log has no SGLang server_args line"),
+    ("'disable_radix_cache': True, ", "", "never shows disable_radix_cache True"),
 ])
 def test_the_sglang_engine_log_must_show_the_blocks_config(good, tmp_path, old, new, want):
     bid = _by(good, lambda b: b["tp"] == 1 and not b["prefix_cache"] and b["spec_decode"] == "off"
@@ -254,3 +259,57 @@ def test_the_sglang_contract_pairs_and_quantisation_names():
     assert ("--quantization", "awq") in pairs and ("--tp-size", str(awq["tp"])) in pairs
     assert land.Contract().engine == "vllm" and ("--generation-config", "vllm") in land.Contract().command_pairs()
     assert server.SGLANG_PRECISION_ARGS["awq-int4"][1] == c.quantization
+
+
+# ---------------------------------------------------------------- after the v0.5.0 review: the speculative settings
+# amendment 3 states are enforced at landing (S1), one edit each; the saved folder holds only the zip.
+
+@pytest.mark.parametrize("method, old, new, want", [
+    ("ngram", "'speculative_num_steps': 1", "'speculative_num_steps': 2", "never shows speculative_num_steps 1"),
+    ("ngram", "'speculative_eagle_topk': 10", "'speculative_eagle_topk': 8", "never shows speculative_eagle_topk 10"),
+    ("ngram", "'speculative_num_draft_tokens': 12", "'speculative_num_draft_tokens': 8",
+     "never shows speculative_num_draft_tokens 12"),
+    ("ngram", "'max_running_requests': 48", "'max_running_requests': 64", "never shows max_running_requests 48"),
+    ("draft", "'speculative_num_steps': 3", "'speculative_num_steps': 4", "never shows speculative_num_steps 3"),
+    ("draft", "'speculative_eagle_topk': 1", "'speculative_eagle_topk': 2", "never shows speculative_eagle_topk 1"),
+    ("draft", "'speculative_num_draft_tokens': 4", "'speculative_num_draft_tokens': 5",
+     "never shows speculative_num_draft_tokens 4"),
+    ("draft", "'max_running_requests': 48", "'max_running_requests': None", "never shows max_running_requests 48"),
+    ("off", "'max_running_requests': None", "'max_running_requests': 48", "never shows max_running_requests None"),
+])
+def test_the_speculative_settings_amendment_3_states_are_enforced_at_landing(good, tmp_path, method, old, new, want):
+    bid = _by(good, lambda b: b["spec_decode"] == method and b["cell"] == "short" and b["precision"] == "fp16"
+              and b["tp"] == 1)
+
+    def edit(e):
+        name = _log(e, bid)
+        assert old.encode() in e[name], (bid, old)
+        e[name] = e[name].replace(old.encode(), new.encode())
+    res, _ = _land(good, tmp_path, edit)
+    assert any(want in p for p in res.problems), res.problems
+
+
+def test_an_n41_session_leaves_only_its_zip_in_the_saved_folder(good):
+    assert ses.saved_output(good["ns"]) == [f"n41_{good['session'].id}_results.zip"]
+
+
+def test_the_draft_block_must_log_its_draft_model_and_revision(good, tmp_path):
+    sd = _by(good, lambda b: b["spec_decode"] == "draft")
+    res, _ = _land(good, tmp_path, lambda e: e.update({_log(e, sd): e[_log(e, sd)].replace(
+        b"'speculative_draft_model_path': 'Qwen/Qwen2.5-0.5B-Instruct'", b"'speculative_draft_model_path': None")}))
+    assert any("never shows speculative_draft_model_path" in p for p in res.problems), res.problems
+    (tmp_path / "2").mkdir()
+    res2, _ = _land(good, tmp_path / "2", lambda e: e.update({_log(e, sd): e[_log(e, sd)].replace(
+        b"'speculative_draft_model_revision': '", b"'speculative_draft_model_revision': 'main', 'y': '")}))
+    assert any("never shows speculative_draft_model_revision" in p for p in res2.problems), res2.problems
+
+
+@pytest.mark.parametrize("add, want", [
+    (["--speculative-algorithm", "NGRAM"], "turns speculative decoding on"),
+    (["--quantization", "awq"], "sets --quantization for an FP16 run"),
+])
+def test_an_sglang_command_with_a_flag_the_block_does_not_plan_is_refused(good, tmp_path, add, want):
+    bid = _by(good, lambda b: b["tp"] == 1 and not b["prefix_cache"] and b["spec_decode"] == "off"
+              and b["precision"] == "fp16")
+    res, _ = _land(good, tmp_path, lambda e: _json_edit(e, _record(e, bid), lambda r: r["engine_command"].extend(add)))
+    assert any(want in p for p in res.problems), res.problems

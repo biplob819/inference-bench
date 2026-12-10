@@ -6,7 +6,9 @@ to (a), NGRAM and STANDALONE, as D-16 says it would (D-19). Amendment 3 is in do
 plan (src/ibench/sweeps/n41.yaml); the draft is gone. The sweep plan, its 7 session notebooks (notebooks/kaggle/n41/
 n41_s1..s7) and `ibench land-sweep --plan n41` are built, tests first, pinned to tag **v0.5.0** (ibench 0.5.0; not
 created here). Sessions are ordered smallest first so one can start this week as the quota allows (D-19, the
-orchestrator's relay of 2026-12-11); the table below gives each one's estimate and worst case. Next: the pre-run review
+orchestrator's relay of 2026-12-11); the table below gives each one's estimate and worst case. The pre-run review
+of cebcda7 was NOT READY (B1: the speculative blocks' 48-request cap unstated); fixed, with its S1, S2 and minors
+(history, 2026-12-11), amendment 3 restated (prereg sha256 through it 83a6412c...). Next: the pre-run review
 and the tag (orchestrator), then the sessions, each after the quota check. IB-04 is building.
 
 ## The N4.1 sweep plan (D-16, D-19)
@@ -27,13 +29,16 @@ and step budgets as N3.1 (deadline 1.5 x the block's estimate); the worst case i
 | s6 | 1 | 3.58 | 5.68 | 6.18 | 2.39 | mid-fp16-tp1-long |
 | s7 | 5 | 3.66 | 6.63 | 7.13 | 2.44 | small-fp16-tp1-short, small-awq-int4-tp1-short, small-fp16-tp1-medium, small-fp16-tp1-long, mid-awq-int4-tp1-short |
 
-Totals: estimate 21.20 h, worst cases 35.87 h. **The estimated total is 1.13 h over OD-11's 20.07 h** (seven sessions
-carry seven setups; the four-session split OD-11's 20.07 h assumed carried four). Nothing here decides that: the stop
-is the per-session check below, which counts landed hours, not estimates; whether to accept the overrun at estimate,
-or merge sessions, is the owner's call (flagged in D-19). Every worst case is under Kaggle's 9 h session limit.
+Totals: estimate 21.20 h (safety included), expected about 14.1 h, worst cases 35.87 h. The estimate is 1.13 h over
+OD-11's 20.07 h (seven sessions carry seven setups; the four-session split behind 20.07 h carried four). The
+orchestrator's call after the pre-run review (2026-12-11, D-19.8): no merge, keep the 7 sessions. OD-11's 20.07 h is
+enforced on landed hours by `ibench sweep budget`, which refuses the next session if the landed hours plus the worst
+cases of it and of every session still running would pass 20.07 h; the orchestrator then asks the owner. Every worst
+case is under Kaggle's 9 h session limit.
 
 **Procedure before each session** (D-14's rule, as N3.1's RUN-STATE): (1) `ibench sweep budget --plan n41 --session
-sN` says OK: landed n41 hours plus sN's worst case within 20.07 h; (2) `kaggle quota` shows at least the "Quota needed"
+sN --running <every n41 session still running, comma list>` says OK: landed n41 hours, plus the worst case of each
+running n41 session, plus sN's worst case, within 20.07 h; (2) `kaggle quota` shows at least the "Quota needed"
 column (worst case + 0.5 h) left after subtracting the worst-case remainder of every session still running, in any
 repo; (3) one of Kaggle's two session slots is free. On 2026-12-10 at 19:17Z the quota showed 12.63 h left with
 voice-rag-reference's re-run running (worst case 8.1 h): 12.63 - 8.1 = 4.53 h, enough for s1 (4.33 h) now, and for
@@ -195,3 +200,27 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   --check` (exit 0), `ibench sweep notebooks --plan n31 --check` (exit 0: the N3.1 notebooks render as before),
   `ibench n41 notebook --check` (exit 0), `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0; proofs SKIP,
   no green row). No break check yet for the new refusals (tasks 6b).
+- 2026-12-11: the pre-run review of cebcda7 (v0.5.0) was NOT READY; fixed, tests first (14 new cases failed before
+  the code; log: the builder's scratch folder, review-red.txt). B1: SGLang resets max running requests to 48 for
+  speculative decoding (s2's NGRAM and STANDALONE logs; the other starts resolve to 4096; vLLM ran all 64), so at c64
+  the sd-ngram and sd-draft blocks run at most 48 requests at once and 16 wait in the engine's queue. Option (a), keep
+  what started (D-19.8): amendment 3's speculative slot states the cap and its effect at c64. S1: `ibench land-sweep`
+  checks each SGLang block's server_args for the resolved settings amendment 3 states (`server.SGLANG_SPEC_RESOLVED`:
+  NGRAM 1 step, top-k 10, 12 draft tokens; STANDALONE 3, 1, 4; max_running_requests 48 on both, None on every other
+  block), one-edit refusal each. S2: amendment 3 also states that SGLang captures decode CUDA graphs only for batch
+  sizes 1 to 8 on the T4 (vLLM 0.34 captured up to 512), so it decodes without them at c16 and c64; that AWQ runs
+  SGLang's dequantize path against vLLM's Marlin kernel (n31-s1 logs); and that STANDALONE drafts 3 tokens per step
+  against vLLM's 4. Each is checked against the logs by a test. Minors: `ibench sweep budget` prints the estimate as
+  "estimate (safety included)" and "expected" as the estimate without safety, as this file; `--running` adds each
+  running session's worst case to the 20.07 h check (procedure above); an n41 test that the saved folder holds only
+  the zip. Amendment 3 rewritten (its lead says so), prereg sha256 through it 83a6412c2007...; N3.1's pin unchanged;
+  notebooks re-rendered. Break check: harness/mutate_n41.py, 86 breaks of N4.1's refusals and guards (the start check,
+  amendment 3 and prereg_through, the SGLang bench path, the plan, the SGLang landing contract, the session notebook,
+  the budget's running sessions). A first pass caught 70 of 86: 13 owner keys survived because the test read its key
+  list from ibench.sweep (now written out, L-11), the radix key survived a log missing it and the reading rule's
+  "started" survived a record with requests but started false (cases added), and one break mangled an f-string (break
+  fixed). Counted pass: **86 of 86 caught**, 0 survived, 0 error. harness/mutate_n31.py's breaks updated to the changed
+  code and re-run: **247 of 247 caught**.
+- 2026-12-11: gates after the review fixes: full suite `1387 passed` (no failures), `ruff check .` (exit 0), `ibench
+  sweep notebooks --plan n41 --check` (exit 0), `--plan n31 --check` (exit 0), `ibench n41 notebook --check` (exit 0),
+  `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0). Break checks: N4.1 86 of 86, N3.1 247 of 247.

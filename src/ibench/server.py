@@ -182,6 +182,15 @@ def _sglang_command(spec: EngineSpec) -> list[str]:
 
 
 SGLANG_SPEC_METHODS = ("NGRAM", "STANDALONE")     # N4.1 OD-6 (a), both started on the T4 (start check s2, D-19)
+# What SGLang 1.0.0 resolved for each method on the T4 from its own defaults (results/n41-start-check/s2/*/engine.log
+# server_args): amendment 3 states it and `ibench land-sweep` checks each block's engine log for it. With speculative
+# decoding SGLang also resets its max running requests to 48 (D-19, the v0.5.0 review's B1).
+SGLANG_SPEC_RESOLVED = {
+    "NGRAM": {"speculative_num_steps": 1, "speculative_eagle_topk": 10, "speculative_num_draft_tokens": 12,
+              "max_running_requests": 48},
+    "STANDALONE": {"speculative_num_steps": 3, "speculative_eagle_topk": 1, "speculative_num_draft_tokens": 4,
+                   "max_running_requests": 48},
+}
 
 
 def sglang_speculative_args(config: dict | None) -> list[str]:

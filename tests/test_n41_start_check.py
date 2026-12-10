@@ -373,6 +373,7 @@ def test_the_first_session_is_landed_and_no_start_counts():
     ({"started": True, "requests_ok": 2, "requests": [{}] * 3, "engine_alive_before_stop": True}, False),
     ({"started": True, "requests_ok": 3, "requests": [{}] * 3, "engine_alive_before_stop": False}, False),
     ({"started": False, "requests_ok": 0, "requests": [], "engine_alive_before_stop": False}, False),
+    ({"started": False, "requests_ok": 3, "requests": [{}] * 3, "engine_alive_before_stop": True}, False),
     ({"started": True, "requests_ok": 2, "requests": [{}] * 2, "engine_alive_before_stop": True}, False),
 ])
 def test_a_start_counts_only_if_started_with_every_request_ok_and_alive_before_stop(rec, want):

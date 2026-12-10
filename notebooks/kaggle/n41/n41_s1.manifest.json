@@ -76,7 +76,7 @@
     }
   ],
   "estimate_h": 2.346,
-  "prereg_sha256": "e31943b337a0f4d19b5fe2fb3cdf2a6ec5d86ccf83ea3a85b4db722d80a725cf",
+  "prereg_sha256": "83a6412c2007f3c7bcba7fd5fc415b2f6a0f2ea3d3444d55cdd3cbaec37d758a",
   "session_id": "s1",
   "source": "owner decisions",
   "spread_threshold_pct": 5.0,

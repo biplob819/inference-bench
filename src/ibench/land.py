@@ -46,7 +46,13 @@ from .results import (
     check_raw_row,
 )
 from .schema import SCHEMA_VERSION
-from .server import QUANTIZATION_LOG_NAMES, SGLANG_ATTENTION_BACKEND, SGLANG_RADIX_ON, sglang_speculative_args
+from .server import (
+    QUANTIZATION_LOG_NAMES,
+    SGLANG_ATTENTION_BACKEND,
+    SGLANG_RADIX_ON,
+    SGLANG_SPEC_RESOLVED,
+    sglang_speculative_args,
+)
 from .spread import spread_report
 
 MiB = 1024 * 1024
@@ -809,6 +815,10 @@ def _check_sglang_log(text: str, c: Contract, res: LandResult, gaps: list[str]) 
     if spec and spec.get("model"):
         want.update(speculative_draft_model_path=repr(spec["model"]),
                     speculative_draft_model_revision=repr(spec["revision"]))
+    # The settings amendment 3 states (the start check's resolved defaults), and the request cap: 48 for a speculative
+    # block, none (SGLang's own 4096) for any other (the v0.5.0 review's B1 and S1).
+    resolved = SGLANG_SPEC_RESOLVED[spec["method"]] if spec else {"max_running_requests": None}
+    want.update({k: repr(v) for k, v in resolved.items()})
     for key, value in want.items():
         if not re.search(rf"'{key}': {re.escape(value)}(?=[,}}])", text):
             gaps.append(f"the engine log never shows {key} {value}")

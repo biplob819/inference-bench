@@ -674,33 +674,54 @@ def prereg_drift(plan: Plan, slots: dict[str, str]) -> list[str]:
             for label, text in want.items() if slots.get(label) != text]
 
 
+def sweep_n31_methods() -> list[dict]:
+    """N3.1's speculative methods as its plan's owner set them (for amendment 3's comparison with vLLM)."""
+    return list(load_plan("n31").raw["owner"]["spec_decode"]["methods"])
+
+
 def _n41_slots(plan: Plan, dec: dict, n31: dict[str, str]) -> dict[str, str]:
     """Amendment 3's slots (N4.1), from the plan's decisions: D-16's answers and the start check's result (D-19).
     Where a slot is N3.1's, it is amendment 2's text as the same decisions write it."""
     from .n41_check import SGLANG_COMMIT
     sd, models = dec["spec_decode"], plan.models
     draft = next((models[dec["models"][m["draft"]]] for m in sd["methods"] if m.get("draft")), None)
-    resolved = {"NGRAM": "NGRAM (SGLang 1.0.0's defaults, as the start check's engine log resolved them: 12 draft "
-                         "tokens, 1 step, top-k 10)",
+    from .server import SGLANG_SPEC_RESOLVED
+    ng, sa = SGLANG_SPEC_RESOLVED["NGRAM"], SGLANG_SPEC_RESOLVED["STANDALONE"]
+    n31_draft = next((m.get("num_speculative_tokens") for m in sweep_n31_methods() if m["method"] == "draft_model"), None)
+    resolved = {"NGRAM": (f"NGRAM (SGLang 1.0.0's defaults, as the start check's engine log resolved them: "
+                          f"{ng['speculative_num_draft_tokens']} draft tokens, {ng['speculative_num_steps']} step, "
+                          f"top-k {ng['speculative_eagle_topk']})"),
                 "STANDALONE": (f"STANDALONE with the {next((m['draft'] for m in sd['methods'] if m.get('draft')), '')}"
                                f" model {draft.id if draft else '?'} at {draft.revision if draft else '?'} as the draft "
-                               "(SGLang 1.0.0's defaults, as the start check's engine log resolved them: 3 steps, "
-                               "top-k 1, 4 draft tokens)")}
+                               "(SGLang 1.0.0's defaults, as the start check's engine log resolved them: "
+                               f"{sa['speculative_num_steps']} steps, top-k {sa['speculative_eagle_topk']}, "
+                               f"{sa['speculative_num_draft_tokens']} draft tokens, so "
+                               f"{sa['speculative_num_steps'] * sa['speculative_eagle_topk']} drafted tokens per step "
+                               f"against vLLM's {n31_draft} in N3.1)")}
+    cap = ng["max_running_requests"]
     hours = dec["kaggle_hours"]
     hw = {"kaggle-2xT4": "Kaggle's free tier, 2x Tesla T4 (sm75, 15 GB each), the host type N3.1 ran on; no paid GPU "
                          "(OD-12)"}
     return {
         "Hardware": hw.get(dec["hardware"], dec["hardware"]),
         "Engine version": (f"SGLang {dec['engine_version'].split('==')[-1]} (PyPI {dec['engine_version']}, tag v1.0.0, "
-                           f"commit {SGLANG_COMMIT}), --dtype float16, --sampling-defaults openai"),
+                           f"commit {SGLANG_COMMIT}), --dtype float16, --sampling-defaults openai; on the T4 it "
+                           "captures decode CUDA graphs only for batch sizes 1 to 8 (1, 2, 4 and 8; every size 1 to 8 "
+                           "with speculative decoding), so it decodes without CUDA graphs at c16 and c64, where vLLM "
+                           "0.34 in N3.1 captured up to 512 (start check s2 and N3.1 engine logs)"),
         "Models": n31["Models"],
-        "Precisions": (n31["Precisions"] + " (AWQ as SGLang's awq, the dequantize path on sm75; GPTQ left out: "
-                       "SGLang 1.0.0 has no GPTQ path below sm80)"),
+        "Precisions": (n31["Precisions"] + " (AWQ as SGLang's awq, the dequantize path on sm75, against vLLM 0.34's "
+                       "Marlin kernel on the same T4 in N3.1, results/n31-s1 engine logs; GPTQ left out: SGLang 1.0.0 "
+                       "has no GPTQ path below sm80)"),
         "Attention backend": f"{dec['attention_backend']} (--attention-backend {dec['attention_backend']}) for every block",
         "Speculative decoding": (f"on the {sd['target']} model at {sd['precision']}, {sd['cell']} cell: "
                                  + " and ".join(resolved[m["method"]] for m in sd["methods"])
                                  + ", each against the same block with speculative decoding off; both started on the "
-                                 "T4 in the start check (results/n41-start-check/s2)"),
+                                 "T4 in the start check (results/n41-start-check/s2). With speculative decoding SGLang "
+                                 f"resets its max running requests to {cap} (the other blocks resolve to 4096; vLLM "
+                                 f"0.34 ran all 64), so these two blocks run at most {cap} requests at once: at "
+                                 f"concurrency 64, {64 - cap} of the 64 wait in the engine's queue, and their c64 cells "
+                                 "are measured and published as run, with this cap"),
         "Spread rule": n31["Spread rule"],
         "Re-run rule": n31["Re-run rule"],
         "Concurrency levels": n31["Concurrency levels"],

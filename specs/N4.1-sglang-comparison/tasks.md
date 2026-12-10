@@ -10,4 +10,5 @@
 8. [review] Pre-run review of the tagged notebooks (L-9).
 9. [owner] Run the sessions on Kaggle; hand back each zip.
 10. [builder] Land each session, compute-log rows, report, converge, verifier.
-6b. [builder, next] `ibench sweep report --plan n41` and the engine-comparison table against results/n31-*; the break check of the new refusals (the n41 bench guards, the SGLang land contract, the start-check link), harness/mutate_n31.py extended, before the pre-run review claims a count (L-11).
+6b. [break check done 2026-12-11: harness/mutate_n41.py; builder, next: report] `ibench sweep report --plan n41` and the engine-comparison table against results/n31-*.
+6c. [done 2026-12-11, D-19.8] Pre-run review of cebcda7: NOT READY (B1); B1, S1, S2 and the minors fixed tests first; amendment 3 restated; re-review next.

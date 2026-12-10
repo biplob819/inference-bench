@@ -360,4 +360,12 @@ reader can weigh it; a reopen would change the run design after the results.
 7. **Timing, as relayed by the orchestrator on 2026-12-11, not the owner's words**: the owner wants this week's spare Kaggle hours used (12.63 h left at 2026-12-10 19:17Z; reset 2026-12-12T00:00Z). Sessions start as the quota allows under D-14's rule, smallest first. This replaces D-16.3's reading that the sweep comes next week.
 **Strongest argument against:** Seven small sessions spend more setup time than four, and the estimate passes the owner's 20.07 h.
 **Why it loses:** Only a small first session can start this week. The extra setups total 1.13 h at estimate. The landed-hours check stops before the owner's limit is passed in fact, and the overrun is put to the owner rather than absorbed.
-**Reopen if:** The owner answers the overrun in item 5, or a session's measured hours show the 2.0x engine factor is far off (the plan is resized before the next session).
+8. **After the pre-run review of cebcda7 (2026-12-11; builder calls, and the orchestrator's on hours).**
+   - **B1, option (a)**: keep what started. With speculative decoding SGLang 1.0.0 resets its max running requests to 48 (the other blocks resolve to 4096, and vLLM 0.34 ran all 64). So at concurrency 64 the two speculative blocks run at most 48 requests at once, and 16 of the 64 wait in the engine's queue. Amendment 3's speculative slot says so, and those c64 cells are measured and published as run.
+   - **Option (b), not taken**: passing `--max-running-requests 64` would be a setting the start check never ran.
+   - **S1**: landing enforces the resolved settings amendment 3 states (`server.SGLANG_SPEC_RESOLVED`).
+   - **S2**: amendment 3 states three engine differences: decode CUDA graphs (sizes 1 to 8, against vLLM's up to 512), AWQ (SGLang's dequantize path, against vLLM's Marlin), and STANDALONE's 3 drafted tokens against vLLM's 4.
+   - **Hours, the orchestrator's call, not the owner's words**: no merge; the 7 sessions stay. OD-11's 20.07 h is enforced on landed hours by `ibench sweep budget`, which adds the worst case of the session to start and of every running session. If that would pass 20.07 h, it refuses and the orchestrator asks the owner. The expected total is about 14.1 h.
+   - Amendment 3 is rewritten before any N4.1 measured run; its prereg sha256 is now 83a6412c....
+
+**Reopen if:** A session's measured hours show the 2.0x engine factor is far off (the plan is resized before the next session), or landed hours approach 20.07 h.

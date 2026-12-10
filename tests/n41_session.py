@@ -44,16 +44,23 @@ sweep.load_plan = lambda name="n31": PLAN if str(name) == PLAN.sweep_id else _lo
 QUANT = {{"fp16": None, "awq-int4": "awq"}}
 
 
+# What SGLang 1.0.0 resolved for each speculative method on the T4, copied from results/n41-start-check/s2 (not from
+# ibench, so a change there is caught): steps, top-k, draft tokens, and the request cap it resets to.
+RESOLVED = {{"NGRAM": (1, 10, 12, 48), "STANDALONE": (3, 1, 4, 48), None: (None, None, None, None)}}
+
+
 def server_args_line(spec):
     sd = spec.speculative_config or {{}}
+    steps, topk, tokens, mrr = RESOLVED[sd.get("method")]
     return ("[2026-12-12 00:00:00] server_args={{'model_path': %r, 'revision': %r, 'dtype': 'float16', "
             "'quantization': %r, 'mem_fraction_static': %r, 'context_length': %d, 'disable_radix_cache': %r, "
             "'tp_size': %d, 'sampling_defaults': 'openai', 'attention_backend': 'triton', "
             "'speculative_algorithm': %r, 'speculative_draft_model_path': %r, "
-            "'speculative_draft_model_revision': %r}}" % (spec.model, spec.revision, QUANT[spec.precision],
-                                                           spec.gpu_memory_utilization, spec.max_model_len,
-                                                           not spec.prefix_cache, spec.tp_size, sd.get("method"),
-                                                           sd.get("model"), sd.get("revision")))
+            "'speculative_draft_model_revision': %r, 'speculative_num_steps': %r, 'speculative_eagle_topk': %r, "
+            "'speculative_num_draft_tokens': %r, 'max_running_requests': %r}}" % (
+                spec.model, spec.revision, QUANT[spec.precision], spec.gpu_memory_utilization, spec.max_model_len,
+                not spec.prefix_cache, spec.tp_size, sd.get("method"), sd.get("model"), sd.get("revision"), steps,
+                topk, tokens, mrr))
 
 
 class SglangStandIn(EngineServer):
