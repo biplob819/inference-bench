@@ -341,3 +341,23 @@ reader can weigh it; a reopen would change the run design after the results.
 **Strongest argument against:** Linking against the real driver library instead of the toolkit's stub couples the build to the host's driver.
 **Why it loses:** The modules are built on, and only run on, the same host and driver; the stub is not on the image, and the record names the file used.
 **Reopen if:** A start fails at a link step again, or session s2 shows the GPU wait timing out between starts.
+
+## D-19: OD-6 from the start check, amendment 3, and the N4.1 sweep plan (N4.1; the check's result and builder calls)
+
+**Date:** 2026-12-11 · **Decided by:** no new owner decision. Item 1 applies D-16's own rule to the start check's result. Items 2 to 6 are builder calls inside D-16. Item 7 records a timing the orchestrator relayed.
+**Context:** Start-check session s2 (tag v0.4.1) counted 6 of 6 starts under the reading rule, NGRAM and STANDALONE among them (results/n41-start-check/s2). D-16.2 says OD-6 is "decided by the start check: NGRAM and STANDALONE if both start, none if neither does".
+**Decision:**
+1. **OD-6 resolves to (a), NGRAM and STANDALONE**, by D-16's rule and the check's result. This is not a new owner decision.
+2. **Amendment 3 is written into docs/prereg.md** from the N4.1 plan (src/ibench/sweeps/n41.yaml) by `ibench sweep prereg --plan n41`. Every slot comes from D-16's answers and item 1, and no slot is left OWNER TO SET. Two slots are readings, not words D-16 contains:
+   - **Speculative decoding**: OD-6 (a) names the methods and the draft, not their settings. The slot uses SGLang 1.0.0's defaults, as the check ran them, and records what its engine log resolved (NGRAM 12 draft tokens, 1 step, top-k 10; STANDALONE 3 steps, top-k 1, 4 draft tokens).
+   - **Kaggle hours**: OD-11 (a)'s 20.07 h, with no start date (item 7).
+
+   docs/prereg-n41-draft.md is removed, as N3.1's draft was.
+3. **Each sweep pins the prereg through its own amendment** (`ibench.prereg.prereg_through`). Amendment 3 was appended after amendment 2, so N3.1's pin (2b73b880...) still holds for the file through amendment 2. N4.1 pins the whole file (e31943b3...).
+4. **Estimates come from measurement.** Each block takes its N3.1 measured minutes x 2.0 (OD-11 a's engine factor) x 1.5 safety. Each session adds 15 min setup x 1.5. Deadlines and step budgets follow N3.1's rules.
+5. **Sessions are capped at a 4.5 h estimate and ordered smallest first** (`kaggle.session_order`). That gives 7 sessions, with worst cases from 3.83 to 6.63 h, all under Kaggle's 9 h. The first session can start inside this week's spare hours (item 7). Seven sessions carry seven setups, so the estimated total is 21.20 h, 1.13 h over OD-11's 20.07 h; four sessions would have matched it. That overrun is not decided here. `ibench sweep budget` still stops any session whose worst case, added to the landed hours, would pass 20.07 h. Whether to accept the overrun at estimate or merge sessions is the owner's call.
+6. **ibench 0.5.0, tag v0.5.0** (not created by the builder). The start-check notebook pins the package's own tag. Start records name `requests_sent`, and the reading rule checks it against the requests list (v0.4.1's records have none).
+7. **Timing, as relayed by the orchestrator on 2026-12-11, not the owner's words**: the owner wants this week's spare Kaggle hours used (12.63 h left at 2026-12-10 19:17Z; reset 2026-12-12T00:00Z). Sessions start as the quota allows under D-14's rule, smallest first. This replaces D-16.3's reading that the sweep comes next week.
+**Strongest argument against:** Seven small sessions spend more setup time than four, and the estimate passes the owner's 20.07 h.
+**Why it loses:** Only a small first session can start this week. The extra setups total 1.13 h at estimate. The landed-hours check stops before the owner's limit is passed in fact, and the overrun is put to the owner rather than absorbed.
+**Reopen if:** The owner answers the overrun in item 5, or a session's measured hours show the 2.0x engine factor is far off (the plan is resized before the next session).

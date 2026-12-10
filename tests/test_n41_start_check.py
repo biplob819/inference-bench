@@ -66,7 +66,7 @@ def test_the_six_starts_are_the_ones_od2_names():
         "mid-fp16-tp1-standalone": ("Qwen/Qwen2.5-1.5B-Instruct", "fp16", 1, False, "STANDALONE"),
     }
     assert all(s["precision"] not in ("gptq-int4", "gptq-int8") for s in man["starts"])     # OD-1 a: no GPTQ
-    assert (man["sglang"], man["tag"], man["label"]) == ("sglang==1.0.0", "v0.4.1", "start check, not scored")
+    assert (man["sglang"], man["label"]) == ("sglang==1.0.0", "start check, not scored")
     assert man["tag"] == f"v{__version__}"                       # the tag the notebook clones carries this version
 
 
@@ -113,14 +113,12 @@ def test_the_speculative_starts_name_their_algorithm_and_only_they_do():
             assert not any(a.startswith("--speculative") for a in n41_check.command(s.id, port=1)), s.id
 
 
-def test_measured_sglang_runs_are_still_refused_and_amendment_3_is_still_a_draft(tmp_path):
-    """The start check adds no way to a scored SGLang run (D-15.2, D-16.4)."""
-    with pytest.raises(SystemExit, match="refusing a measured SGLang run: the N4.1 prereg is not filled"):
+def test_the_start_check_adds_no_way_to_a_scored_sglang_run(tmp_path):
+    """A measured SGLang run outside a planned N4.1 block is refused (D-15.2); the start check never benches."""
+    with pytest.raises(SystemExit, match="runs only as a planned block of the N4.1 sweep"):
         cli.main(["bench", "--engine", "sglang", "--model", "Qwen/Qwen2.5-0.5B-Instruct", "--revision", "a" * 40,
                   "--cell", "short", "--results", str(tmp_path / "r"), "--repo-root", str(ROOT)])
     assert not (tmp_path / "r").exists()
-    assert "OWNER TO SET" in (ROOT / "docs" / "prereg-n41-draft.md").read_text()
-    assert "Amendment 3" not in (ROOT / "docs" / "prereg.md").read_text()
 
 
 # ---------------------------------------------------------------- one start, on the CPU
@@ -211,8 +209,8 @@ def _cells():
 def test_the_committed_notebook_and_manifest_are_exactly_what_the_check_renders():
     for rel, text in n41_check_notebook.files().items():
         assert (ROOT / rel).read_text() == text, rel
-    assert sorted(p.name for p in (ROOT / n41_check_notebook.NOTEBOOK_DIR).iterdir()) == [
-        "n41_start_check.ipynb", "n41_start_check.manifest.json"]
+    assert sorted(p.name for p in (ROOT / n41_check_notebook.NOTEBOOK_DIR).iterdir()
+                  if p.name.startswith("n41_start_check")) == ["n41_start_check.ipynb", "n41_start_check.manifest.json"]
 
 
 def test_the_check_command_passes_on_the_committed_notebook_and_fails_on_drift(tmp_path, capsys):
@@ -220,19 +218,19 @@ def test_the_check_command_passes_on_the_committed_notebook_and_fails_on_drift(t
     assert cli.main(["n41", "notebook", "--repo-root", str(tmp_path)]) == 0           # writes into a fresh root
     nb = tmp_path / n41_check_notebook.NOTEBOOK
     assert nb.read_text() == (ROOT / n41_check_notebook.NOTEBOOK).read_text()
-    nb.write_text(nb.read_text().replace("v0.4.1", "v0.4.2"))
-    (tmp_path / n41_check_notebook.NOTEBOOK_DIR / "stray.ipynb").write_text("{}")
+    nb.write_text(nb.read_text().replace(f"v{__version__}", "v9.9.9"))
+    (tmp_path / n41_check_notebook.NOTEBOOK_DIR / "n41_start_check_stray.ipynb").write_text("{}")
     capsys.readouterr()
     assert cli.main(["n41", "notebook", "--check", "--repo-root", str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert "n41_start_check.ipynb differs" in out and "stray.ipynb is not" in out
+    assert "n41_start_check.ipynb differs" in out and "n41_start_check_stray.ipynb is not" in out
 
 
 def test_the_notebook_pins_the_tag_sglang_and_ibench_version_and_clones_outside_the_saved_folder():
     cs = _cells()
     ns: dict = {}
     exec(cs[0], ns)                                                   # noqa: S102 - our own rendered notebook
-    assert (ns["TAG"], ns["IBENCH_VERSION"], ns["SGLANG_SPEC"]) == ("v0.4.1", __version__, "sglang==1.0.0")
+    assert (ns["TAG"], ns["IBENCH_VERSION"], ns["SGLANG_SPEC"]) == (f"v{__version__}", __version__, "sglang==1.0.0")
     assert (ns["REPO"], ns["VENV"], ns["HF_HOME"], ns["WORK"]) == ("/tmp/ibclone", "/tmp/ibvenv", "/tmp/hf",
                                                                  "/kaggle/working")
     setup = ses.cell(cs, 'measured("setup"')
@@ -381,6 +379,42 @@ def test_a_start_counts_only_if_started_with_every_request_ok_and_alive_before_s
     assert n41_check.counts(rec) is want
 
 
+def test_a_record_that_names_its_requests_sent_must_agree_with_its_requests():
+    """v0.4.1's start.json has no requests_sent field (the reading rule counts the requests list); a record that
+    has one must agree with the list (session s2's review)."""
+    ok = {"started": True, "requests_ok": 3, "requests": [{}] * 3, "engine_alive_before_stop": True}
+    assert n41_check.counts({**ok, "requests_sent": 3}) is True
+    assert n41_check.counts({**ok, "requests_sent": 4}) is False
+    assert n41_check.counts({**ok, "requests_sent": None}) is True          # absent or null: the list is the count
+
+
+def test_each_new_start_record_names_its_requests_sent(tmp_path):
+    port = server._free_port("127.0.0.1")
+    rec = n41_check.run_start("small-fp16-tp1", tmp_path, cmd=_mock_cmd(port), port=port, health_timeout_s=60)
+    assert rec["requests_sent"] == len(rec["requests"]) == n41_check.REQUESTS
+
+
+S2 = ROOT / "results" / "n41-start-check" / "s2"
+
+
+def test_the_second_session_is_landed_and_every_start_counts():
+    """Session s2 (tag v0.4.1) is committed as run, a start check, not scored: under the reading rule all six
+    starts count, libcuda was linked from the driver's folder, and each engine log shows SGLang serving."""
+    session = json.loads((S2 / "session.json").read_text())
+    assert (session["tag"], session["label"], session["session_hours"]) == ("v0.4.1", "start check, not scored", 0.232)
+    assert session["commit"].startswith("63daa1c") and session["failed_step"] is None
+    assert session["libcuda"]["found"] == "/usr/local/nvidia/lib64/libcuda.so.1"
+    recs = {p.parent.name: json.loads(p.read_text()) for p in sorted(S2.glob("*/start.json"))}
+    assert sorted(recs) == sorted(s.id for s in n41_check.STARTS)
+    assert all(n41_check.counts(r) for r in recs.values())
+    assert all(r["link_env"]["FLASHINFER_EXTRA_LDFLAGS"] == "-L/tmp/iblibcuda" for r in recs.values())
+    for sid in recs:
+        log = (S2 / sid / "engine.log").read_text(errors="replace")
+        assert "The server is fired up and ready to roll!" in log and "cannot find -lcuda" not in log, sid
+    row = next(ln for ln in (ROOT / "docs" / "compute-log.md").read_text().splitlines() if "N4.1 start check s2" in ln)
+    assert row.split(" | ")[3] == "0.232" and "| 0 |" in row and "not scored" in row and "6 of 6" in row
+
+
 def _ldconfig(path):
     return (f"3 libs found in cache `/etc/ld.so.cache'\n\tlibcudart.so.12 (libc6,x86-64) => /usr/lib/libcudart.so.12\n"
             f"\tlibcuda.so.1 (libc6) => /nonexistent/i386/libcuda.so.1\n\tlibcuda.so.1 (libc6,x86-64) => {path}\n")
@@ -525,4 +559,4 @@ def test_each_start_waits_for_its_gpus_to_be_free_and_records_what_it_saw(tmp_pa
 
 def test_the_intro_names_the_tag_it_clones():
     intro = "".join(json.loads((ROOT / n41_check_notebook.NOTEBOOK).read_text())["cells"][0]["source"])
-    assert "at tag `v0.4.1`" in intro and "`TAG`" not in intro
+    assert f"at tag `v{__version__}`" in intro and "`TAG`" not in intro

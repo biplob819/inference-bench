@@ -1,0 +1,380 @@
+"""N4.1: the SGLang sweep plan (src/ibench/sweeps/n41.yaml), prereg amendment 3 written from it, the SGLang bench path
+of a planned block, the session notebooks and the quota check. The plan is N3.1's machinery with `engine: sglang`:
+D-16's answers (OD-1 to OD-12, every recommended option) and the start check's result for OD-6 (D-19); estimates
+from N3.1's measured block minutes at the 2.0x engine factor OD-11 (a) names."""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import shlex
+from pathlib import Path
+
+import pytest
+
+from ibench import cli, n41, server, sweep, sweep_notebook
+from ibench.prereg import N31_AMENDMENT, N41_AMENDMENT, N41_SLOTS, amendment_slots, prereg_through
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+PREREG = (ROOT / "docs" / "prereg.md").read_text()
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ses = _load("n31_session", HERE / "n31_session.py")
+
+
+@pytest.fixture(autouse=True)
+def _keep_env(monkeypatch):
+    import os
+    for key in ("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "HF_HOME", "LIBRARY_PATH", "FLASHINFER_EXTRA_LDFLAGS"):
+        monkeypatch.setenv(key, os.environ.get(key, "unset-by-test"))
+
+
+def _plan():
+    plan = sweep.load_plan("n41")
+    dec, blocks, ss, base = sweep.plan_sessions(plan, ROOT, proposal=False)
+    return plan, dec, blocks, ss, base
+
+
+# ---------------------------------------------------------------- the plan: D-16's answers, OD-6 from the check
+
+def test_the_plan_is_d16s_answers_with_od6_from_the_start_check():
+    plan = sweep.load_plan("n41")
+    dec = plan.decisions(proposal=False)
+    assert (plan.engine, plan.sweep_id, plan.tag) == ("sglang", "n41", "v0.5.0")
+    assert dec["hardware"] == "kaggle-2xT4" and dec["engine_version"] == "sglang==1.0.0"          # OD-1 a, OD-3 a
+    assert dec["attention_backend"] == "triton" == server.SGLANG_ATTENTION_BACKEND               # OD-5 a
+    assert dec["precisions"] == ["fp16", "awq-int4"]                                              # OD-4 a
+    assert [m["method"] for m in dec["spec_decode"]["methods"]] == ["NGRAM", "STANDALONE"]       # OD-6 a (D-19)
+    assert dec["spread_rule"] == {"base_pct": 5.0, "ttft_pct_high": None, "high_from_concurrency": None}   # OD-7 a
+    assert dec["rerun_failed"] == "none"                                                          # OD-8 a
+    assert dec["kaggle_hours"] == {"max_h": 20.07}             # OD-11 a; no start date: as the quota allows (D-19)
+    n31 = sweep.load_plan("n31").decisions(proposal=False)
+    for key in ("models", "concurrency", "repeats", "cells", "tp_comparison", "prefix_cache"):   # as N3.1 (OD-9, 10)
+        assert dec[key] == n31[key], key
+    assert plan.unfilled() == []
+    assert dec == plan.raw["proposal"]                    # every answer is the recommendation ("Accept all")
+
+
+def test_the_grid_is_od4a_n31s_blocks_without_gptq_15_blocks_60_cells():
+    _, _, blocks, _, _ = _plan()
+    assert [b.id for b in blocks] == n41.grid(ROOT, "t4")
+    assert len(blocks) == 15 and sum(len(b.concurrency) for b in blocks) == 60
+    assert all(b.engine == "sglang" for b in blocks)
+    assert {b.precision for b in blocks} == {"fp16", "awq-int4"}
+
+
+def test_a_gptq_precision_on_the_t4_is_refused():
+    plan = sweep.load_plan("n41")
+    raw = json.loads(json.dumps(plan.raw))
+    raw["owner"]["precisions"] = ["fp16", "gptq-int4"]
+    bad = sweep.Plan(raw, "x", plan.models)
+    with pytest.raises(sweep.PlanError, match="no GPTQ path below sm80"):
+        sweep.expand(bad, raw["owner"])
+
+
+def test_an_attention_backend_other_than_the_commands_is_refused():
+    plan = sweep.load_plan("n41")
+    raw = json.loads(json.dumps(plan.raw))
+    raw["owner"]["attention_backend"] = "flashinfer"
+    with pytest.raises(sweep.PlanError, match="attention backend"):
+        sweep.expand(sweep.Plan(raw, "x", plan.models), raw["owner"])
+
+
+def test_the_speculative_blocks_carry_sglangs_config_and_keep_n31s_block_ids():
+    _, _, blocks, _, _ = _plan()
+    sd = {b.id: b for b in blocks if b.spec_decode != "off"}
+    assert set(sd) == {"mid-fp16-tp1-short-sd-ngram", "mid-fp16-tp1-short-sd-draft"}
+    small = sweep.load_plan("n41").models["qwen2.5-0.5b"]
+    assert sd["mid-fp16-tp1-short-sd-ngram"].speculative_config == {"method": "NGRAM"}
+    assert sd["mid-fp16-tp1-short-sd-draft"].speculative_config == {"method": "STANDALONE", "model": small.id,
+                                                                     "revision": small.revision}
+
+
+def test_a_vllm_speculative_method_is_refused_on_the_sglang_plan_and_the_reverse():
+    plan = sweep.load_plan("n41")
+    raw = json.loads(json.dumps(plan.raw))
+    raw["owner"]["spec_decode"]["methods"] = [{"method": "ngram", "num_speculative_tokens": 4,
+                                               "prompt_lookup_max": 4, "prompt_lookup_min": 2}]
+    with pytest.raises(sweep.PlanError, match="not a speculative method of sglang"):
+        sweep.expand(sweep.Plan(raw, "x", plan.models), raw["owner"])
+    p31 = sweep.load_plan("n31")
+    raw = json.loads(json.dumps(p31.raw))
+    raw["owner"]["spec_decode"]["methods"] = [{"method": "NGRAM"}]
+    with pytest.raises(sweep.PlanError, match="not a speculative method of vllm"):
+        sweep.expand(sweep.Plan(raw, "x", p31.models), raw["owner"])
+
+
+# ---------------------------------------------------------------- estimates and sessions
+
+def test_each_block_estimate_is_its_n31_measured_minutes_at_the_od11_engine_factor_with_safety():
+    plan, _, blocks, ss, base = _plan()
+    minutes = n41.measured_block_minutes(ROOT)
+    est = plan.raw["estimate"]
+    assert (est["engine_factor"], est["safety_factor"], est["setup_min"]) == (2.0, 1.5, 15)
+    for s in ss:
+        for b in s.blocks:
+            assert s.estimates[b.id].total_s == pytest.approx(minutes[b.id] * 60 * 2.0 * 1.5, abs=0.1), b.id
+    blocks_h = sum(e.total_s for s in ss for e in s.estimates.values()) / 3600
+    assert blocks_h == pytest.approx(sum(minutes[b.id] for b in blocks) * 2.0 * 1.5 / 60, abs=0.01)
+    assert base.setup_s == 15 * 60
+
+
+def test_the_sessions_fit_the_cap_and_their_worst_case_fits_kaggles_9_hours():
+    plan, _, blocks, ss, _ = _plan()
+    assert sweep.over_cap(plan, ss) == []
+    assert sorted(b.id for s in ss for b in s.blocks) == sorted(b.id for b in blocks)
+    assert [s.estimate_h for s in ss] == sorted(s.estimate_h for s in ss)           # smallest first (D-19)
+    assert [s.id for s in ss] == [f"s{i}" for i in range(1, len(ss) + 1)]
+    for s in ss:
+        assert s.estimate_h <= float(plan.raw["kaggle"]["session_cap_h"]), s.id
+        assert sweep_notebook.worst_case_h(plan, s) < float(plan.raw["kaggle"]["session_max_h"]), s.id
+    groups = {}
+    for s in ss:
+        for b in s.blocks:
+            if b.group:
+                groups.setdefault(b.group, set()).add(s.id)
+    assert all(len(v) == 1 for v in groups.values())          # a comparison never splits across sessions
+
+
+def test_the_session_list_is_what_the_run_state_quotes():
+    plan, _, _, ss, _ = _plan()
+    text = (ROOT / "specs" / "N4.1-sglang-comparison" / "RUN-STATE.md").read_text()
+    for s in ss:
+        worst = sweep_notebook.worst_case_h(plan, s)
+        assert f"| {s.id} | {len(s.blocks)} | {s.estimate_h:.2f} | {worst:.2f} |" in text, s.id
+
+
+def test_the_budget_check_counts_landed_n41_hours_against_od11(tmp_path, capsys):
+    _, _, _, ss, _ = _plan()
+    assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[0].id, "--repo-root", str(ROOT)]) == 0
+    out = capsys.readouterr().out
+    assert "0.00 h landed (none)" in out and "of 20.07 h (OD-11)" in out and "kaggle quota" in out
+    (tmp_path / "results" / f"n41-{ss[0].id}").mkdir(parents=True)
+    (tmp_path / "results" / f"n41-{ss[0].id}" / "session.json").write_text(json.dumps({"session_hours": 19.9}))
+    import shutil
+    shutil.copytree(ROOT / "results", tmp_path / "results", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("n41-*"))
+    assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[1].id, "--repo-root", str(tmp_path)]) == 1
+    assert "STOP: ask the owner" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- prereg amendment 3
+
+def test_amendment_3_is_in_the_prereg_and_says_exactly_what_the_plan_says():
+    plan = sweep.load_plan("n41")
+    slots = amendment_slots(PREREG, N41_AMENDMENT)
+    assert slots == sweep.prereg_slots(plan, plan.decisions(proposal=False))
+    assert list(slots) == list(N41_SLOTS) and "OWNER TO SET" not in PREREG
+    assert not (ROOT / "docs" / "prereg-n41-draft.md").exists()          # the draft is gone, as N3.1's was
+    assert sweep.prereg_drift(plan, slots) == []
+
+
+def test_the_n41_plan_pins_the_prereg_through_amendment_3_and_the_n31_plan_through_amendment_2():
+    full = (ROOT / "docs" / "prereg.md").read_bytes()
+    assert sweep.load_plan("n41").raw["prereg_sha256"] == hashlib.sha256(full).hexdigest()
+    two = prereg_through(PREREG, N31_AMENDMENT).encode()
+    assert sweep.load_plan("n31").raw["prereg_sha256"] == hashlib.sha256(two).hexdigest()
+    assert full.startswith(two) and full[len(two):].startswith(b"\n" + N41_AMENDMENT.encode())
+
+
+def test_prereg_through_cuts_at_the_next_amendment_only():
+    text = "# P\n\n## Amendment 2: a\n\n- **x**: 1\n\n## Amendment 3: b\n\n- **y**: 2\n"
+    assert prereg_through(text, "## Amendment 2: a") == "# P\n\n## Amendment 2: a\n\n- **x**: 1\n"
+    assert prereg_through(text, "## Amendment 3: b") == text
+    with pytest.raises(ValueError, match="no '## Amendment 9"):
+        prereg_through(text, "## Amendment 9: z")
+
+
+def test_the_prereg_command_prints_amendment_3_for_the_n41_plan(capsys):
+    assert cli.main(["sweep", "prereg", "--plan", "n41"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(N41_AMENDMENT + "\n") and amendment_slots(out, N41_AMENDMENT) == amendment_slots(
+        PREREG, N41_AMENDMENT)
+
+
+def test_the_speculative_slot_records_what_the_start_check_resolved():
+    slot = amendment_slots(PREREG, N41_AMENDMENT)["Speculative decoding"]
+    assert "NGRAM" in slot and "STANDALONE" in slot and "start check" in slot
+    s2 = ROOT / "results" / "n41-start-check" / "s2"
+    for sid, want in (("mid-fp16-tp1-ngram", ("'speculative_num_steps': 1", "'speculative_eagle_topk': 10",
+                                              "'speculative_num_draft_tokens': 12")),
+                      ("mid-fp16-tp1-standalone", ("'speculative_num_steps': 3", "'speculative_eagle_topk': 1",
+                                                   "'speculative_num_draft_tokens': 4"))):
+        log = (s2 / sid / "engine.log").read_text(errors="replace")
+        assert all(w in log for w in want), sid
+    assert "12 draft tokens" in slot and "4 draft tokens" in slot
+
+
+# ---------------------------------------------------------------- the SGLang bench path of a planned block
+
+def test_the_sglang_command_runs_ngram_and_standalone_as_the_check_did():
+    small = sweep.load_plan("n41").models["qwen2.5-0.5b"]
+    ng = server.engine_command(server.EngineSpec("sglang", "m", revision="a" * 40,
+                                                 speculative_config={"method": "NGRAM"}))
+    assert ng[ng.index("--speculative-algorithm") + 1] == "NGRAM" and "--speculative-draft-model-path" not in ng
+    sa = server.engine_command(server.EngineSpec("sglang", "m", revision="a" * 40, speculative_config={
+        "method": "STANDALONE", "model": small.id, "revision": small.revision}))
+    assert sa[sa.index("--speculative-algorithm") + 1] == "STANDALONE"
+    assert sa[sa.index("--speculative-draft-model-path") + 1] == small.id
+    assert sa[sa.index("--speculative-draft-model-revision") + 1] == small.revision
+    with pytest.raises(ValueError, match="not an SGLang speculative method"):
+        server.engine_command(server.EngineSpec("sglang", "m", revision="a" * 40,
+                                                speculative_config={"method": "ngram"}))
+
+
+def _bench(block: sweep.Block, plan, tmp_path, *extra):
+    s = next(s for s in _plan()[3] if block.id in s.estimates)
+    argv = block.bench_argv(sweep=plan.sweep_id, deadline_s=sweep.block_deadline_s(plan, s.estimates[block.id]),
+                            results=str(tmp_path / "r"))
+    return cli.main(["bench", *argv, "--repo-root", str(ROOT), *extra])
+
+
+class _Started(Exception):
+    pass
+
+
+def test_a_planned_sglang_block_passes_every_refusal_and_reaches_the_engine(tmp_path, monkeypatch):
+    """Every guard passes for the committed plan, prereg and a block's exact argv; the stand-in stops at the engine."""
+    plan, _, blocks, _, _ = _plan()
+
+    def stop(self):
+        raise _Started(self.command)
+
+    monkeypatch.setattr(cli.EngineServer, "start", stop)
+    for b in (blocks[0], next(x for x in blocks if x.spec_decode == "draft"), next(x for x in blocks if x.tp == 2)):
+        with pytest.raises(_Started) as got:
+            _bench(b, plan, tmp_path / b.id)
+        cmd = got.value.args[0]
+        assert cmd[1:3] == ["-m", "sglang.launch_server"] and cmd[cmd.index("--tp-size") + 1] == str(b.tp)
+
+
+def test_a_bench_that_differs_from_its_sglang_block_is_refused(tmp_path):
+    plan, _, blocks, _, _ = _plan()
+    b = blocks[0]
+    with pytest.raises(SystemExit, match="--requests is 5, block .* plans 64"):
+        _bench(b, plan, tmp_path, "--requests", "5")
+    argv = b.bench_argv(sweep="n41", deadline_s=60, results=str(tmp_path / "r"))
+    argv[argv.index("--engine") + 1] = "vllm"
+    with pytest.raises(SystemExit, match="plan n41 runs engine sglang"):
+        cli.main(["bench", *argv, "--repo-root", str(ROOT)])
+    assert not (tmp_path / "r").exists()
+
+
+def test_a_measured_sglang_run_outside_a_planned_block_is_refused(tmp_path):
+    with pytest.raises(SystemExit, match="runs only as a planned block of the N4.1 sweep"):
+        cli.main(["bench", "--engine", "sglang", "--model", "Qwen/Qwen2.5-0.5B-Instruct", "--revision", "a" * 40,
+                  "--cell", "short", "--results", str(tmp_path / "r"), "--repo-root", str(ROOT)])
+
+
+def test_the_n31_plan_still_accepts_its_own_blocks_under_the_amended_prereg(tmp_path, monkeypatch):
+    plan = sweep.load_plan("n31")
+    _, blocks, ss, _ = sweep.plan_sessions(plan, ROOT, False)
+    monkeypatch.setattr(cli.EngineServer, "start", lambda self: (_ for _ in ()).throw(_Started()))
+    b, s = blocks[0], ss[0]
+    argv = b.bench_argv(sweep="n31", deadline_s=sweep.block_deadline_s(plan, s.estimates[b.id]),
+                        results=str(tmp_path / "r"))
+    with pytest.raises(_Started):
+        cli.main(["bench", *argv, "--repo-root", str(ROOT)])
+
+
+@pytest.mark.parametrize("cfg, want", [
+    ('{"method":"NGRAM","num_speculative_tokens":4}', "keys \\['num_speculative_tokens'\\] are not allowed for NGRAM"),
+    ('{"method":"STANDALONE","model":"m"}', "pins the draft model"),
+    ('{"method":"ngram","num_speculative_tokens":4,"prompt_lookup_max":4,"prompt_lookup_min":2}',
+     "not a speculative method of sglang"),
+])
+def test_an_sglang_speculative_config_outside_the_plans_shape_is_refused(cfg, want, tmp_path):
+    spec = "draft" if "STANDALONE" in cfg else "ngram"
+    with pytest.raises(SystemExit, match=want):
+        cli.main(["bench", "--engine", "sglang", "--model", "m", "--revision", "a" * 40, "--cell", "short",
+                  "--spec-decode", spec, "--speculative-config", cfg, "--results", str(tmp_path / "r"),
+                  "--repo-root", str(ROOT)])
+
+
+# ---------------------------------------------------------------- the session notebooks
+
+def test_the_committed_n41_notebooks_are_exactly_what_the_plan_renders(capsys):
+    plan = sweep.load_plan("n41")
+    files = sweep_notebook.render_all(plan, ROOT, False)
+    folder = ROOT / sweep_notebook.notebook_dir(plan)
+    assert folder == ROOT / "notebooks" / "kaggle" / "n41"
+    for rel, text in files.items():
+        assert (ROOT / rel).read_text() == text, rel
+    import re
+    assert sorted(p.name for p in folder.iterdir() if re.match(r"n41_s\d", p.name)) == sorted(p.name for p in files)
+    assert cli.main(["sweep", "notebooks", "--plan", "n41", "--check", "--repo-root", str(ROOT)]) == 0
+    assert cli.main(["sweep", "notebooks", "--plan", "n31", "--check", "--repo-root", str(ROOT)]) == 0
+    assert "notebooks match the plan" in capsys.readouterr().out
+
+
+def test_the_n41_check_ignores_the_start_check_notebook_and_flags_a_stray_session(tmp_path, capsys):
+    import shutil
+    shutil.copytree(ROOT / "notebooks", tmp_path / "notebooks")
+    shutil.copytree(ROOT / "docs", tmp_path / "docs")
+    shutil.copytree(ROOT / "results", tmp_path / "results")
+    (tmp_path / "notebooks" / "kaggle" / "n41" / "n41_s99.ipynb").write_text("{}")
+    assert cli.main(["sweep", "notebooks", "--plan", "n41", "--check", "--repo-root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "n41_s99.ipynb is not a session of the plan" in out and "n41_start_check" not in out
+
+
+def _cells(sid):
+    plan = sweep.load_plan("n41")
+    return ses.cells((ROOT / sweep_notebook.notebook_path(sid, plan)).read_text())
+
+
+def test_each_n41_notebook_installs_sglang_links_libcuda_and_pins_tag_and_prereg():
+    _, _, _, ss, _ = _plan()
+    full = hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
+    for s in ss:
+        cs = _cells(s.id)
+        ns: dict = {}
+        exec(cs[0], ns)                                               # noqa: S102 - our own rendered notebook
+        assert (ns["TAG"], ns["PREREG_SHA256"], ns["ENGINE_SPEC"]) == ("v0.5.0", full, "sglang==1.0.0")
+        assert ns["LIBCUDA_DIR"].startswith("/tmp/")
+        setup = ses.cell(cs, "git clone")
+        assert "docs/prereg.md" in setup and "{PREREG_SHA256}" in setup
+        assert '"{ENGINE_SPEC}" -e {REPO}' in setup and "--link-libcuda {LIBCUDA_DIR}" in setup
+        assert setup.index("uv pip install") < setup.index("--link-libcuda") < setup.index("os.environ.update(")
+        assert "vllm" not in "\n".join(cs).lower().replace("vllm 0.34", "")
+        assert not any("wheels.vllm.ai" in c or "VLLM_SPEC" in c for c in cs)   # no vLLM wheel picker
+        assert any("CUDA Version" in c and "ENGINE_SPEC" in c for c in cs)     # the driver probe, for session.json
+
+
+def test_each_n41_block_runs_its_planned_sglang_bench_command():
+    plan, _, _, ss, _ = _plan()
+    for s in ss:
+        cs = _cells(s.id)
+        ns: dict = {}
+        exec(cs[0], ns)                                               # noqa: S102
+        steps: list[tuple[str, str]] = []
+
+        def run(step, cmd, cwd=None, steps=steps):
+            steps.append((step, cmd))
+        ns.update(run=run, REPO="/nonexistent", HF_HOME="/nonexistent")
+        exec(ses.cell(cs, 'for i, b in enumerate(MANIFEST["blocks"])'), ns)  # noqa: S102
+        benches = [c for st, c in steps if st.startswith("bench:")]
+        assert len(benches) == len(s.blocks)
+        for b, c in zip(s.blocks, benches, strict=True):
+            words = shlex.split(c)
+            assert words[0] == f"CUDA_VISIBLE_DEVICES={b.cuda_visible_devices}"
+            argv = words[words.index("bench") + 1:]
+            assert argv == b.bench_argv(sweep="n41", deadline_s=sweep.block_deadline_s(plan, s.estimates[b.id]),
+                                        results=f"results/{b.id}")
+            assert argv[argv.index("--engine") + 1] == "sglang"
+
+
+def test_the_n41_session_record_names_sglang_and_the_libcuda_link():
+    cs = _cells(_plan()[3][0].id)
+    record = ses.cell(cs, '"provider": "kaggle"')
+    assert '"sglang_spec": ENGINE_SPEC' in record and '"sglang": versions.get("sglang")' in record
+    assert '"libcuda": LIBCUDA' in record
+    assert 'f"{WORK}/n41_{SESSION}_results.zip"' in ses.cell(cs, 'run("package"')

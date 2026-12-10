@@ -178,5 +178,5 @@
       "what": "1.5B fp16 with STANDALONE speculative decoding, Qwen2.5-0.5B-Instruct fp16 drafting"
     }
   ],
-  "tag": "v0.4.1"
+  "tag": "v0.5.0"
 }

@@ -18,7 +18,14 @@ from . import __version__, gpu, loadgen
 from .land import land, render
 from .loadgen import ApiKeyError, StopRule, check_api_key, closed_loop, is_mock_endpoint, run_open_loop
 from .mock_server import MockConfig, MockServer, ProcessMockServer
-from .prereg import N31_AMENDMENT, amendment_slots, n31_prereg_unfilled, n41_prereg_unfilled, prereg_unfilled
+from .prereg import (
+    AMENDMENTS,
+    amendment_slots,
+    n31_prereg_unfilled,
+    n41_prereg_unfilled,
+    prereg_through,
+    prereg_unfilled,
+)
 from .results import WARMUP_REPEAT, build, config_hash, write_raw
 from .schema import SCHEMA_VERSION
 from .server import (
@@ -307,20 +314,19 @@ def _refuse_bad_bench_args(args: argparse.Namespace) -> None:
         name = {"vllm": "vLLM", "sglang": "SGLang"}[args.engine]
         raise SystemExit(f"a measured {name} run pins the model: --revision must be the model repo's 40-character "
                          f"commit sha, got {args.revision!r}")
-    if args.engine == "sglang" and (args.spec_decode != "off" or args.speculative_config is not None):
-        raise SystemExit("speculative decoding is not plumbed for SGLang (N4.1 OD-6 is open)")
     if bool(args.sweep) != bool(args.block):
         raise SystemExit("--sweep and --block go together: a sweep block names its plan and its id")
     if args.tp < 1:
         raise SystemExit(f"--tp must be at least 1, got {args.tp}")
-    problem = speculative_problem(args.spec_decode, args.speculative_config, args.tp)
+    problem = speculative_problem(args.spec_decode, args.speculative_config, args.tp, args.engine)
     if problem:
         raise SystemExit(problem)
 
 
-def speculative_problem(spec_decode: str, config: str | None, tp: int) -> str | None:
-    """--spec-decode and --speculative-config must agree, and the config holds only what the plan allows (N3.1)."""
-    from .sweep import SPEC_KEYS, SPEC_METHODS
+def speculative_problem(spec_decode: str, config: str | None, tp: int, engine: str = "vllm") -> str | None:
+    """--spec-decode and --speculative-config must agree, and the config holds only what the plan allows (N3.1;
+    SGLang's NGRAM and STANDALONE for N4.1)."""
+    from .sweep import ENGINE_SPEC_METHODS, SPEC_KEYS, SPEC_METHODS
 
     if spec_decode == "off":
         return "--speculative-config needs --spec-decode ngram or draft" if config is not None else None
@@ -333,11 +339,21 @@ def speculative_problem(spec_decode: str, config: str | None, tp: int) -> str | 
     if not isinstance(cfg, dict):
         return "--speculative-config must be a JSON object"
     method = cfg.get("method")
+    allowed = ENGINE_SPEC_METHODS.get(engine, ENGINE_SPEC_METHODS["vllm"])
+    if engine in ENGINE_SPEC_METHODS and method not in allowed:
+        return f"--speculative-config method {method!r} is not a speculative method of {engine} {allowed}"
     if SPEC_METHODS.get(method) != spec_decode:
         return f"--speculative-config method {method!r} does not match --spec-decode {spec_decode}"
     extra = sorted(set(cfg) - SPEC_KEYS[method])
     if extra:
         return f"--speculative-config keys {extra} are not allowed for {method} (allowed: {sorted(SPEC_KEYS[method])})"
+    if method == "STANDALONE":
+        if not isinstance(cfg.get("model"), str) or not cfg["model"] or \
+                not re.fullmatch(r"[0-9a-f]{40}", str(cfg.get("revision", ""))):
+            return "--speculative-config for STANDALONE pins the draft model: a model and a 40-character revision"
+        return None
+    if method == "NGRAM":
+        return None
     n = cfg.get("num_speculative_tokens")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
         return f"--speculative-config num_speculative_tokens must be a positive integer, got {n!r}"
@@ -352,16 +368,17 @@ def speculative_problem(spec_decode: str, config: str | None, tp: int) -> str | 
 
 
 def _refuse_unplanned_measured(args: argparse.Namespace) -> None:
-    """A measured vLLM bench with an N3.1 configuration runs only as a block of a filled sweep plan, under a filled
-    N3.1 prereg amendment, with exactly the block's settings (N3.1)."""
+    """A measured vLLM bench with an N3.1 configuration, and every measured SGLang bench, runs only as a block of a
+    filled sweep plan of its engine, under that plan's filled prereg amendment (the prereg hashed through it), with
+    exactly the block's settings (N3.1, N4.1)."""
     from .sweep import PlanError, check_bench_against_block, load_plan, prereg_drift
 
-    if args.engine == "sglang":
+    if args.engine == "sglang" and not args.sweep:
         unfilled = n41_prereg_unfilled(args.repo_root)
         if unfilled:
             raise SystemExit(f"refusing a measured SGLang run: the N4.1 prereg is not filled ({'; '.join(unfilled)})")
-        raise SystemExit("refusing a measured SGLang run: N4.1's sweep plan is not built yet (a measured SGLang run "
-                         "will run only as a planned block of it, after the owner's decisions)")
+        raise SystemExit("refusing a measured SGLang run: it runs only as a planned block of the N4.1 sweep "
+                         "(--sweep n41 --block <id>)")
     features = [k for k, on in N31_FEATURES.items() if on(args)]
     if features and not args.sweep:
         raise SystemExit(f"refusing a measured run: {', '.join(features)} make this an N3.1 configuration, which runs "
@@ -373,15 +390,20 @@ def _refuse_unplanned_measured(args: argparse.Namespace) -> None:
         plan.decisions(proposal=False)
     except PlanError as exc:
         raise SystemExit(f"refusing a measured sweep run: {exc}") from None
-    unfilled = n31_prereg_unfilled(args.repo_root)
+    if plan.engine != args.engine:
+        raise SystemExit(f"refusing a measured sweep run: plan {plan.sweep_id} runs engine {plan.engine}, not "
+                         f"{args.engine}")
+    unfilled = (n41_prereg_unfilled if plan.amendment == 3 else n31_prereg_unfilled)(args.repo_root)
     if unfilled:
-        raise SystemExit(f"refusing a measured sweep run: the N3.1 prereg is not filled ({'; '.join(unfilled)})")
-    prereg = (args.repo_root / "docs" / "prereg.md").read_bytes()
-    sha = hashlib.sha256(prereg).hexdigest()
+        raise SystemExit(f"refusing a measured sweep run: the {plan.label} prereg is not filled "
+                         f"({'; '.join(unfilled)})")
+    heading = AMENDMENTS[plan.amendment]
+    prereg = (args.repo_root / "docs" / "prereg.md").read_text(encoding="utf-8")
+    sha = hashlib.sha256(prereg_through(prereg, heading).encode("utf-8")).hexdigest()
     if sha != plan.raw["prereg_sha256"]:
-        raise SystemExit(f"refusing a measured sweep run: docs/prereg.md sha256 {sha[:12]}... is not the plan's "
-                         f"prereg_sha256 {str(plan.raw['prereg_sha256'])[:12]}...")
-    differs = prereg_drift(plan, amendment_slots(prereg.decode("utf-8")) or {})
+        raise SystemExit(f"refusing a measured sweep run: docs/prereg.md through amendment {plan.amendment} has "
+                         f"sha256 {sha[:12]}..., not the plan's prereg_sha256 {str(plan.raw['prereg_sha256'])[:12]}...")
+    differs = prereg_drift(plan, amendment_slots(prereg, heading) or {})
     if differs:
         raise SystemExit(f"refusing a measured sweep run: the plan's decisions are not the prereg's: {'; '.join(differs)}")
     drift = check_bench_against_block(args, plan, args.block)
@@ -553,7 +575,8 @@ def _bench_run(args, server, wl, cell, prompts, warmup, conc, rep, stamp, sha, a
 
 
 def _sweep_budget(plan, args: argparse.Namespace) -> int:
-    """OD-10 across sessions: landed session_hours plus the next session's worst case, against the owner's hours."""
+    """The owner's Kaggle hours across sessions (N3.1 OD-10, N4.1 OD-11): landed session_hours plus the next
+    session's worst case. Kaggle's own quota is checked by hand before each session (the D-14 rule)."""
     from . import sweep, sweep_notebook
 
     _, _, ss, _ = sweep.plan_sessions(plan, args.repo_root, False)
@@ -563,18 +586,22 @@ def _sweep_budget(plan, args: argparse.Namespace) -> int:
     limit = float(plan.decisions(proposal=False)["kaggle_hours"]["max_h"])
     used, landed, problems = 0.0, [], []
     for s in ss:
-        path = args.repo_root / "results" / f"n31-{s.id}" / "session.json"
+        path = args.repo_root / "results" / f"{plan.sweep_id}-{s.id}" / "session.json"
         if not path.is_file():
             continue
         hours = json.loads(path.read_text(encoding="utf-8")).get("session_hours")
         if isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours < 0:
-            problems.append(f"results/n31-{s.id}/session.json has no session_hours")
+            problems.append(f"results/{plan.sweep_id}-{s.id}/session.json has no session_hours")
             continue
         used += float(hours)
         landed.append(s.id)
     worst = sweep_notebook.worst_case_h(plan, match[0])
-    print(f"{used:.2f} h landed ({', '.join(landed) or 'none'}); {args.session} worst case {worst:.2f} h; "
-          f"total {used + worst:.2f} h of {limit:g} h (OD-10)")
+    od = plan.owner_keys["kaggle_hours"]
+    print(f"{used:.2f} h landed ({', '.join(landed) or 'none'}); {args.session} worst case {worst:.2f} h, expected "
+          f"{match[0].estimate_h:.2f} h; total {used + worst:.2f} h of {limit:g} h ({od})")
+    if plan.engine == "sglang":
+        print(f"also by hand (the D-14 rule): `kaggle quota` must show at least {worst + 0.5:.2f} h left after the "
+              "worst-case remainder of every session still running")
     if args.session in landed:
         problems.append(f"{args.session} has already landed")
     if problems:
@@ -600,9 +627,9 @@ def _sweep(args: argparse.Namespace) -> int:
         if args.action == "prereg":
             open_ = [u for u in plan.unfilled() if not u.startswith("prereg_sha256")]   # the sha comes after
             if open_ and not args.proposal:
-                raise sweep.PlanError(f"the N3.1 plan has unfilled owner decisions: {', '.join(open_)}")
+                raise sweep.PlanError(f"the {plan.label} plan has unfilled owner decisions: {', '.join(open_)}")
             slots = sweep.prereg_slots(plan, plan.raw["proposal" if args.proposal else "owner"])
-            print("\n".join([N31_AMENDMENT, "", *(f"- **{k}**: {v}" for k, v in slots.items())]))
+            print("\n".join([AMENDMENTS[plan.amendment], "", *(f"- **{k}**: {v}" for k, v in slots.items())]))
             return 0
         if args.action == "manifest":
             _, _, ss, _ = sweep.plan_sessions(plan, args.repo_root, args.proposal)
@@ -613,8 +640,8 @@ def _sweep(args: argparse.Namespace) -> int:
             return 0
         if args.action == "notebooks":
             files = sweep_notebook.render_all(plan, args.repo_root, args.proposal)
-            folder = args.repo_root / sweep_notebook.NOTEBOOK_DIR
-            stale = sorted(p.name for p in folder.glob("*") if p.is_file()
+            folder = args.repo_root / sweep_notebook.notebook_dir(plan)
+            stale = sorted(p.name for p in folder.glob(f"{plan.sweep_id}_s[0-9]*") if p.is_file()
                            and p.relative_to(args.repo_root) not in {f for f in files}) if folder.is_dir() else []
             differ = [str(rel) for rel, text in files.items() if not (args.repo_root / rel).is_file()
                       or (args.repo_root / rel).read_text(encoding="utf-8") != text]
@@ -677,7 +704,7 @@ def _n41(args: argparse.Namespace) -> int:
 
     files = n41_check_notebook.files()
     folder = args.repo_root / n41_check_notebook.NOTEBOOK_DIR
-    stale = sorted(p.name for p in folder.glob("*") if p.is_file()
+    stale = sorted(p.name for p in folder.glob("n41_start_check*") if p.is_file()
                    and p.relative_to(args.repo_root) not in files) if folder.is_dir() else []
     differ = [rel.name for rel, text in files.items() if not (args.repo_root / rel).is_file()
               or (args.repo_root / rel).read_text(encoding="utf-8") != text]

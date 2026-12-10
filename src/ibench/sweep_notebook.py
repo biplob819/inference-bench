@@ -7,6 +7,11 @@ What is new for a sweep: one bench, build and spread step per block, a block's f
 next block, a session clock that skips a block it cannot finish, a fetch step before the first bench of each checkpoint,
 a model's weights deleted after its last block, and the clone kept out of /kaggle/working, which Kaggle saves (L-16).
 The committed notebooks must equal what this renders (tests/test_n31_notebook.py), so they never drift from the plan.
+
+N4.1's notebooks (plan `engine: sglang`) are the same cells with SGLang in vLLM's place: no wheel picker (the driver's
+CUDA version is still probed for the session record), `ENGINE_SPEC` installed, the driver's libcuda.so.1 linked under
+/tmp and exported to every bench (L-18), SGLang's versions and the link in session.json, and n41_<session> names. They
+are made from the N3.1 templates by exact replacements (`_swap`), so the N3.1 notebooks render byte for byte as before.
 """
 from __future__ import annotations
 
@@ -14,17 +19,32 @@ import json
 import math
 from pathlib import Path
 
-from . import sweep
+from . import __version__, sweep
 
 NOTEBOOK_DIR = Path("notebooks") / "kaggle" / "n31"
 
 
-def notebook_path(session_id: str) -> Path:
-    return NOTEBOOK_DIR / f"n31_{session_id}.ipynb"
+def notebook_dir(plan: sweep.Plan | None = None) -> Path:
+    return Path("notebooks") / "kaggle" / (plan.sweep_id if plan else "n31")
 
 
-def manifest_path(session_id: str) -> Path:
-    return NOTEBOOK_DIR / f"n31_{session_id}.manifest.json"
+def notebook_path(session_id: str, plan: sweep.Plan | None = None) -> Path:
+    sid = plan.sweep_id if plan else "n31"
+    return notebook_dir(plan) / f"{sid}_{session_id}.ipynb"
+
+
+def manifest_path(session_id: str, plan: sweep.Plan | None = None) -> Path:
+    sid = plan.sweep_id if plan else "n31"
+    return notebook_dir(plan) / f"{sid}_{session_id}.manifest.json"
+
+
+def _swap(text: str, pairs: list[tuple[str, str]]) -> str:
+    """Exact replacements, each of a string that occurs exactly once (a template change cannot slip through)."""
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise ValueError(f"template text occurs {text.count(old)} times, want 1: {old[:60]!r}")
+        text = text.replace(old, new)
+    return text
 
 
 _HELPERS = r'''import collections
@@ -423,10 +443,14 @@ def render(plan: sweep.Plan, session: sweep.Session, proposal: bool) -> tuple[st
                               session_max_s=int(float(k["session_max_h"]) * 3600),
                               setup_min=k["setup_budget_min"], package_min=k["package_budget_min"],
                               build_min=k["build_budget_min"], spread_min=k["spread_budget_min"])
-    nb = {"cells": [{"cell_type": "markdown", "metadata": {},
-                     "source": _intro(plan, manifest, proposal).splitlines(keepends=True)},
-                    _code(helpers), _code("!nvidia-smi\n"), _code(_CUDA), _code(_SETUP), _code(_BLOCKS),
-                    _code(_SESSION), _code(_PACKAGE)],
+    if plan.engine == "sglang":
+        dec = plan.decisions(proposal=proposal)
+        cells = [_sglang_intro(plan, session, manifest, proposal), *_sglang_cells(helpers, dec["engine_version"])]
+    else:
+        cells = [_intro(plan, manifest, proposal), helpers, "!nvidia-smi\n", _CUDA, _SETUP, _BLOCKS, _SESSION,
+                 _PACKAGE]
+    nb = {"cells": [{"cell_type": "markdown", "metadata": {}, "source": cells[0].splitlines(keepends=True)}]
+          + [_code(c) for c in cells[1:]],
           "metadata": {"kaggle": {"accelerator": "nvidiaTeslaT4", "isInternetEnabled": True},
                        "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                        "language_info": {"name": "python"}},
@@ -440,6 +464,111 @@ def render_all(plan: sweep.Plan, repo: Path, proposal: bool) -> dict[Path, str]:
     out: dict[Path, str] = {}
     for s in ss:
         nb, man = render(plan, s, proposal)
-        out[notebook_path(s.id)] = nb
-        out[manifest_path(s.id)] = man
+        out[notebook_path(s.id, plan if plan.sweep_id != "n31" else None)] = nb
+        out[manifest_path(s.id, plan if plan.sweep_id != "n31" else None)] = man
     return out
+
+
+# ------------------------------------------------------------------ N4.1: the SGLang session notebook
+
+LIBCUDA_DIR = "/tmp/iblibcuda"
+
+_DETECT = r'''import re
+
+# The driver's CUDA version, for the session record (SGLang's PyPI package needs a CUDA 13 driver: N4.1 spec).
+cuda = None
+try:
+    head = subprocess.run(["nvidia-smi"], capture_output=True, text=True, check=True, timeout=60).stdout
+    cuda = float(re.search(r"CUDA Version:\s*([\d.]+)", head).group(1))
+except Exception as exc:  # noqa: BLE001 - no GPU: recorded, and every step below is skipped
+    FAILED = {"step": "detect-gpu", "error": f"{type(exc).__name__}: {exc}", "tail": []}
+    print(f"!! detect-gpu FAILED: {exc}", flush=True)
+print(f"driver supports CUDA {cuda} -> installing {ENGINE_SPEC}")
+'''
+
+
+def _sglang_cells(helpers: str, engine_spec: str) -> list[str]:
+    """helpers, GPU print, driver probe, setup, blocks, session record, package: N3.1's cells with SGLang."""
+    h = _swap(helpers, [
+        ("# the inference-bench tag this session clones (N3.1)", "# the inference-bench tag this session clones (N4.1)"),
+        ("# docs/prereg.md with amendment 2 (N3.1); setup refuses any other prereg",
+         "# docs/prereg.md with amendment 3 (N4.1); setup refuses any other prereg"),
+        ("VLLM_SPEC = None          # None = choose from the driver's CUDA version below",
+         (f'ENGINE_SPEC = "{engine_spec}"   # N4.1 OD-3 a\nIBENCH_VERSION = "{__version__}"  # the ibench the tag carries; '
+         f'setup refuses any other\nLIBCUDA_DIR = "{LIBCUDA_DIR}"   # gets a libcuda.so link: the image has only '
+         'libcuda.so.1 (L-18)\nLIBCUDA = None            # the link record, in session.json')),
+    ])
+    setup = _swap(_SETUP, [
+        ("is not the pinned {PREREG_SHA256} (N3.1)", "is not the pinned {PREREG_SHA256} (N4.1)"),
+        ('uv pip install -q --python {VENV}/bin/python {EXTRA} "{VLLM_SPEC}" -e {REPO}',
+         'uv pip install -q --python {VENV}/bin/python "{ENGINE_SPEC}" -e {REPO}'),
+        (("import torch, vllm, ibench; assert torch.cuda.device_count() >= 2, 'want two T4s'; print('vllm', "
+         "vllm.__version__,"),
+         ("import importlib.metadata as md, torch, ibench; assert torch.cuda.device_count() >= 2, 'want two T4s'; "
+         "assert ibench.__version__ == '{IBENCH_VERSION}', 'ibench ' + ibench.__version__ + ' is not "
+         "{IBENCH_VERSION} (tag {TAG})'; print('sglang', md.version('sglang'),")),
+        ("""if FAILED is None:
+    os.makedirs(f"{REPO}/results", exist_ok=True)""",
+         """# N4.1 start check s1: flashinfer's JIT link needs a libcuda.so the image does not have (L-18). Link the
+# driver's libcuda.so.1 under /tmp and export it to every bench; with none found setup fails here, recorded.
+measured("setup", f"{VENV}/bin/ibench start-check --link-libcuda {LIBCUDA_DIR} --record {LIBCUDA_DIR}/libcuda.json")
+if FAILED is None:
+    with open(f"{LIBCUDA_DIR}/libcuda.json") as f:
+        LIBCUDA = json.load(f)
+    os.environ.update(LIBCUDA["env"])   # LIBRARY_PATH and FLASHINFER_EXTRA_LDFLAGS, inherited by every bench
+    os.makedirs(f"{REPO}/results", exist_ok=True)"""),
+    ])
+    session = _swap(_SESSION, [
+        (("probe = \"import json, platform, importlib.metadata as md, torch; print(json.dumps({'vllm': md.version('vllm'), "
+         "'torch': torch.__version__, 'torch_cuda': torch.version.cuda, 'venv_python': platform.python_version()}))\""),
+         ("probe = \"import json, platform, importlib.metadata as md, torch; print(json.dumps({'sglang': md.version('sglang'), "
+         "'sglang_kernel': md.version('sglang-kernel'), 'flashinfer': md.version('flashinfer-python'), "
+         "'torch': torch.__version__, 'torch_cuda': torch.version.cuda, 'venv_python': platform.python_version()}))\"")),
+        ('"commit": _out(f"git -C {REPO} rev-parse HEAD") or None, "vllm_spec": VLLM_SPEC, "vllm_extra": EXTRA,',
+         '"commit": _out(f"git -C {REPO} rev-parse HEAD") or None, "sglang_spec": ENGINE_SPEC, "libcuda": LIBCUDA,'),
+        ('"vllm": versions.get("vllm"), "torch": versions.get("torch"),',
+         ('"sglang": versions.get("sglang"), "sglang_kernel": versions.get("sglang_kernel"), '
+         '"flashinfer": versions.get("flashinfer"), "torch": versions.get("torch"),')),
+    ])
+    package = _swap(_PACKAGE, [('ZIP = f"{WORK}/n31_{SESSION}_results.zip"', 'ZIP = f"{WORK}/n41_{SESSION}_results.zip"')])
+    return [h, "!nvidia-smi\n", _DETECT, setup, _BLOCKS, session, package]
+
+
+def _sglang_intro(plan: sweep.Plan, session: sweep.Session, manifest: dict, proposal: bool) -> str:
+    k = plan.raw["kaggle"]
+    dec = plan.decisions(proposal=proposal)
+    rows = "\n".join(f"| {b['id']} | {b['model']} | {b['precision']} | {b['tp']} | "
+                     f"{'on' if b['prefix_cache'] else 'off'} | {b['spec_decode']} | {b['cell']} | "
+                     f"{b['estimate_h']:.2f} | {b['step_budget_min']} |" for b in manifest["blocks"])
+    est = plan.raw["estimate"]
+    how = (f"{est['measured_from']}'s measured minutes for the same blocks x {est['engine_factor']:g} engine factor x "
+           f"{est['safety_factor']:g} safety" if est.get("measured_from") else "from the N2.1 baseline, safety included")
+    return (f"# inference-bench N4.1 session {manifest['session_id']}: SGLang sweep, Kaggle 2x T4\n\n"
+            f"Session {manifest['session_id']} of the N4.1 sweep (plan `{plan.sweep_id}`, tag `{plan.tag}`): "
+            f"{len(manifest['blocks'])} blocks, estimated {manifest['estimate_h']:.2f} GPU hours ({how}), worst case "
+            f"{worst_case_h(plan, session):.2f} "
+            "h if every step uses its whole budget. Each block is one SGLang engine start, run on one workload cell "
+            "at each concurrency level, with one untimed warm-up pass per level before its timed repeats, as N3.1.\n\n"
+            "Kaggle settings: **Accelerator: GPU T4 x2**, **Internet: on**. Run it with **Save Version -> Save & Run "
+            "All**. Then open the saved version's Output tab and download "
+            f"`n41_{manifest['session_id']}_results.zip`, whether the session passed or failed.\n\n"
+            "Before starting it: `kaggle quota` must show this session's worst case plus 0.5 h left, after the "
+            "worst-case remainder of every session still running (the D-14 rule), and `ibench sweep budget --plan n41 "
+            f"--session {manifest['session_id']}` must say OK.\n\n"
+            "| Block | Model | Precision | TP | Radix cache | Speculative | Cell | Estimate (h) | Budget (min) |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n" + rows + "\n\n"
+            "What this does:\n"
+            f"- clones inference-bench at tag `{plan.tag}` into `/tmp/ibclone`, outside the saved output, stops if "
+            "`docs/prereg.md` is not the one `PREREG_SHA256` pins, and empties the checkout's `results/` (L-15)\n"
+            f"- installs `{dec['engine_version']}` and ibench into their own venv and stops unless ibench is the "
+            "version the tag carries; weights go to `/tmp/hf` and are deleted after their last block\n"
+            f"- links the driver's `libcuda.so.1` as `{LIBCUDA_DIR}/libcuda.so` and exports `LIBRARY_PATH` and "
+            "`FLASHINFER_EXTRA_LDFLAGS` to every bench (the start check's session s1 failed without it, L-18)\n"
+            "- runs each block with `ibench bench --engine sglang --sweep n41 --block ...`, which refuses anything "
+            "that is not exactly the planned block (triton attention, `--sampling-defaults openai`, float16, the "
+            "pinned revision and every setting explicit); then builds its tables and its spread report\n"
+            "- records a block's failure and goes on to the next block; skips, recorded, a block that cannot finish "
+            f"inside Kaggle's {k['session_max_h']} h session limit\n"
+            "- always writes `results/session.json` and the zip, and never raises: the last cell prints a "
+            "`!! FAILED` banner if anything failed\n")
+

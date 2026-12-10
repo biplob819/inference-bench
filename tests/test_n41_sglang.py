@@ -62,8 +62,8 @@ def test_tensor_parallel_2_reaches_the_sglang_command():
     assert cmd[cmd.index("--tp-size") + 1] == "2"
 
 
-def test_speculative_decoding_is_not_plumbed_for_sglang_yet():
-    with pytest.raises(ValueError, match="not plumbed for SGLang"):
+def test_a_vllm_speculative_method_is_refused_on_the_sglang_path():
+    with pytest.raises(ValueError, match="not an SGLang speculative method"):
         engine_command(_spec(speculative_config={"method": "ngram", "num_speculative_tokens": 4}))
 
 
@@ -103,8 +103,9 @@ def test_sglangs_version_and_sampling_defaults_are_recorded(monkeypatch):
 # ---------------------------------------------------------------- the measured-run guard (prereg amendment 3)
 
 def _base_prereg() -> str:
-    """This repo's prereg as committed (amendments 1 and 2, no amendment 3)."""
-    return (ROOT / "docs" / "prereg.md").read_text()
+    """This repo's prereg through amendment 2: the text a test adds its own amendment 3 to."""
+    from ibench.prereg import N31_AMENDMENT, prereg_through
+    return prereg_through((ROOT / "docs" / "prereg.md").read_text(), N31_AMENDMENT)
 
 
 def _amendment3(values: dict[str, str] | None = None) -> str:
@@ -125,13 +126,14 @@ def _measured_sglang(tmp_path: Path, repo: Path, *extra: str) -> None:
               "--results", str(tmp_path / "r"), "--repo-root", str(repo), *extra])
 
 
-def test_the_committed_prereg_has_no_amendment_3_so_every_measured_sglang_run_is_refused(tmp_path):
-    assert N41_AMENDMENT not in _base_prereg()
-    assert n41_prereg_unfilled(ROOT) == [(f"docs/prereg.md has no '{N41_AMENDMENT[3:]}' (the draft is "
-                                          "docs/prereg-n41-draft.md; the owner fills it)")]
+def test_a_prereg_without_amendment_3_refuses_every_measured_sglang_run(tmp_path):
+    repo = _repo(tmp_path, _base_prereg())
+    assert n41_prereg_unfilled(repo) == [(f"docs/prereg.md has no '{N41_AMENDMENT[3:]}' (write it from the N4.1 "
+                                          "plan: ibench sweep prereg --plan n41)")]
     with pytest.raises(SystemExit, match="refusing a measured SGLang run: the N4.1 prereg is not filled"):
-        _measured_sglang(tmp_path, ROOT)
+        _measured_sglang(tmp_path, repo)
     assert not (tmp_path / "r").exists()
+    assert n41_prereg_unfilled(ROOT) == []                       # the committed prereg has amendment 3, filled
 
 
 @pytest.mark.parametrize("label", list(N41_SLOTS))
@@ -169,10 +171,10 @@ def test_a_slot_outside_amendment_3_does_not_fill_it(tmp_path):
     assert n41_prereg_unfilled(_repo(tmp_path, text)) == [f"amendment 3 has no '{first}' slot ({N41_SLOTS[first]})"]
 
 
-def test_a_filled_amendment_3_still_refuses_until_the_n41_plan_exists(tmp_path):
+def test_a_filled_amendment_3_still_refuses_a_run_outside_a_planned_block(tmp_path):
     repo = _repo(tmp_path, _base_prereg() + "\n" + _amendment3())
     assert n41_prereg_unfilled(repo) == []
-    with pytest.raises(SystemExit, match="refusing a measured SGLang run: N4.1's sweep plan is not built yet"):
+    with pytest.raises(SystemExit, match="runs only as a planned block of the N4.1 sweep"):
         _measured_sglang(tmp_path, repo)
     assert not (tmp_path / "r").exists()
 
@@ -193,17 +195,15 @@ def test_a_measured_sglang_run_needs_a_pinned_revision(tmp_path):
                   "--results", str(tmp_path / "r"), "--repo-root", str(ROOT)])
 
 
-def test_a_measured_sglang_run_with_speculative_decoding_is_refused_before_anything_starts(tmp_path):
-    with pytest.raises(SystemExit, match="not plumbed for SGLang"):
+def test_a_measured_sglang_run_with_a_vllm_speculative_config_is_refused_before_anything_starts(tmp_path):
+    with pytest.raises(SystemExit, match="not a speculative method of sglang"):
         _measured_sglang(tmp_path, ROOT, "--spec-decode", "ngram", "--speculative-config",
                          '{"method":"ngram","num_speculative_tokens":4}')
     assert not (tmp_path / "r").exists()
 
 
-def test_the_draft_amendment_3_holds_every_slot_owner_to_set_outside_the_prereg():
-    draft = (ROOT / "docs" / "prereg-n41-draft.md").read_text()
-    assert N41_AMENDMENT + "\n" in draft
+def test_amendment_3_is_in_the_prereg_with_every_slot_and_the_draft_is_gone():
     from ibench.prereg import amendment_slots
-    slots = amendment_slots(draft, N41_AMENDMENT)
-    assert slots == {label: "OWNER TO SET" for label in N41_SLOTS}
-    assert "DRAFT" in draft.splitlines()[0]
+    slots = amendment_slots((ROOT / "docs" / "prereg.md").read_text(), N41_AMENDMENT)
+    assert list(slots) == list(N41_SLOTS) and all(slots.values())
+    assert not (ROOT / "docs" / "prereg-n41-draft.md").exists()

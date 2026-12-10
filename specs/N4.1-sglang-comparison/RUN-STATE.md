@@ -1,14 +1,66 @@
 # N4.1 run state
 
-**Now:** start-check session s1 (tag v0.4.0) ran on Kaggle on 2026-12-10 (0.122 h, free) and is landed in
-results/n41-start-check/s1/. It counted 0 of 6 starts, and that says nothing about SGLang on a T4: every engine died
-at flashinfer's JIT link, `/usr/bin/ld: cannot find -lcuda`, because the Kaggle image has no linkable libcuda.so
-(L-18). The fix is built, tests first (D-18): setup links the driver's libcuda.so.1 as /tmp/iblibcuda/libcuda.so and
-exports it to every start, or stops, recorded; with the review's minors (SGLang's /health, GPU memory free before each
-start, CUDA_HOME and its nvcc recorded, the intro's tag, the draft-revision flag reserved). The notebook is pinned to
-tag **v0.4.1** (ibench 0.4.1; not created here), worst case **3.08 GPU hours**. Next: the pre-run review and the tag
-(orchestrator), then session s2 when a slot frees and `kaggle quota` covers 3.08 h + 0.5 h. Amendment 3 stays a draft
-until a session's starts are read; every measured SGLang run is still refused. IB-04 is building.
+**Now:** the start check is done: session s2 (tag v0.4.1, 2026-12-10, 0.232 h, free) counted 6 of 6 starts under the
+reading rule, landed in results/n41-start-check/s2/ (s1, 0 of 6 on the libcuda link, L-18, is in s1/). OD-6 resolves
+to (a), NGRAM and STANDALONE, as D-16 says it would (D-19). Amendment 3 is in docs/prereg.md, written from the N4.1
+plan (src/ibench/sweeps/n41.yaml); the draft is gone. The sweep plan, its 7 session notebooks (notebooks/kaggle/n41/
+n41_s1..s7) and `ibench land-sweep --plan n41` are built, tests first, pinned to tag **v0.5.0** (ibench 0.5.0; not
+created here). Sessions are ordered smallest first so one can start this week as the quota allows (D-19, the
+orchestrator's relay of 2026-12-11); the table below gives each one's estimate and worst case. Next: the pre-run review
+and the tag (orchestrator), then the sessions, each after the quota check. IB-04 is building.
+
+## The N4.1 sweep plan (D-16, D-19)
+15 blocks, 60 cells (OD-4 a): N3.1's blocks without GPTQ, on SGLang 1.0.0 with triton attention, the same models,
+revisions, run shape, cells, TP and radix-cache comparisons, NGRAM and STANDALONE on the 1.5B fp16 short cell.
+Estimates: each block's measured N3.1 minutes (fetch, bench, build, spread; results/n31-s*/session.json) x 2.0 (the
+engine factor OD-11 a sizes the sweep at; not measured) x 1.5 safety, plus 15 min setup per session x 1.5. Deadlines
+and step budgets as N3.1 (deadline 1.5 x the block's estimate); the worst case is every step at its full budget.
+"Expected" is the estimate without the 1.5 safety (still at 2.0x); N3.1 used 8.16 h against its 16.39 h estimate.
+
+| Session | Blocks | Estimate (h) | Worst case (h) | Quota needed (h) | Expected (h) | Blocks in it |
+| --- | --- | --- | --- | --- | --- | --- |
+| s1 | 1 | 2.35 | 3.83 | 4.33 | 1.57 | mid-fp16-tp1-medium |
+| s2 | 2 | 2.64 | 4.50 | 5.00 | 1.76 | large-awq-int4-tp1-short, large-awq-int4-tp2-short |
+| s3 | 3 | 2.72 | 4.82 | 5.32 | 1.81 | mid-fp16-tp1-short, mid-fp16-tp1-short-sd-ngram, mid-fp16-tp1-short-sd-draft |
+| s4 | 2 | 2.79 | 4.67 | 5.17 | 1.86 | mid-fp16-tp1-shared-system-prompt, mid-fp16-tp1-shared-system-prompt-pc |
+| s5 | 1 | 3.47 | 5.73 | 6.23 | 2.31 | large-fp16-tp2-short |
+| s6 | 1 | 3.58 | 5.68 | 6.18 | 2.39 | mid-fp16-tp1-long |
+| s7 | 5 | 3.66 | 6.63 | 7.13 | 2.44 | small-fp16-tp1-short, small-awq-int4-tp1-short, small-fp16-tp1-medium, small-fp16-tp1-long, mid-awq-int4-tp1-short |
+
+Totals: estimate 21.20 h, worst cases 35.87 h. **The estimated total is 1.13 h over OD-11's 20.07 h** (seven sessions
+carry seven setups; the four-session split OD-11's 20.07 h assumed carried four). Nothing here decides that: the stop
+is the per-session check below, which counts landed hours, not estimates; whether to accept the overrun at estimate,
+or merge sessions, is the owner's call (flagged in D-19). Every worst case is under Kaggle's 9 h session limit.
+
+**Procedure before each session** (D-14's rule, as N3.1's RUN-STATE): (1) `ibench sweep budget --plan n41 --session
+sN` says OK: landed n41 hours plus sN's worst case within 20.07 h; (2) `kaggle quota` shows at least the "Quota needed"
+column (worst case + 0.5 h) left after subtracting the worst-case remainder of every session still running, in any
+repo; (3) one of Kaggle's two session slots is free. On 2026-12-10 at 19:17Z the quota showed 12.63 h left with
+voice-rag-reference's re-run running (worst case 8.1 h): 12.63 - 8.1 = 4.53 h, enough for s1 (4.33 h) now, and for
+s2-s4 once that run lands. After each session: `kaggle kernels files` lists only n41_sN_results.zip (L-16), then
+`ibench land-sweep <zip> --plan n41 --session sN`, paste its compute-log row, commit.
+
+## Start-check session s2 (published as run; a start check, not scored)
+Source: results/n41-start-check/s2/, copied unchanged from n41_start_check_results.zip (`kaggle kernels files` listed
+only it, L-16). Kernel biplob819/inference-bench-n41-start-check version 2, tag v0.4.1 at 63daa1c, 19:03:47Z to
+19:17:44Z, session_hours 0.232, $0; sglang 1.0.0, sglang-kernel 0.4.11, flashinfer 0.7.4, torch 2.14.1+cu130.
+- **libcuda**: found at /usr/local/nvidia/lib64/libcuda.so.1 (-> libcuda.so.580.178.04) after checking
+  /usr/lib/x86_64-linux-gnu; linked as /tmp/iblibcuda/libcuda.so; every start ran with LIBRARY_PATH
+  /tmp/iblibcuda:/usr/local/cuda/lib64/stubs and FLASHINFER_EXTRA_LDFLAGS -L/tmp/iblibcuda. `ldconfig -p` lists no
+  libcuda.so.1 on this image.
+- **Reading rule** (started, 3 of 3 requests ok, engine alive before stop; `ibench.n41_check.counts`): 6 of 6 count:
+  small-fp16-tp1, small-awq-int4-tp1, small-fp16-tp2, small-fp16-tp1-radix-on, mid-fp16-tp1-ngram,
+  mid-fp16-tp1-standalone. Every request returned HTTP 200 with 16 tokens of text; each engine log reaches "The server
+  is fired up and ready to roll!". engine_exit_code -9 in each is the stop (SIGTERM, then SIGKILL after 30 s, or
+  SGLang's own tree kill), after the requests; engine_alive_before_stop is true in each.
+- **requests_sent**: v0.4.1's start.json has no such field. The reading rule counts the `requests` list (3 in each)
+  and `requests_ok`; from v0.5.0 each record also names `requests_sent`, and the rule checks it agrees with the list.
+- **What SGLang resolved** (each engine log's server_args line): every start dtype float16, attention_backend triton,
+  sampling_defaults openai, context_length 4096, mem_fraction_static 0.85, the pinned revision; AWQ as `awq`;
+  disable_radix_cache False only for the radix-on start; NGRAM with 1 step, top-k 10, 12 draft tokens; STANDALONE with
+  Qwen/Qwen2.5-0.5B-Instruct at 7ae5576 as the draft, 3 steps, top-k 1, 4 draft tokens. Amendment 3's speculative
+  slot records these as SGLang 1.0.0's defaults.
+- **What it does not say**: anything about speed. No timing was taken; the step minutes are compute accounting.
 
 ## Start-check session s1 (published as run; a start check, not scored, no start judged)
 Source: results/n41-start-check/s1/ (session.json, manifest.json, pip-freeze.txt, each start's start.json,
@@ -123,3 +175,23 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   tests/test_n21_notebook.py::test_a_budget_kill_sends_sigterm_first, a timing test with a 1 s budget in the N2.1
   notebook's step helper, untouched here. It passed 5 of 5 runs alone and in converge's own full run; recorded as a
   timing flake, not fixed here.
+- 2026-12-11: start-check session s2 landed by hand in results/n41-start-check/s2/ (files unchanged from the zip, read
+  as data only); 6 of 6 starts count. Compute-log row added. OD-6 resolves to (a) by D-16's own rule (D-19).
+- 2026-12-11: the N4.1 sweep, tests first (tests/test_n41_plan.py and tests/test_n41_land.py errored at collection
+  before the code; log: the builder's scratch folder, n41plan-red.txt). The N3.1 machinery takes `engine: sglang`:
+  `ibench.sweep` (N4.1's owner keys, SGLang's speculative methods with N3.1's block ids, GPTQ and any attention backend
+  other than the command's refused, estimates from measured minutes, smallest-first sessions, amendment 3's slots),
+  `ibench bench --sweep n41 --block` (the SGLang command with NGRAM or STANDALONE; every guard of N3.1 with the prereg
+  hashed through amendment 3, `ibench.prereg.prereg_through`), the session notebooks (N3.1's cells with SGLang, made by
+  exact replacements, so the N3.1 notebooks render byte for byte as before; libcuda linked and exported as in the start
+  check), `ibench land-sweep --plan n41` (SGLang's command flags, run fields and server_args line in `ibench.land`;
+  results/n41-<session>/), and `ibench sweep budget --plan n41` (landed n41 hours against 20.07 h, and the quota line).
+  A CPU end-to-end test runs a session notebook against an SGLang stand-in and lands its zip; one-edit refusals check
+  the contract. Amendment 3 appended to docs/prereg.md (sha256 through it e31943b3...); N3.1's pin, through amendment
+  2, unchanged (2b73b880...). docs/prereg-n41-draft.md removed. ibench 0.5.0; the start-check notebook re-rendered for
+  it (it pins the package's own tag); the N2.1 land fixtures regenerated for the version. Builder calls and the
+  timing relay: D-19.
+- 2026-12-11: gates: full suite `1348 passed` (exit 0), `ruff check .` (exit 0), `ibench sweep notebooks --plan n41
+  --check` (exit 0), `ibench sweep notebooks --plan n31 --check` (exit 0: the N3.1 notebooks render as before),
+  `ibench n41 notebook --check` (exit 0), `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0; proofs SKIP,
+  no green row). No break check yet for the new refusals (tasks 6b).

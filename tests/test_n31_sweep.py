@@ -2,7 +2,6 @@
 Kaggle session packing and per-session manifests. CPU only; nothing here starts an engine."""
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import math
@@ -61,7 +60,7 @@ def test_the_plan_holds_the_owners_answers_and_pins_the_committed_prereg():
     assert plan.raw["owner"] == D10
     assert plan.unfilled() == []
     assert plan.decisions(proposal=False) == D10
-    assert plan.raw["prereg_sha256"] == hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
+    assert plan.raw["prereg_sha256"] == sup.n31_prereg_sha(ROOT)        # through amendment 2 (amendment 3 is N4.1's)
 
 
 def test_the_owner_chose_the_proposal_and_it_fits_the_owners_kaggle_hours():
@@ -128,7 +127,7 @@ def test_every_kind_of_placeholder_counts_as_unset(value, tmp_path):
 def test_the_plans_prereg_sha256_must_be_a_sha256(sha, tmp_path):
     raw = sup.filled_raw()
     raw["prereg_sha256"] = sha
-    assert sup.load(raw, tmp_path).unfilled() == ["prereg_sha256 (sha256 of docs/prereg.md with amendment 2)"]
+    assert sup.load(raw, tmp_path).unfilled() == ["prereg_sha256 (sha256 of docs/prereg.md through amendment 2)"]
 
 
 # ---------------------------------------------------------------- the plan's facts
@@ -248,7 +247,7 @@ def test_a_draft_model_with_another_vocabulary_is_refused(tmp_path):
     ("models", {"small": "qwen2.5-0.5b", "mid": "nope", "large": "qwen2.5-7b"}, "not a model in the plan"),
     ("rerun_failed", "twice", "rerun_failed must be one of"),
     ("spec_decode", {"target": "mid", "precision": "fp16", "cell": "short", "methods": [{"method": "medusa"}]},
-     "not planned"),
+     "is not a speculative method of vllm"),
     ("spec_decode", {"target": "mid", "precision": "fp16", "cell": "short",
                      "methods": [{"method": "ngram", "num_speculative_tokens": 4, "seed": 1}]}, "not allowed"),
 ])

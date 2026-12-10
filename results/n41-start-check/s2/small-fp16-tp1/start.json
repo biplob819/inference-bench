@@ -1,0 +1,76 @@
+{
+  "check": "n41-start-check",
+  "draft_model": null,
+  "draft_revision": null,
+  "engine_alive_before_stop": true,
+  "engine_command": [
+    "/tmp/ibvenv/bin/python",
+    "-m",
+    "sglang.launch_server",
+    "--model-path",
+    "Qwen/Qwen2.5-0.5B-Instruct",
+    "--served-model-name",
+    "Qwen/Qwen2.5-0.5B-Instruct",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "34613",
+    "--tp-size",
+    "1",
+    "--dtype",
+    "float16",
+    "--sampling-defaults",
+    "openai",
+    "--attention-backend",
+    "triton",
+    "--disable-radix-cache",
+    "--revision",
+    "7ae557604adf67be50417f59c2c2f167def9a775",
+    "--context-length",
+    "4096",
+    "--mem-fraction-static",
+    "0.85"
+  ],
+  "engine_exit_code": -9,
+  "engine_log": "engine.log",
+  "engine_version": "1.0.0",
+  "label": "start check, not scored",
+  "link_env": {
+    "CUDA_HOME": "/usr/local/cuda",
+    "FLASHINFER_EXTRA_LDFLAGS": "-L/tmp/iblibcuda",
+    "LIBRARY_PATH": "/tmp/iblibcuda:/usr/local/cuda/lib64/stubs"
+  },
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "requests": [
+    {
+      "error": null,
+      "ok": true,
+      "output_tokens": 16,
+      "prompt": "The capital of France is",
+      "status": 200,
+      "text": " Paris. It is the largest city in Europe and the third largest city in the"
+    },
+    {
+      "error": null,
+      "ok": true,
+      "output_tokens": 16,
+      "prompt": "Write one sentence about the sea.",
+      "status": 200,
+      "text": " The sea is vast and blue, full of life and beauty. \n\nThis sentence"
+    },
+    {
+      "error": null,
+      "ok": true,
+      "output_tokens": 16,
+      "prompt": "1, 2, 3, 4, 5,",
+      "status": 200,
+      "text": " 6, 7, 8, 9, 10,"
+    }
+  ],
+  "requests_ok": 3,
+  "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "start": "small-fp16-tp1",
+  "start_error": null,
+  "started": true,
+  "what": "0.5B fp16"
+}

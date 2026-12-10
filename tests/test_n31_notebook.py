@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from ibench import cli, sweep, sweep_notebook
+from ibench.prereg import N31_AMENDMENT, prereg_through
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -49,7 +50,8 @@ def _owner():
     return plan, ss
 
 
-PREREG_SHA = hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
+# The prereg N3.1 ran under: docs/prereg.md through amendment 2 (amendment 3, N4.1, was appended after it).
+PREREG_SHA = hashlib.sha256(prereg_through((ROOT / "docs" / "prereg.md").read_text(), N31_AMENDMENT).encode()).hexdigest()
 
 
 def _committed(sid: str) -> list[str]:

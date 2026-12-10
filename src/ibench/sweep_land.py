@@ -8,6 +8,9 @@ does not list is refused, and a run id already anywhere under results/ is never 
 the zip outside this session's blocks must be a byte-identical copy of a committed one and is set aside, never landed.
 A block that failed, was skipped, or stopped early lands as partial, labelled; a missing block is reported. The tool
 never commits, edits the catalog or the compute log, or pushes.
+
+N4.1 lands with the same code into results/n41-<session>/: the plan's engine sets the session record's engine keys,
+each block's contract (SGLang's command, run fields and `server_args=` line, ibench.land) and the row's wording.
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ from pathlib import Path
 
 from . import land, sweep, sweep_notebook
 from .land import Contract, LandResult, Limits, _is_num, _load_json
-from .server import PRECISION_QUANTIZATION
+from .server import PRECISION_QUANTIZATION, SGLANG_PRECISION_ARGS
 
 SWEEP_TOP = ("session.json", "pip-freeze.txt", "sweep-manifest.json")
 _SEG = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
@@ -38,7 +41,18 @@ LAYOUT = ("results/ with session.json, sweep-manifest.json, pip-freeze.txt and o
 SESSION_STR_KEYS = ("provider", "sweep_id", "session_id", "tag", "commit", "vllm_spec", "kernel_python", "vllm",
                     "torch", "torch_cuda", "venv_python", "prereg_sha256", "cuda_device_order", "started_at",
                     "finished_at")
+SESSION_STR_KEYS_SGLANG = tuple({"vllm_spec": "sglang_spec", "vllm": "sglang"}.get(k, k) for k in SESSION_STR_KEYS)
 SESSION_NUM_KEYS = ("driver_cuda", "session_hours")
+SGLANG_QUANTIZATION = {k: (v[v.index("--quantization") + 1] if "--quantization" in v else None)
+                       for k, v in SGLANG_PRECISION_ARGS.items()}
+
+
+def session_str_keys(plan: sweep.Plan) -> tuple[str, ...]:
+    return SESSION_STR_KEYS_SGLANG if plan.engine == "sglang" else SESSION_STR_KEYS
+
+
+def dest_for(plan: sweep.Plan, session_id: str) -> str:
+    return f"results/{plan.sweep_id}-{session_id}"
 SESSION_NULLABLE_KEYS = ("failed_step", "error", "error_tail")
 BLOCK_KEYS = ("failed_step", "error", "error_tail", "skipped", "engine_command", "bench_stop_reason", "minutes",
               "exit")
@@ -59,20 +73,22 @@ class SweepLandResult:
     warmup_run_ids: list[str] = field(default_factory=list)
     carried: list[str] = field(default_factory=list)
     log_row: str = ""
+    label: str = "N3.1"
 
 
 def contract_for(block: dict, tag: str | None, sha: str | None, threshold_pct: float, plan: sweep.Plan) -> Contract:
     """The N2.1 landing contract, set to one block of the session manifest."""
     shape = plan.raw["run_shape"]
-    return Contract(tag=tag, git_sha=sha, model=block["model"], revision=block["revision"], gpus_used=block["tp"],
+    quant = (SGLANG_QUANTIZATION if plan.engine == "sglang" else PRECISION_QUANTIZATION)[block["precision"]]
+    return Contract(tag=tag, git_sha=sha, engine=plan.engine, model=block["model"], revision=block["revision"], gpus_used=block["tp"],
                     cuda_visible_devices=block["cuda_visible_devices"], max_model_len=int(shape["max_model_len"]),
                     gpu_memory_utilization=float(shape["gpu_memory_utilization"]), warmup=block["warmup"],
                     api=str(shape["api"]), workload_version=1, precision=block["precision"], cell=block["cell"],
                     concurrency=tuple(block["concurrency"]), repeats=block["repeats"], requests=block["requests"],
                     threshold_pct=threshold_pct, warmup_passes=1 if block["warmup_pass"] else 0,
-                    label=f"N3.1 {block['id']}", tp_size=block["tp"], prefix_cache=block["prefix_cache"],
+                    label=f"{plan.label} {block['id']}", tp_size=block["tp"], prefix_cache=block["prefix_cache"],
                     spec_decode=block["spec_decode"], speculative_config=block["speculative_config"],
-                    quantization=PRECISION_QUANTIZATION[block["precision"]], require_v03=True)
+                    quantization=quant, require_v03=True)
 
 
 def _expected_manifest(plan: sweep.Plan, repo: Path, session_id: str) -> dict | None:
@@ -108,7 +124,7 @@ def _check_session(s: object, plan: sweep.Plan, manifest: dict, sha: str, res: S
         p.append("session.json: not a JSON object")
         return None
     gaps = res.warnings if s.get("failed_step") else p
-    for key in SESSION_STR_KEYS:
+    for key in session_str_keys(plan):
         if key not in s or s[key] is None:
             gaps.append(f"session.json: field {key} is {'missing' if key not in s else 'null'}")
         elif not isinstance(s[key], str) or not s[key].strip():
@@ -200,14 +216,15 @@ def _land_block(root: Path, block: dict, c: Contract, info: dict, session_failed
     return runs, warmups
 
 
-def _draft_row(res: SweepLandResult, session: dict, runs: list[dict], warmups: list[dict], manifest: dict) -> str:
+def _draft_row(res: SweepLandResult, session: dict, runs: list[dict], warmups: list[dict], manifest: dict,
+               plan: sweep.Plan) -> str:
     date = session["finished_at"][:10] if isinstance(session.get("finished_at"), str) else "TBD"
     hours = f"{session['session_hours']:g}" if _is_num(session.get("session_hours")) else "?"
     tps = sorted({b["tp"] for b in manifest["blocks"]})
     gpu = f"Tesla T4 x2 on the host, {' and '.join(f'TP={t}' for t in tps)} blocks"
     first = min(runs, key=lambda r: r["started_at"]) if runs else None
     states = "; ".join(f"{bid} {state}" for bid, state in res.blocks.items())
-    what = (f"N3.1 sweep session {res.session_id}: vllm {first['engine_version'] if first else '?'}, "
+    what = (f"{plan.label} sweep session {res.session_id}: {plan.engine} {first['engine_version'] if first else '?'}, "
             f"{len(manifest['blocks'])} blocks ({states}); git {str(session.get('commit'))[:7]} (tag {session.get('tag')}); "
             f"prereg sha256 {str(session.get('prereg_sha256'))[:12]}; driver {first['driver'] if first else '?'}; "
             + "; ".join(f"{bid}: {line}" for bid, line in res.spread_lines.items()))
@@ -225,10 +242,11 @@ DEFAULT_LIMITS = Limits()
 def land_sweep(zip_path: Path, repo_root: Path, session_id: str, *, plan: sweep.Plan | None = None,
                apply: bool = True, tag: str | None = None, sha: str | None = None, limits: Limits = DEFAULT_LIMITS,
                tmp_parent: Path | None = None) -> SweepLandResult:
-    """Validate one session's zip and, on PASS with apply=True, copy it into repo_root/results/n31-<session>/."""
+    """Validate one session's zip and, on PASS with apply=True, copy it into repo_root/results/<sweep>-<session>/."""
     repo, zip_path = Path(repo_root), Path(zip_path)
-    res = SweepLandResult(session_id=session_id, checked_only=not apply, dest=f"results/n31-{session_id}")
     plan = plan or sweep.load_plan("n31")
+    res = SweepLandResult(session_id=session_id, checked_only=not apply, dest=dest_for(plan, session_id))
+    res.label = plan.label
     try:
         manifest = _expected_manifest(plan, repo, session_id)          # refuses a plan with open owner decisions
     except sweep.PlanError as exc:
@@ -311,7 +329,7 @@ def _land_sweep(zip_path: Path, repo: Path, plan: sweep.Plan, manifest: dict, ba
         p.append("no block of this session has results: nothing to land (the session record is kept on Kaggle)")
     if p:
         return
-    res.log_row = _draft_row(res, session, runs, warmups, manifest)
+    res.log_row = _draft_row(res, session, runs, warmups, manifest, plan)
     if apply:
         marker = None
         if res.partial:
@@ -344,5 +362,6 @@ def render(res: SweepLandResult) -> str:
               "Next steps. This tool never commits, edits a catalog row or pushes; those are yours:",
               "  1. Paste the row above into the table in docs/compute-log.md.",
               "  2. uv run ibench sweep report",
-              f"  3. git add {res.dest} docs/compute-log.md && git commit -m \"N3.1: session {res.session_id} results\""]
+              (f"  3. git add {res.dest} docs/compute-log.md && git commit -m \"{res.label}: session {res.session_id} "
+              "results\"")]
     return "\n".join(lines)

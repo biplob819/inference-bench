@@ -1,0 +1,228 @@
+{
+  "provider": "kaggle",
+  "check": "n41-start-check",
+  "label": "start check, not scored",
+  "tag": "v0.4.1",
+  "commit": "63daa1cb4ca190410946cd4b1ce4f7d57f2fe991",
+  "sglang_spec": "sglang==1.0.0",
+  "gpus": [
+    "Tesla T4, 580.178.04, 15360 MiB, 7.5",
+    "Tesla T4, 580.178.04, 15360 MiB, 7.5"
+  ],
+  "cuda_device_order": "PCI_BUS_ID",
+  "kernel_python": "3.13.16",
+  "sglang": "1.0.0",
+  "sglang_kernel": "0.4.11",
+  "flashinfer": "0.7.4",
+  "torch": "2.14.1+cu130",
+  "torch_cuda": "13.0",
+  "venv_python": "3.11.18",
+  "steps_min": {
+    "setup": 2.18,
+    "fetch:small-fp16-tp1": 0.15,
+    "start:small-fp16-tp1": 3.18,
+    "fetch:small-awq-int4-tp1": 0.11,
+    "start:small-awq-int4-tp1": 1.23,
+    "start:small-fp16-tp2": 1.27,
+    "start:small-fp16-tp1-radix-on": 1.1,
+    "fetch:mid-fp16-tp1-ngram": 0.33,
+    "start:mid-fp16-tp1-ngram": 2.4,
+    "start:mid-fp16-tp1-standalone": 1.94
+  },
+  "step_exit": {
+    "setup": 0,
+    "fetch:small-fp16-tp1": 0,
+    "start:small-fp16-tp1": 0,
+    "fetch:small-awq-int4-tp1": 0,
+    "start:small-awq-int4-tp1": 0,
+    "start:small-fp16-tp2": 0,
+    "start:small-fp16-tp1-radix-on": 0,
+    "fetch:mid-fp16-tp1-ngram": 0,
+    "start:mid-fp16-tp1-ngram": 0,
+    "start:mid-fp16-tp1-standalone": 0
+  },
+  "failed_step": null,
+  "error": null,
+  "error_tail": null,
+  "libcuda": {
+    "checked": [
+      "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+      "/usr/local/nvidia/lib64/libcuda.so.1",
+      "/usr/lib64/libcuda.so.1",
+      "/usr/local/nvidia/lib/libcuda.so.1"
+    ],
+    "env": {
+      "FLASHINFER_EXTRA_LDFLAGS": "-L/tmp/iblibcuda",
+      "LIBRARY_PATH": "/tmp/iblibcuda:/usr/local/cuda/lib64/stubs"
+    },
+    "found": "/usr/local/nvidia/lib64/libcuda.so.1",
+    "link": "/tmp/iblibcuda/libcuda.so",
+    "real_path": "/usr/local/nvidia/lib64/libcuda.so.580.178.04"
+  },
+  "starts": {
+    "small-fp16-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "gpu_before": {
+        "free": true,
+        "memory_used_mib": {
+          "0": 0
+        },
+        "polls": 1,
+        "error": null
+      },
+      "started": true,
+      "requests_ok": 3,
+      "requests": 3,
+      "engine_exit_code": -9,
+      "minutes": {
+        "fetch": 0.15,
+        "start": 3.18
+      },
+      "exit": {
+        "fetch": 0,
+        "start": 0
+      }
+    },
+    "small-awq-int4-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "gpu_before": {
+        "free": true,
+        "memory_used_mib": {
+          "0": 0
+        },
+        "polls": 1,
+        "error": null
+      },
+      "started": true,
+      "requests_ok": 3,
+      "requests": 3,
+      "engine_exit_code": -9,
+      "minutes": {
+        "fetch": 0.11,
+        "start": 1.23
+      },
+      "exit": {
+        "fetch": 0,
+        "start": 0
+      }
+    },
+    "small-fp16-tp2": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "gpu_before": {
+        "free": true,
+        "memory_used_mib": {
+          "0": 0,
+          "1": 0
+        },
+        "polls": 1,
+        "error": null
+      },
+      "started": true,
+      "requests_ok": 3,
+      "requests": 3,
+      "engine_exit_code": -9,
+      "minutes": {
+        "start": 1.27
+      },
+      "exit": {
+        "start": 0
+      }
+    },
+    "small-fp16-tp1-radix-on": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "gpu_before": {
+        "free": true,
+        "memory_used_mib": {
+          "0": 0
+        },
+        "polls": 1,
+        "error": null
+      },
+      "started": true,
+      "requests_ok": 3,
+      "requests": 3,
+      "engine_exit_code": -9,
+      "minutes": {
+        "start": 1.1
+      },
+      "exit": {
+        "start": 0
+      }
+    },
+    "mid-fp16-tp1-ngram": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "gpu_before": {
+        "free": true,
+        "memory_used_mib": {
+          "0": 0
+        },
+        "polls": 1,
+        "error": null
+      },
+      "started": true,
+      "requests_ok": 3,
+      "requests": 3,
+      "engine_exit_code": -9,
+      "minutes": {
+        "fetch": 0.33,
+        "start": 2.4
+      },
+      "exit": {
+        "fetch": 0,
+        "start": 0
+      }
+    },
+    "mid-fp16-tp1-standalone": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "gpu_before": {
+        "free": true,
+        "memory_used_mib": {
+          "0": 0
+        },
+        "polls": 1,
+        "error": null
+      },
+      "started": true,
+      "requests_ok": 3,
+      "requests": 3,
+      "engine_exit_code": -9,
+      "minutes": {
+        "start": 1.94
+      },
+      "exit": {
+        "start": 0
+      }
+    }
+  },
+  "started_at": "2026-12-10T19:03:47Z",
+  "session_hours": 0.232,
+  "diagnostics": {
+    "nvidia_smi": "Thu Dec 10 19:17:43 2026       \n+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 580.178.04             Driver Version: 580.178.04     CUDA Version: 13.0     |\n+-----------------------------------------+------------------------+----------------------+\n| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |\n| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |\n|                                         |                        |               MIG M. |\n|=========================================+========================+======================|\n|   0  Tesla T4                       Off |   00000000:00:04.0 Off |                    0 |\n| N/A   69C    P8             14W /   70W |       0MiB /  15360MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n|   1  Tesla T4                       Off |   00000000:00:05.0 Off |                    0 |\n| N/A   41C    P8             11W /   70W |       0MiB /  15360MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n\n+-----------------------------------------------------------------------------------------+\n| Processes:                                                                              |\n|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |\n|        ID   ID                                                               Usage      |\n|=========================================================================================|\n|  No running processes found                                                             |\n+-----------------------------------------------------------------------------------------+",
+    "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0",
+    "cuda_home": "/usr/local/cuda",
+    "nvcc_at_cuda_home": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0",
+    "ldconfig_libcuda": "libcudart.so.13 (libc6,x86-64) => /usr/local/cuda/targets/x86_64-linux/lib/libcudart.so.13\n\tlibcudart.so (libc6,x86-64) => /usr/local/cuda/targets/x86_64-linux/lib/libcudart.so",
+    "cuda_dirs": "/usr/local/cuda\n/usr/local/cuda-13\n/usr/local/cuda-13.0",
+    "nvidia_smi_topo": "\u001b[4mGPU0\tGPU1\tCPU Affinity\tNUMA Affinity\tGPU NUMA ID\u001b[0m\nGPU0\t X \tPHB\t0-3\t0\t\tN/A\nGPU1\tPHB\t X \t0-3\t0\t\tN/A\n\nLegend:\n\n  X    = Self\n  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)\n  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node\n  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)\n  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)\n  PIX  = Connection traversing at most a single PCIe bridge\n  NV#  = Connection traversing a bonded set of # NVLinks",
+    "dev_shm": "Filesystem      Size  Used Avail Use% Mounted on\nshm              14G  152K   14G   1% /dev/shm"
+  },
+  "finished_at": "2026-12-10T19:17:44Z"
+}

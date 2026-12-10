@@ -22,6 +22,15 @@ def base_prereg() -> str:
     return text if cut < 0 else text[:cut].rstrip("\n") + "\n"
 
 
+def n31_prereg_sha(repo: Path) -> str:
+    """sha256 of repo's docs/prereg.md through amendment 2: what an N3.1 plan pins (a later amendment is appended)."""
+    from ibench.prereg import prereg_through
+    text = (repo / "docs" / "prereg.md").read_text()
+    if N31_AMENDMENT + "\n" not in text:           # a test prereg without amendment 2: the whole file, as before
+        return hashlib.sha256(text.encode()).hexdigest()
+    return hashlib.sha256(prereg_through(text, N31_AMENDMENT).encode()).hexdigest()
+
+
 def slots_of(raw: dict) -> dict[str, str]:
     """Amendment 2's slots as the given plan's owner decisions write them (sweep.prereg_slots)."""
     with tempfile.TemporaryDirectory() as d:
@@ -67,7 +76,7 @@ def filled_raw(repo: Path | None = None, small: bool = True, **owner) -> dict:
     raw["owner"] = dec
     raw["estimate"]["baseline"] = str(ROOT / raw["estimate"]["baseline"])
     if repo is not None:
-        raw["prereg_sha256"] = hashlib.sha256((repo / "docs" / "prereg.md").read_bytes()).hexdigest()
+        raw["prereg_sha256"] = n31_prereg_sha(repo)
     else:
         raw["prereg_sha256"] = "0" * 64
     return raw

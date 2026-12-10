@@ -162,8 +162,6 @@ def _sglang_command(spec: EngineSpec) -> list[str]:
     if spec.precision not in SGLANG_PRECISION_ARGS:
         raise ValueError(f"precision {spec.precision!r} not supported on the sglang path "
                          f"({sorted(SGLANG_PRECISION_ARGS)})")
-    if spec.speculative_config is not None:
-        raise ValueError("speculative decoding is not plumbed for SGLang (N4.1 OD-6 is open)")
     if not spec.revision:
         raise ValueError("the sglang path pins the model: give the model repo's commit as revision")
     cmd = [sys.executable, "-m", "sglang.launch_server", "--model-path", spec.model, "--served-model-name", spec.model,
@@ -178,8 +176,27 @@ def _sglang_command(spec: EngineSpec) -> list[str]:
         cmd += ["--context-length", str(spec.max_model_len)]
     if spec.gpu_memory_utilization is not None:
         cmd += ["--mem-fraction-static", f"{spec.gpu_memory_utilization:g}"]
+    cmd += sglang_speculative_args(spec.speculative_config)
     check_extra_args(list(spec.extra_args), "sglang")
     return cmd + list(spec.extra_args)
+
+
+SGLANG_SPEC_METHODS = ("NGRAM", "STANDALONE")     # N4.1 OD-6 (a), both started on the T4 (start check s2, D-19)
+
+
+def sglang_speculative_args(config: dict | None) -> list[str]:
+    """SGLang's speculative flags for a planned config: only the algorithm (and the draft model and revision for
+    STANDALONE), with SGLang 1.0.0's own defaults for its step and token counts, as the start check ran them."""
+    if config is None:
+        return []
+    method = config.get("method")
+    if method not in SGLANG_SPEC_METHODS:
+        raise ValueError(f"speculative method {method!r} is not an SGLang speculative method {SGLANG_SPEC_METHODS}")
+    args = ["--speculative-algorithm", method]
+    if method == "STANDALONE":
+        args += ["--speculative-draft-model-path", config["model"], "--speculative-draft-model-revision",
+                 config["revision"]]
+    return args
 
 
 def engine_version(engine: str) -> str:

@@ -46,7 +46,7 @@ from .results import (
     check_raw_row,
 )
 from .schema import SCHEMA_VERSION
-from .server import QUANTIZATION_LOG_NAMES
+from .server import QUANTIZATION_LOG_NAMES, SGLANG_ATTENTION_BACKEND, SGLANG_RADIX_ON, sglang_speculative_args
 from .spread import spread_report
 
 MiB = 1024 * 1024
@@ -113,6 +113,19 @@ class Contract:
 
     def command_pairs(self) -> tuple[tuple[str, ...], ...]:
         """Flags (with their value) the engine command must carry."""
+        if self.engine == "sglang":     # N4.1: SGLang 1.0.0's launch command (ibench.server._sglang_command)
+            pairs = [("--sampling-defaults", "openai"), ("--attention-backend", SGLANG_ATTENTION_BACKEND),
+                     ("--revision", self.revision), ("--dtype", "float16"), ("--tp-size", str(self.tp_size)),
+                     ("--context-length", str(self.max_model_len)),
+                     ("--mem-fraction-static", f"{self.gpu_memory_utilization:g}")]
+            if not self.prefix_cache:
+                pairs.append(("--disable-radix-cache",))
+            if self.quantization is not None:
+                pairs.append(("--quantization", self.quantization))
+            if self.speculative_config is not None:
+                args = sglang_speculative_args(json.loads(self.speculative_config))
+                pairs += [tuple(args[i:i + 2]) for i in range(0, len(args), 2)]
+            return tuple(pairs)
         pairs = [("--generation-config", "vllm"), ("--revision", self.revision), (self.prefix_cache_flag,),
                  ("--dtype", "float16"), ("--tensor-parallel-size", str(self.tp_size)),
                  ("--max-model-len", str(self.max_model_len)),
@@ -125,7 +138,14 @@ class Contract:
 
     @property
     def prefix_cache_flag(self) -> str:
+        if self.engine == "sglang":
+            return SGLANG_RADIX_ON if self.prefix_cache else "--disable-radix-cache"
         return "--enable-prefix-caching" if self.prefix_cache else "--no-enable-prefix-caching"
+
+    @property
+    def generation_config(self) -> str:
+        """What run.json's generation_config must say: the engine's neutral sampling defaults (D-7, L-14)."""
+        return "sglang:sampling-defaults=openai" if self.engine == "sglang" else "vllm"
 
 
 N21 = Contract()
@@ -477,7 +497,8 @@ def _check_provenance(runs: list[dict], c: Contract, res: LandResult, cut: tuple
     check("model_revision", lambda v: v == c.revision, repr(c.revision))
     check("max_model_len", lambda v: v == c.max_model_len, str(c.max_model_len))
     check("gpu_memory_utilization", lambda v: v == c.gpu_memory_utilization, str(c.gpu_memory_utilization))
-    check("generation_config", lambda v: v == "vllm", "'vllm' (vLLM's neutral defaults, D-7)")
+    check("generation_config", lambda v: v == c.generation_config, f"{c.generation_config!r} (the engine's neutral "
+          "defaults, D-7)")
     check("prefix_cache_flag", lambda v: v == c.prefix_cache_flag, repr(c.prefix_cache_flag))
     if c.require_v03:
         check("speculative_config", lambda v: v == c.speculative_config, repr(c.speculative_config))
@@ -666,6 +687,14 @@ def _command_problems(cmd: list[str], c: Contract) -> list[str]:
     for pair in c.command_pairs():
         if not any(cmd[i:i + len(pair)] == list(pair) for i in range(len(cmd))):
             out.append(f"lacks {' '.join(pair)}")
+    if c.engine == "sglang":
+        if c.prefix_cache and "--disable-radix-cache" in cmd:
+            out.append("turns the radix cache off")
+        if c.quantization is None and "--quantization" in cmd:
+            out.append("sets --quantization for an FP16 run")
+        if c.speculative_config is None and "--speculative-algorithm" in cmd:
+            out.append("turns speculative decoding on")
+        return out
     other = "--no-enable-prefix-caching" if c.prefix_cache else "--enable-prefix-caching"
     if other in cmd:
         out.append(f"turns prefix caching {'off' if c.prefix_cache else 'on'}")
@@ -735,12 +764,16 @@ def _peek_bench_record(root: Path) -> dict | None:
 
 
 def _check_engine_log(root: Path, c: Contract, res: LandResult) -> None:
-    """vLLM logs its engine config at start: prefix caching and the revision must show there (D-4.6, D-7)."""
+    """vLLM logs its engine config at start: prefix caching and the revision must show there (D-4.6, D-7). SGLang
+    logs `server_args={...}`: every setting the block fixes must show there (N4.1)."""
     logs = sorted((root / "logs").glob("*.log")) if (root / "logs").is_dir() else []
     if not logs:
         return
     text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in logs)
     gaps = res.warnings if res.partial else res.problems
+    if c.engine == "sglang":
+        _check_sglang_log(text, c, res, gaps)
+        return
     if f"enable_prefix_caching={not c.prefix_cache}" in text:
         res.problems.append(f"the engine log shows enable_prefix_caching={not c.prefix_cache}")
     elif f"enable_prefix_caching={c.prefix_cache}" not in text:
@@ -758,6 +791,27 @@ def _check_engine_log(root: Path, c: Contract, res: LandResult) -> None:
     if (c.speculative_config is None) != ("speculative_config=None" in text):
         gaps.append("the engine log shows speculative_config=None" if c.speculative_config is not None else
                     "the engine log never shows speculative_config=None")
+
+
+def _check_sglang_log(text: str, c: Contract, res: LandResult, gaps: list[str]) -> None:
+    """SGLang 1.0.0's `server_args={...}` line (its shape: results/n41-start-check/s2/*/engine.log)."""
+    if "server_args={" not in text:
+        gaps.append("the engine log has no SGLang server_args line")
+        return
+    if f"'disable_radix_cache': {c.prefix_cache}" in text:
+        res.problems.append(f"the engine log shows disable_radix_cache={c.prefix_cache}")
+    spec = json.loads(c.speculative_config) if c.speculative_config else None
+    want = {"revision": repr(c.revision), "dtype": "'float16'", "tp_size": str(c.tp_size),
+            "disable_radix_cache": str(not c.prefix_cache), "attention_backend": repr(SGLANG_ATTENTION_BACKEND),
+            "sampling_defaults": "'openai'", "context_length": str(c.max_model_len),
+            "mem_fraction_static": f"{c.gpu_memory_utilization!r}", "quantization": repr(c.quantization),
+            "speculative_algorithm": repr(spec["method"]) if spec else "None"}
+    if spec and spec.get("model"):
+        want.update(speculative_draft_model_path=repr(spec["model"]),
+                    speculative_draft_model_revision=repr(spec["revision"]))
+    for key, value in want.items():
+        if not re.search(rf"'{key}': {re.escape(value)}(?=[,}}])", text):
+            gaps.append(f"the engine log never shows {key} {value}")
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess | None:

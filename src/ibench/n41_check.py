@@ -26,9 +26,9 @@ from pathlib import Path
 
 import httpx
 
-from . import server, sweep
+from . import __version__, server, sweep
 
-TAG = "v0.4.1"                        # the inference-bench tag the start-check notebook clones (created by the owner)
+TAG = f"v{__version__}"                        # the inference-bench tag the start-check notebook clones (created by the owner)
 SGLANG_SPEC = "sglang==1.0.0"         # OD-3 a: PyPI 1.0.0 = tag v1.0.0, commit below (spec, "SGLang on a T4")
 SGLANG_COMMIT = "168f85b3a1d85935da845cef2dd7fdd777329db1"
 RESULTS = "results/n41-start-check"
@@ -134,10 +134,12 @@ def worst_case_h(man: dict | None = None) -> float:
 
 def counts(rec: dict) -> bool:
     """The reading rule: a start counts only if it started, every request it sent came back ok (3 of 3), and the
-    engine was still alive just before ibench stopped it."""
+    engine was still alive just before ibench stopped it. The requests sent are the record's requests list; a record
+    that also names `requests_sent` (from v0.5.0) must agree with it (v0.4.1's records have no such field)."""
     sent = len(rec.get("requests") or [])
+    named = rec.get("requests_sent")
     return (rec.get("started") is True and sent == REQUESTS and rec.get("requests_ok") == sent
-            and rec.get("engine_alive_before_stop") is True)
+            and (named is None or named == sent) and rec.get("engine_alive_before_stop") is True)
 
 
 def _ldconfig_text() -> str:
@@ -247,6 +249,7 @@ def run_start(start_id: str, results: Path, cmd: list[str] | None = None, port: 
         if pg.is_file():
             _write(pg, {**json.loads(pg.read_text()), "engine_stopped": True})
     rec["requests_ok"] = sum(r["ok"] for r in rec["requests"])
+    rec["requests_sent"] = len(rec["requests"])
     _write(folder / "start.json", rec)
     return rec
 

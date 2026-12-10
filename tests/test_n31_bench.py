@@ -309,7 +309,7 @@ def test_a_filled_plan_is_refused_when_the_prereg_is_not_the_one_it_pins(tmp_pat
     raw = sup.filled_raw(repo)
     raw["prereg_sha256"] = "1" * 64
     path = sup.write_plan(tmp_path, raw)
-    with pytest.raises(SystemExit, match="is not the plan's prereg_sha256"):
+    with pytest.raises(SystemExit, match="not the plan's prereg_sha256"):
         _measured(tmp_path, "--sweep", str(path), "--block", "small-fp16-tp1-short", repo=repo)
 
 
@@ -389,7 +389,7 @@ def test_this_repos_prereg_is_filled_for_every_node_and_for_the_n31_sweep():
 def test_the_committed_amendment_2_is_exactly_the_builtin_plans_decisions_and_the_plan_pins_it():
     plan = sweep.load_plan("n31")
     text = (ROOT / "docs" / "prereg.md").read_text()
-    assert plan.raw["prereg_sha256"] == hashlib.sha256(text.encode()).hexdigest()
+    assert plan.raw["prereg_sha256"] == sup.n31_prereg_sha(ROOT)       # through amendment 2 (amendment 3 is N4.1's)
     assert amendment_slots(text) == sweep.prereg_slots(plan, plan.decisions(proposal=False))
     assert sweep.prereg_drift(plan, amendment_slots(text)) == []
     assert text.count(N31_AMENDMENT + "\n") == 1
@@ -415,7 +415,7 @@ def test_a_prereg_slot_that_says_other_than_the_plan_refuses_the_run(label, tmp_
                                    {"rerun_failed": "once"}, {"precisions": ["fp16", "awq-int4"]}])
 def test_a_plan_whose_decisions_differ_from_the_committed_prereg_is_refused(owner, tmp_path):
     raw = sup.filled_raw(small=False, **owner)
-    raw["prereg_sha256"] = hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
+    raw["prereg_sha256"] = sup.n31_prereg_sha(ROOT)          # the committed prereg through amendment 2
     path = sup.write_plan(tmp_path, raw)
     with pytest.raises(SystemExit, match="the plan's decisions are not the prereg's"):
         _measured(tmp_path, "--sweep", str(path), "--block", "small-fp16-tp1-short")

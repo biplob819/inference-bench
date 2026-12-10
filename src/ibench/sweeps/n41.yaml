@@ -1,0 +1,145 @@
+# N4.1 SGLang sweep: the plan. Read specs/N4.1-sglang-comparison/spec.md first.
+#
+# N3.1's grid without GPTQ on SGLang 1.0.0 (OD-4 a), on the same Kaggle T4s. `owner:` holds D-16's answers, with OD-6
+# set by the start check (D-19: NGRAM and STANDALONE both started). `ibench bench --sweep n41` refuses a measured run
+# unless docs/prereg.md, hashed through amendment 3, is prereg_sha256 and amendment 3 says exactly what `owner:` says
+# (`ibench sweep prereg --plan n41` prints it).
+sweep_id: n41
+engine: sglang
+prereg_amendment: 3
+tag: v0.5.0                       # the tag the session notebooks clone (not created by the builder)
+prereg_sha256: e31943b337a0f4d19b5fe2fb3cdf2a6ec5d86ccf83ea3a85b4db722d80a725cf  # sha256 of docs/prereg.md through amendment 3
+
+kaggle:                           # free tier, 2x T4 (spec, "Kaggle limits", with sources)
+  gpu: T4
+  host_gpus: 2
+  session_max_h: 9                # the shorter of the two published GPU session limits (9 h, 12 h); unverified
+  week_quota_h: 30                # about 30 GPU h a week (secondary sources); the owner's quota page is the truth
+  quota_resets: "2026-12-12"            # then weekly
+  session_cap_h: 4.5              # builder call (D-19): no block over it; with smallest_first the first session's worst case is 3.83 h
+  session_order: smallest_first   # first, so one can start while this week's spare hours last (D-19)
+  deadline_factor: 1.5            # each block's bench --deadline-s is its estimate (safety included) times this
+  step_slack_min: 5               # a block's step budget is its deadline plus this
+  build_budget_min: 3             # per block
+  spread_budget_min: 2            # per block
+  fetch_slowdown: 10              # a block's fetch budget: its new checkpoints' download at the measured rate,
+  fetch_floor_min: 3              # this many times slower, plus this many minutes (0 when it fetches nothing)
+  setup_budget_min: 30
+  package_budget_min: 5
+
+run_shape:                        # the N2.1 rerun's shape (D-8): one untimed warm-up pass per level
+  requests: 64
+  warmup: 20
+  warmup_pass: true
+  api: completions
+  max_model_len: 4096
+  gpu_memory_utilization: 0.85    # explicit: vLLM 0.34 defaults it to 1.0 (vLLM PR 56492)
+  workload: v1
+
+estimate:                         # N4.1: from N3.1's measured block minutes (measured_from), not N2.1's baseline
+  measured_from: n31              # results/n31-s*/session.json: fetch, bench, build and spread minutes per block
+  engine_factor: 2.0              # SGLang over vLLM, not measured: OD-11 (a) sizes the sweep at the 2.0x case
+  setup_min: 15                   # assumed per session: SGLang install and first JIT compiles (N4.1 spec)
+  baseline: results/n21-run2      # measured: run times per level, engine start, setup minutes
+  baseline_model: qwen2.5-0.5b
+  precision_time_factor: {fp16: 1.0, awq-int4: 0.7, gptq-int4: 0.7, gptq-int8: 0.85}   # assumed
+  bytes_per_param: {fp16: 2.0, awq-int4: 0.75, gptq-int4: 0.75, gptq-int8: 1.17}       # from the repos' file sizes
+  tp2_efficiency: 0.6             # assumed: two T4s over PCIe, no NVLink
+  tp2_start_extra_s: 60           # assumed: a second worker and NCCL set-up
+  prefill_weight: 0.1             # assumed: a prompt token costs a tenth of an output token
+  download_gb_per_s: 0.151        # measured: N2.1 rerun log, 0.99 GB in 6.54 s
+  load_s_per_gb: 5                # assumed
+  block_overhead_s: 30            # build, spread and log copies per block (measured about 2 s; padded)
+  fit_gb_per_gpu: 10.0            # weights above this per GPU need tensor parallel 2 (16 GB T4, KV and activations)
+  safety_factor: 1.5
+
+models:                           # engineering facts, from https://huggingface.co/api/models/<id> on 2026-12-09
+  qwen2.5-0.5b:
+    id: Qwen/Qwen2.5-0.5B-Instruct
+    revision: 7ae557604adf67be50417f59c2c2f167def9a775
+    licence: apache-2.0
+    params_b: 0.494
+    vocab: 151936
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-0.5B-Instruct-AWQ, revision: db09cd27ead7fee40cdee309693cf83601b9c899}
+      gptq-int4: {id: Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4, revision: c34a4a91629f09f73a285f32dbd26106b033c654}
+      gptq-int8: {id: Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8, revision: c68601e5424e69cdaa6e073673e3c94db27b4397}
+  qwen2.5-1.5b:
+    id: Qwen/Qwen2.5-1.5B-Instruct
+    revision: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+    licence: apache-2.0
+    params_b: 1.544
+    vocab: 151936
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-1.5B-Instruct-AWQ, revision: 3ecffa0ceb27851800f45519bab9c457a04405e1}
+      gptq-int4: {id: Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4, revision: 4f5a0e31008e2966e8f787964bcc4e1105e03dc3}
+      gptq-int8: {id: Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8, revision: a4d4d713148f198ad81770c44a6fb14426ce7479}
+  qwen3-4b:
+    id: Qwen/Qwen3-4B
+    revision: 1cfa9a7208912126459214e8b04321603b3df60c
+    licence: apache-2.0
+    params_b: 4.022
+    vocab: 151936
+    variants:
+      awq-int4: {id: Qwen/Qwen3-4B-AWQ, revision: 74d4bd2bd4bff9cafc9345221320bffb08b406a3}
+  phi-3.5-mini:
+    id: microsoft/Phi-3.5-mini-instruct
+    revision: 2fe192450127e6a83f7441aef6e3ca586c338b77
+    licence: mit
+    params_b: 3.821
+    vocab: 32064
+    variants: {}
+  qwen2.5-7b:
+    id: Qwen/Qwen2.5-7B-Instruct
+    revision: a09a35458c702b33eeacc393d103063234e8bc28
+    licence: apache-2.0
+    params_b: 7.616
+    vocab: 152064
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-7B-Instruct-AWQ, revision: b25037543e9394b818fdfca67ab2a00ecc7dd641}
+      gptq-int4: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4, revision: e9c932ac1893a49ae0fc497ad6e1e86e2e39af20}
+      gptq-int8: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8, revision: 6711f2b6fc95545efe6018c469eca6832e28cefd}
+
+owner:                            # the owner's answers of 2026-12-10 (D-16: every recommended option), OD-6 from the start check (D-19)
+  hardware: kaggle-2xT4                                                        # OD-1 (a)
+  engine_version: "sglang==1.0.0"                                              # OD-3 (a): tag v1.0.0, commit 168f85b3
+  models: {small: qwen2.5-0.5b, mid: qwen2.5-1.5b, large: qwen2.5-7b}          # OD-4 (a): N3.1's models
+  precisions: [fp16, awq-int4]                                                 # OD-4 (a): no GPTQ on sm75
+  attention_backend: triton                                                    # OD-5 (a)
+  spec_decode:                                                                 # OD-6 (a): both started (start check s2)
+    target: mid
+    precision: fp16
+    cell: short
+    methods:
+      - {method: NGRAM}
+      - {method: STANDALONE, draft: small}
+  spread_rule: {base_pct: 5.0, ttft_pct_high: null, high_from_concurrency: null}   # OD-7 (a): as N3.1
+  rerun_failed: none                                                           # OD-8 (a)
+  concurrency: [1, 4, 16, 64]                                                  # OD-9 (a): as N3.1
+  repeats: 3                                                                   # OD-9 (a)
+  cells: {grid: [short], extra: [medium, long], extra_precision: fp16, extra_roles: [small, mid]}   # OD-9 (a)
+  tp_comparison: {model: large, precision: awq-int4}                           # OD-10 (a)
+  prefix_cache: {model: mid, precision: fp16, cell: shared-system-prompt}      # OD-10 (a)
+  kaggle_hours: {max_h: 20.07}                                                 # OD-11 (a): the 2.0x case of the estimate
+
+proposal:                         # the recommendation for each OD (spec.md); the owner accepted all of them (D-16)
+  hardware: kaggle-2xT4                                                        # OD-1 (a)
+  engine_version: "sglang==1.0.0"                                              # OD-3 (a): tag v1.0.0, commit 168f85b3
+  models: {small: qwen2.5-0.5b, mid: qwen2.5-1.5b, large: qwen2.5-7b}          # OD-4 (a): N3.1's models
+  precisions: [fp16, awq-int4]                                                 # OD-4 (a): no GPTQ on sm75
+  attention_backend: triton                                                    # OD-5 (a)
+  spec_decode:                                                                 # OD-6 (a): both started (start check s2)
+    target: mid
+    precision: fp16
+    cell: short
+    methods:
+      - {method: NGRAM}
+      - {method: STANDALONE, draft: small}
+  spread_rule: {base_pct: 5.0, ttft_pct_high: null, high_from_concurrency: null}   # OD-7 (a): as N3.1
+  rerun_failed: none                                                           # OD-8 (a)
+  concurrency: [1, 4, 16, 64]                                                  # OD-9 (a): as N3.1
+  repeats: 3                                                                   # OD-9 (a)
+  cells: {grid: [short], extra: [medium, long], extra_precision: fp16, extra_roles: [small, mid]}   # OD-9 (a)
+  tp_comparison: {model: large, precision: awq-int4}                           # OD-10 (a)
+  prefix_cache: {model: mid, precision: fp16, cell: shared-system-prompt}      # OD-10 (a)
+  kaggle_hours: {max_h: 20.07}                                                 # OD-11 (a): the 2.0x case of the estimate

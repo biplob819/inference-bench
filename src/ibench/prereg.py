@@ -5,8 +5,10 @@ slots filled. Until the owner answered (2026-12-09, D-10) the amendment lived in
 so docs/prereg.md stayed filled for every other node. `ibench bench --sweep` also refuses unless each slot is
 exactly what the sweep plan's decisions say (ibench.sweep.prereg_slots).
 
-N4.1 adds amendment 3 (the SGLang comparison) the same way: drafted in docs/prereg-n41-draft.md with every slot OWNER
-TO SET, and appended to docs/prereg.md only from the owner's answers. Every measured SGLang run is refused until it is.
+N4.1 adds amendment 3 (the SGLang comparison) the same way: drafted with every slot OWNER TO SET, then written into
+docs/prereg.md from the owner's answers (D-16) and the start check (D-19) by `ibench sweep prereg --plan n41`. Each
+sweep plan pins the prereg *through its own amendment* (`prereg_through`): a later amendment, appended after it, does
+not change the prereg an earlier sweep ran under.
 """
 from __future__ import annotations
 
@@ -40,7 +42,18 @@ N41_SLOTS = {"Hardware": "OD-1", "Engine version": "OD-3", "Models": "OD-4", "Pr
              "Attention backend": "OD-5", "Speculative decoding": "OD-6", "Spread rule": "OD-7", "Re-run rule": "OD-8",
              "Concurrency levels": "OD-9", "Repeats": "OD-9", "Workload cells": "OD-9",
              "Tensor parallel comparison": "OD-10", "Prefix caching comparison": "OD-10", "Kaggle hours": "OD-11"}
-N41_DRAFT = "docs/prereg-n41-draft.md"
+N41_DRAFT = "docs/prereg-n41-draft.md"   # removed once amendment 3 was written (D-19), as N3.1's draft was
+AMENDMENTS = {2: N31_AMENDMENT, 3: N41_AMENDMENT}
+
+
+def prereg_through(text: str, heading: str) -> str:
+    """The prereg up to the end of the amendment `heading`: everything before the next `## Amendment` heading after
+    it. An amendment is appended as "\n## Amendment N...", so this is byte-identical to the file as it stood before."""
+    start = text.find(heading + "\n")
+    if start < 0 or (start > 0 and text[start - 1] != "\n"):
+        raise ValueError(f"the prereg has no '{heading}'")
+    nxt = text.find("\n## Amendment ", start + len(heading))
+    return text if nxt < 0 else text[:nxt]
 
 
 def amendment_slots(text: str, heading: str = N31_AMENDMENT) -> dict[str, str] | None:
@@ -80,7 +93,8 @@ def n41_prereg_unfilled(repo_root: Path) -> list[str]:
         return base
     slots = amendment_slots((repo_root / "docs" / "prereg.md").read_text(encoding="utf-8"), N41_AMENDMENT)
     if slots is None:
-        return [f"docs/prereg.md has no '{N41_AMENDMENT[3:]}' (the draft is {N41_DRAFT}; the owner fills it)"]
+        return [(f"docs/prereg.md has no '{N41_AMENDMENT[3:]}' (write it from the N4.1 plan: ibench sweep prereg "
+                "--plan n41)")]
     out = []
     for label, od in N41_SLOTS.items():
         value = slots.get(label)
