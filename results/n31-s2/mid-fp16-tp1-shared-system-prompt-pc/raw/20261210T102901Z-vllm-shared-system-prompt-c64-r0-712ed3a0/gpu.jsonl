@@ -1,0 +1,17 @@
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 0.00016815500021039043, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 71.486}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 1.0001092579996111, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 66.741}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 2.000113063999379, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 69.337}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 3.000191608000023, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 64.591}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 4.00018908399943, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 66.253}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 5.000113506000162, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 67.76}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 6.000120683999739, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 65.666}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 7.000206423999771, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 55.475}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 8.000114839000162, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 68.947}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 9.000192736999452, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 68.068}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 10.00010474299961, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 66.603}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 11.000118856999507, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 68.207}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 12.00010965399997, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 65.609}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 13.000102427999991, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 63.262}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 14.000384091999877, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 66.839}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 15.000120334999338, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 65.511}
+{"run_id": "20261210T102901Z-vllm-shared-system-prompt-c64-r0-712ed3a0", "t_s": 16.000134545999572, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12959.1875, "power_w": 66.155}
