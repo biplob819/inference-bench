@@ -255,3 +255,14 @@ The owner writes these entries, in the owner's own words, once the evidence exis
 **Strongest argument against:** The prereg's text says 2026-12-12, so a reader comparing the prereg to the run dates sees a mismatch.
 **Why it loses:** The date only chose which week's free hours pay for the sweep; the 20 h cap that bounds it is unchanged and every measurement rule is the prereg's. The mismatch is disclosed, not hidden.
 
+## D-14: No 20 h cap on the N3.1 sweep; use the full Kaggle weekly quota (N3.1; replaces OD-10's limit)
+
+**Date:** 2026-12-10 · **Decided by:** the owner, in a message to the orchestrating session at about 08:55Z, quoted as given: "There is no 20 hour cap, if possible utilize fully the 30 hours".
+**Context:** D-10 answer 4 (OD-10 a) and prereg amendment 2 set "up to 20 Kaggle GPU hours"; D-13 moved its start to 2026-12-10. At 08:54Z `kaggle quota` reported GPU 5.59 h used, 24.41 h remaining of 30 h, refreshing 2026-12-12T00:00Z; session s1 was running.
+**Decision:**
+1. The owner's words: no 20 h cap; use the 30 h weekly quota as fully as possible.
+2. Orchestrator's reading, not the owner's words: the limit on the sweep is now Kaggle's own quota. Before each session, `kaggle quota` must show at least that session's worst case (from `ibench sweep budget --session sN`) plus 0.5 h left, after subtracting the worst-case remainder of every session still running. The "20 h" in `ibench sweep budget`'s output and the plan's `kaggle_hours.max_h` are no longer a stop; the command is still run for the worst case and the landed hours. Sessions may run at the same time, each on its own Kaggle machine, up to Kaggle's concurrency limit; each still lands on its own (`ibench land-sweep`) and its saved output is listed (L-16).
+3. docs/prereg.md, the plan file and the notebooks are not edited (sha256 and tag v0.3.0 pinned). The removed cap is a published deviation from amendment 2's wording; it changes no measured quantity and no pass or fail rule.
+**Strongest argument against:** Sessions started before earlier ones land are checked against worst cases, not measured hours.
+**Why it loses:** The worst-case sum bounds the real use, and Kaggle itself refuses a session past the quota; nothing measured depends on the order.
+
