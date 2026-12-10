@@ -2,7 +2,7 @@
 
 Spread rule: tokens/s and TTFT within 5.0% (D-4, D-6). Every planned cell is listed.
 
-Cells: 84 planned; PASS 40, FAIL 12, UNJUDGED 0, PARTIAL 0, MISSING 32
+Cells: 84 planned; PASS 61, FAIL 15, UNJUDGED 0, PARTIAL 0, MISSING 8
 
 ## Qwen/Qwen2.5-0.5B-Instruct, fp16
 
@@ -95,45 +95,45 @@ Cells: 84 planned; PASS 40, FAIL 12, UNJUDGED 0, PARTIAL 0, MISSING 32
 | mid-fp16-tp1-shared-system-prompt-pc | 1 | True | off | shared-system-prompt | 4 | 190.206 | 160.226 | 192.592 | 0.779634 | 1.01707 | 3 | PASS | False |
 | mid-fp16-tp1-shared-system-prompt-pc | 1 | True | off | shared-system-prompt | 16 | 467.687 | 489.864 | 584.623 | 0.466667 | 8.96571 | 3 | FAIL | False |
 | mid-fp16-tp1-shared-system-prompt-pc | 1 | True | off | shared-system-prompt | 64 | 703.925 | 1674.37 | 2236.02 | 0.545605 | 10.9526 | 3 | FAIL | False |
-| mid-fp16-tp1-short | 1 | False | off | short | 1 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short | 1 | False | off | short | 4 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short | 1 | False | off | short | 16 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short | 1 | False | off | short | 64 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 1 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 4 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 16 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 64 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 1 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 4 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 16 | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 64 | - | - | - | - | - | 0 | MISSING | - |
+| mid-fp16-tp1-short | 1 | False | off | short | 1 | 41.258 | 46.299 | 50.522 | 0.453729 | 1.80634 | 3 | PASS | False |
+| mid-fp16-tp1-short | 1 | False | off | short | 4 | 231.619 | 112.321 | 119.696 | 0.462828 | 1.20286 | 3 | PASS | False |
+| mid-fp16-tp1-short | 1 | False | off | short | 16 | 698.914 | 397.801 | 430.74 | 0.625502 | 1.0613 | 3 | PASS | False |
+| mid-fp16-tp1-short | 1 | False | off | short | 64 | 1373.85 | 1015.03 | 1571.19 | 1.16561 | 3.06808 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 1 | 190.673 | 48.707 | 50.324 | 1.07568 | 1.89296 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 4 | 496.234 | 85.038 | 107.194 | 0.379303 | 0.572193 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 16 | 1075.95 | 199.868 | 453.356 | 1.93419 | 3.48021 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 64 | 1269.98 | 1031.98 | 1600.65 | 0.756527 | 1.21683 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 1 | 97.728 | 96.45 | 99.325 | 0.889872 | 0.866243 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 4 | 306.535 | 161.732 | 207.433 | 0.397364 | 0.604953 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 16 | 723.566 | 414.794 | 610.705 | 0.880436 | 11.6537 | 3 | FAIL | False |
+| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 64 | 1067.93 | 1623.51 | 2340.95 | 0.061414 | 0.864768 | 3 | PASS | False |
 
 ## Qwen/Qwen2.5-7B-Instruct, fp16
 
 | Block | TP | Prefix cache | Speculative | Cell | Concurrency | Tokens/s (median) | TTFT p50 ms | TTFT p95 ms | Spread tokens/s % | Spread TTFT % | Valid repeats | Status | Simulated |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large-fp16-tp2-short | 2 | False | off | short | 1 | - | - | - | - | - | 0 | MISSING | - |
-| large-fp16-tp2-short | 2 | False | off | short | 4 | - | - | - | - | - | 0 | MISSING | - |
-| large-fp16-tp2-short | 2 | False | off | short | 16 | - | - | - | - | - | 0 | MISSING | - |
-| large-fp16-tp2-short | 2 | False | off | short | 64 | - | - | - | - | - | 0 | MISSING | - |
+| large-fp16-tp2-short | 2 | False | off | short | 1 | 15.523 | 87.937 | 105.154 | 5.58347 | 1.95654 | 3 | FAIL | False |
+| large-fp16-tp2-short | 2 | False | off | short | 4 | 105.984 | 316.44 | 327.454 | 0.700651 | 1.79541 | 3 | PASS | False |
+| large-fp16-tp2-short | 2 | False | off | short | 16 | 326.991 | 900.967 | 978.942 | 1.53111 | 4.74132 | 3 | PASS | False |
+| large-fp16-tp2-short | 2 | False | off | short | 64 | 684.365 | 2228.84 | 3557.83 | 1.14084 | 9.73819 | 3 | FAIL | False |
 
 ## Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4, gptq-int4
 
 | Block | TP | Prefix cache | Speculative | Cell | Concurrency | Tokens/s (median) | TTFT p50 ms | TTFT p95 ms | Spread tokens/s % | Spread TTFT % | Valid repeats | Status | Simulated |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large-gptq-int4-tp1-short | 1 | False | off | short | 1 | - | - | - | - | - | 0 | MISSING | - |
-| large-gptq-int4-tp1-short | 1 | False | off | short | 4 | - | - | - | - | - | 0 | MISSING | - |
-| large-gptq-int4-tp1-short | 1 | False | off | short | 16 | - | - | - | - | - | 0 | MISSING | - |
-| large-gptq-int4-tp1-short | 1 | False | off | short | 64 | - | - | - | - | - | 0 | MISSING | - |
+| large-gptq-int4-tp1-short | 1 | False | off | short | 1 | 38.487 | 109.975 | 113.424 | 0.520317 | 0.502832 | 3 | PASS | False |
+| large-gptq-int4-tp1-short | 1 | False | off | short | 4 | 137.627 | 415.896 | 422.456 | 0.466721 | 0.473572 | 3 | PASS | False |
+| large-gptq-int4-tp1-short | 1 | False | off | short | 16 | 342.702 | 1513.26 | 1523.25 | 0.438063 | 0.793688 | 3 | PASS | False |
+| large-gptq-int4-tp1-short | 1 | False | off | short | 64 | 533.056 | 3848.42 | 6068.03 | 0.262481 | 0.44498 | 3 | PASS | False |
 
 ## Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8, gptq-int8
 
 | Block | TP | Prefix cache | Speculative | Cell | Concurrency | Tokens/s (median) | TTFT p50 ms | TTFT p95 ms | Spread tokens/s % | Spread TTFT % | Valid repeats | Status | Simulated |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large-gptq-int8-tp1-short | 1 | False | off | short | 1 | - | - | - | - | - | 0 | MISSING | - |
-| large-gptq-int8-tp1-short | 1 | False | off | short | 4 | - | - | - | - | - | 0 | MISSING | - |
-| large-gptq-int8-tp1-short | 1 | False | off | short | 16 | - | - | - | - | - | 0 | MISSING | - |
-| large-gptq-int8-tp1-short | 1 | False | off | short | 64 | - | - | - | - | - | 0 | MISSING | - |
+| large-gptq-int8-tp1-short | 1 | False | off | short | 1 | 26.073 | 133.019 | 137.496 | 0.792661 | 1.04792 | 3 | PASS | False |
+| large-gptq-int8-tp1-short | 1 | False | off | short | 4 | 97.89 | 513.084 | 520.175 | 0.801229 | 1.00387 | 3 | PASS | False |
+| large-gptq-int8-tp1-short | 1 | False | off | short | 16 | 266.965 | 1878.15 | 1896.28 | 0.466167 | 1.4254 | 3 | PASS | False |
+| large-gptq-int8-tp1-short | 1 | False | off | short | 64 | 462.841 | 4627.92 | 7302.08 | 0.378566 | 0.472344 | 3 | PASS | False |
 
 ## Qwen/Qwen2.5-7B-Instruct-AWQ, awq-int4
 
@@ -156,14 +156,14 @@ Cells: 84 planned; PASS 40, FAIL 12, UNJUDGED 0, PARTIAL 0, MISSING 32
 | pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 4 | 1.488 | - | 0.1546 | True |
 | pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 16 | 2.1653 | - | 0.2576 | False |
 | pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 64 | 2.8164 | - | 0.1387 | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 1 | - | - | - | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 4 | - | - | - | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 16 | - | - | - | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 64 | - | - | - | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 1 | - | - | - | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 4 | - | - | - | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 16 | - | - | - | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 64 | - | - | - | False |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 1 | 4.6215 | - | 1.052 | True |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 4 | 2.1425 | - | 0.7571 | True |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 16 | 1.5395 | - | 0.5024 | True |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 64 | 0.9244 | - | 1.0167 | True |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 1 | 2.3687 | - | 2.0832 | True |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 4 | 1.3234 | - | 1.4399 | True |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 16 | 1.0353 | - | 1.0427 | False |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 64 | 0.7773 | - | 1.5995 | True |
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 1 | - | 2 | - | False |
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 4 | - | 2 | - | False |
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 16 | - | 2 | - | False |
@@ -183,30 +183,9 @@ Cells: 84 planned; PASS 40, FAIL 12, UNJUDGED 0, PARTIAL 0, MISSING 32
 - mid-fp16-tp1-medium c16: FAIL (spread tokens/s 0.269877% (limit 5.0%), TTFT 8.340397% (limit 5.0%))
 - mid-fp16-tp1-shared-system-prompt-pc c16: FAIL (spread tokens/s 0.466667% (limit 5.0%), TTFT 8.965711% (limit 5.0%))
 - mid-fp16-tp1-shared-system-prompt-pc c64: FAIL (spread tokens/s 0.545605% (limit 5.0%), TTFT 10.952625% (limit 5.0%))
-- mid-fp16-tp1-short c1: MISSING (not landed)
-- mid-fp16-tp1-short c4: MISSING (not landed)
-- mid-fp16-tp1-short c16: MISSING (not landed)
-- mid-fp16-tp1-short c64: MISSING (not landed)
-- mid-fp16-tp1-short-sd-ngram c1: MISSING (not landed)
-- mid-fp16-tp1-short-sd-ngram c4: MISSING (not landed)
-- mid-fp16-tp1-short-sd-ngram c16: MISSING (not landed)
-- mid-fp16-tp1-short-sd-ngram c64: MISSING (not landed)
-- mid-fp16-tp1-short-sd-draft c1: MISSING (not landed)
-- mid-fp16-tp1-short-sd-draft c4: MISSING (not landed)
-- mid-fp16-tp1-short-sd-draft c16: MISSING (not landed)
-- mid-fp16-tp1-short-sd-draft c64: MISSING (not landed)
-- large-fp16-tp2-short c1: MISSING (not landed)
-- large-fp16-tp2-short c4: MISSING (not landed)
-- large-fp16-tp2-short c16: MISSING (not landed)
-- large-fp16-tp2-short c64: MISSING (not landed)
-- large-gptq-int4-tp1-short c1: MISSING (not landed)
-- large-gptq-int4-tp1-short c4: MISSING (not landed)
-- large-gptq-int4-tp1-short c16: MISSING (not landed)
-- large-gptq-int4-tp1-short c64: MISSING (not landed)
-- large-gptq-int8-tp1-short c1: MISSING (not landed)
-- large-gptq-int8-tp1-short c4: MISSING (not landed)
-- large-gptq-int8-tp1-short c16: MISSING (not landed)
-- large-gptq-int8-tp1-short c64: MISSING (not landed)
+- mid-fp16-tp1-short-sd-draft c16: FAIL (spread tokens/s 0.880436% (limit 5.0%), TTFT 11.653695% (limit 5.0%))
+- large-fp16-tp2-short c1: FAIL (spread tokens/s 5.583471% (limit 5.0%), TTFT 1.956539% (limit 5.0%))
+- large-fp16-tp2-short c64: FAIL (spread tokens/s 1.140835% (limit 5.0%), TTFT 9.738189% (limit 5.0%))
 - large-awq-int4-tp1-short c1: MISSING (not landed)
 - large-awq-int4-tp1-short c4: MISSING (not landed)
 - large-awq-int4-tp1-short c16: MISSING (not landed)

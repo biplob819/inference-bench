@@ -1,0 +1,42 @@
+{
+  "ibench_version": "0.3.0",
+  "runs": [
+    "20261210T123719Z-vllm-short-c1-r0-2d5f50e1",
+    "20261210T123719Z-vllm-short-c1-r1-2d5f50e1",
+    "20261210T123719Z-vllm-short-c1-r2-2d5f50e1",
+    "20261210T123719Z-vllm-short-c16-r0-eb0004a5",
+    "20261210T123719Z-vllm-short-c16-r1-eb0004a5",
+    "20261210T123719Z-vllm-short-c16-r2-eb0004a5",
+    "20261210T123719Z-vllm-short-c4-r0-30630a39",
+    "20261210T123719Z-vllm-short-c4-r1-30630a39",
+    "20261210T123719Z-vllm-short-c4-r2-30630a39",
+    "20261210T123719Z-vllm-short-c64-r0-2a444ecb",
+    "20261210T123719Z-vllm-short-c64-r1-2a444ecb",
+    "20261210T123719Z-vllm-short-c64-r2-2a444ecb"
+  ],
+  "schema_version": "1",
+  "simulated_runs": [],
+  "tables": {
+    "gpu_samples": {
+      "path": "tidy/gpu_samples.parquet",
+      "rows": 5162,
+      "sha256": "560abae084e71ff4929e9b18444f4a04254d56ffb26e35b63b9ac44b625879b8"
+    },
+    "requests": {
+      "path": "tidy/requests.parquet",
+      "rows": 768,
+      "sha256": "068bc9b4ffeab129f2dca353b298f0b1362981400d45fd545df813706fdf32fb"
+    },
+    "runs": {
+      "path": "tidy/runs.parquet",
+      "rows": 12,
+      "sha256": "0f4512230b85fdc58dea3fa075e6767555938b61ac8c833c36bc20276e7dfc27"
+    }
+  },
+  "warmup_runs": [
+    "20261210T123719Z-vllm-short-c1-warmup-2d5f50e1",
+    "20261210T123719Z-vllm-short-c16-warmup-eb0004a5",
+    "20261210T123719Z-vllm-short-c4-warmup-30630a39",
+    "20261210T123719Z-vllm-short-c64-warmup-2a444ecb"
+  ]
+}

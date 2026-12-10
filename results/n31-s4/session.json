@@ -1,0 +1,149 @@
+{
+  "provider": "kaggle",
+  "sweep_id": "n31",
+  "session_id": "s4",
+  "tag": "v0.3.0",
+  "commit": "ace837ece41dc947295adc3d9e3177d6c8c39176",
+  "vllm_spec": "vllm==0.34.0",
+  "vllm_extra": "",
+  "driver_cuda": 13.0,
+  "gpus": [
+    "Tesla T4, 580.178.04, 15360 MiB",
+    "Tesla T4, 580.178.04, 15360 MiB"
+  ],
+  "cuda_device_order": "PCI_BUS_ID",
+  "kernel_python": "3.13.16",
+  "vllm": "0.34.0",
+  "torch": "2.14.0+cu130",
+  "torch_cuda": "13.0",
+  "venv_python": "3.11.18",
+  "prereg_sha256": "2b73b88095b7e38502750ba1f1cb1a72de30f97170ccff21ed6645ecda81a910",
+  "steps_min": {
+    "setup": 1.34,
+    "fetch:large-gptq-int4-tp1-short": 0.58,
+    "bench:large-gptq-int4-tp1-short": 29.93,
+    "build:large-gptq-int4-tp1-short": 0.02,
+    "spread:large-gptq-int4-tp1-short": 0.02,
+    "fetch:large-gptq-int8-tp1-short": 0.72,
+    "bench:large-gptq-int8-tp1-short": 41.46,
+    "build:large-gptq-int8-tp1-short": 0.02,
+    "spread:large-gptq-int8-tp1-short": 0.02
+  },
+  "step_exit": {
+    "setup": 0,
+    "fetch:large-gptq-int4-tp1-short": 0,
+    "bench:large-gptq-int4-tp1-short": 0,
+    "build:large-gptq-int4-tp1-short": 0,
+    "spread:large-gptq-int4-tp1-short": 0,
+    "fetch:large-gptq-int8-tp1-short": 0,
+    "bench:large-gptq-int8-tp1-short": 0,
+    "build:large-gptq-int8-tp1-short": 0,
+    "spread:large-gptq-int8-tp1-short": 0
+  },
+  "failed_step": null,
+  "error": null,
+  "error_tail": null,
+  "blocks": {
+    "large-gptq-int4-tp1-short": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "engine_command": [
+        "/tmp/ibvenv/bin/python",
+        "-m",
+        "vllm.entrypoints.openai.api_server",
+        "--model",
+        "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
+        "--served-model-name",
+        "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "57177",
+        "--tensor-parallel-size",
+        "1",
+        "--quantization",
+        "gptq",
+        "--dtype",
+        "float16",
+        "--no-enable-prefix-caching",
+        "--generation-config",
+        "vllm",
+        "--revision",
+        "e9c932ac1893a49ae0fc497ad6e1e86e2e39af20",
+        "--max-model-len",
+        "4096",
+        "--gpu-memory-utilization",
+        "0.85"
+      ],
+      "bench_stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.58,
+        "bench": 29.93,
+        "build": 0.02,
+        "spread": 0.02
+      },
+      "exit": {
+        "fetch": 0,
+        "bench": 0,
+        "build": 0,
+        "spread": 0
+      }
+    },
+    "large-gptq-int8-tp1-short": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "engine_command": [
+        "/tmp/ibvenv/bin/python",
+        "-m",
+        "vllm.entrypoints.openai.api_server",
+        "--model",
+        "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
+        "--served-model-name",
+        "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "38109",
+        "--tensor-parallel-size",
+        "1",
+        "--quantization",
+        "gptq",
+        "--dtype",
+        "float16",
+        "--no-enable-prefix-caching",
+        "--generation-config",
+        "vllm",
+        "--revision",
+        "6711f2b6fc95545efe6018c469eca6832e28cefd",
+        "--max-model-len",
+        "4096",
+        "--gpu-memory-utilization",
+        "0.85"
+      ],
+      "bench_stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.72,
+        "bench": 41.46,
+        "build": 0.02,
+        "spread": 0.02
+      },
+      "exit": {
+        "fetch": 0,
+        "bench": 0,
+        "build": 0,
+        "spread": 0
+      }
+    }
+  },
+  "started_at": "2026-12-10T12:07:53Z",
+  "session_hours": 1.236,
+  "diagnostics": {
+    "nvidia_smi_topo": "\u001b[4mGPU0\tGPU1\tCPU Affinity\tNUMA Affinity\tGPU NUMA ID\u001b[0m\nGPU0\t X \tPHB\t0-3\t0\t\tN/A\nGPU1\tPHB\t X \t0-3\t0\t\tN/A\n\nLegend:\n\n  X    = Self\n  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)\n  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node\n  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)\n  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)\n  PIX  = Connection traversing at most a single PCIe bridge\n  NV#  = Connection traversing a bonded set of # NVLinks",
+    "dev_shm": "Filesystem      Size  Used Avail Use% Mounted on\nshm              14G     0   14G   0% /dev/shm"
+  },
+  "finished_at": "2026-12-10T13:22:02Z"
+}
