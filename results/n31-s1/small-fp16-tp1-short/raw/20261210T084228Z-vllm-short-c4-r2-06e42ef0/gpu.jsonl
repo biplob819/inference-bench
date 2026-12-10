@@ -1,0 +1,17 @@
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 0.00017452099996262405, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 65.436}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 1.0001070690000233, "gpu_idx": 0, "util_pct": 92.0, "mem_used_mb": 12985.1875, "power_w": 66.906}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 2.0001170120000324, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 66.906}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 3.0001736789999995, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 67.452}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 4.00010840799996, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 66.653}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 5.000113729999953, "gpu_idx": 0, "util_pct": 93.0, "mem_used_mb": 12985.1875, "power_w": 66.808}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 6.000106528999936, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 68.236}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 7.000129331000039, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 67.143}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 8.00011056599999, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 66.808}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 9.00028531700002, "gpu_idx": 0, "util_pct": 92.0, "mem_used_mb": 12985.1875, "power_w": 68.18}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 10.000120164999998, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 66.808}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 11.000192490000018, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 67.354}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 12.000109642999973, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 67.102}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 13.000125078999986, "gpu_idx": 0, "util_pct": 92.0, "mem_used_mb": 12985.1875, "power_w": 64.142}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 14.000109806999944, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 67.354}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 15.000257594999994, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 69.117}
+{"run_id": "20261210T084228Z-vllm-short-c4-r2-06e42ef0", "t_s": 16.00010333599994, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 67.004}

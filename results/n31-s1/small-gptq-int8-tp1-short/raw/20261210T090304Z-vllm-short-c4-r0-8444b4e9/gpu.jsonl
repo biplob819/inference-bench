@@ -1,0 +1,14 @@
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 0.0001692890000413172, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 57.443}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 1.000320998999996, "gpu_idx": 0, "util_pct": 96.0, "mem_used_mb": 12893.1875, "power_w": 66.921}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 2.000130909000063, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 49.848}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 3.0001109150000502, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 67.633}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 4.000111954999966, "gpu_idx": 0, "util_pct": 90.0, "mem_used_mb": 12893.1875, "power_w": 64.986}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 5.000107179999986, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 67.396}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 6.0001104200000555, "gpu_idx": 0, "util_pct": 94.0, "mem_used_mb": 12893.1875, "power_w": 66.555}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 7.0001073319999705, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 52.987}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 8.000310302000116, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 67.143}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 9.000137758000164, "gpu_idx": 0, "util_pct": 91.0, "mem_used_mb": 12893.1875, "power_w": 65.614}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 10.000121898000089, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 67.045}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 11.000377071999992, "gpu_idx": 0, "util_pct": 94.0, "mem_used_mb": 12893.1875, "power_w": 67.241}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 12.000183519000075, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 55.25}
+{"run_id": "20261210T090304Z-vllm-short-c4-r0-8444b4e9", "t_s": 13.000141288000123, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12893.1875, "power_w": 67.592}

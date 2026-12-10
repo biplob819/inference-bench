@@ -1,0 +1,4 @@
+{"run_id": "20261210T084228Z-vllm-short-c64-warmup-a214b82e", "t_s": 0.00014314099996681762, "gpu_idx": 0, "util_pct": 94.0, "mem_used_mb": 12947.1875, "power_w": 68.669}
+{"run_id": "20261210T084228Z-vllm-short-c64-warmup-a214b82e", "t_s": 1.0001729350000232, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 66.359}
+{"run_id": "20261210T084228Z-vllm-short-c64-warmup-a214b82e", "t_s": 2.0001119050000398, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 66.22}
+{"run_id": "20261210T084228Z-vllm-short-c64-warmup-a214b82e", "t_s": 3.000586330000033, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12985.1875, "power_w": 66.612}

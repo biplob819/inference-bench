@@ -1,0 +1,13 @@
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 0.00014324699986900669, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 67.086}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 1.0001263160002054, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 65.084}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 2.0001955080001608, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 65.983}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 3.0002569319999566, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 66.694}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 4.000121889000184, "gpu_idx": 0, "util_pct": 59.0, "mem_used_mb": 12977.1875, "power_w": 65.222}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 5.000120437000078, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 66.931}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 6.000221667999995, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 73.275}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 7.000104771999759, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 65.494}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 8.000167799999872, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 63.162}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 9.000107551999918, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 65.516}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 10.000103115000002, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 66.105}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 11.000379089000035, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 69.257}
+{"run_id": "20261210T090931Z-vllm-medium-c64-r2-0f1a52ea", "t_s": 12.000109619999876, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12977.1875, "power_w": 67.143}

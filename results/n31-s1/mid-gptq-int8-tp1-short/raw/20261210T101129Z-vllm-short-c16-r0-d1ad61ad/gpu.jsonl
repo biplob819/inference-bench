@@ -1,0 +1,13 @@
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 0.00016303899974445812, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 49.604}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 1.00010545799978, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 66.538}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 2.000463555999886, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 67.592}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 3.000109028999759, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 67.633}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 4.00011077399995, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 64.633}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 5.000105336999695, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 63.105}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 6.000112816999717, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 65.418}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 7.000116206999337, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 69.428}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 8.000129623999783, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 69.692}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 9.000104218999695, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 65.534}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 10.000105170999632, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 64.496}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 11.000108513999294, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 68.123}
+{"run_id": "20261210T101129Z-vllm-short-c16-r0-d1ad61ad", "t_s": 12.00010745399959, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 12971.1875, "power_w": 67.478}

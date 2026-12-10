@@ -1,0 +1,231 @@
+{
+  "all_pass": false,
+  "configs": {
+    "37c0240d52b18e7351c4df65f058a817a7162b9c2c23e66846b25e79999a21d9": {
+      "concurrency": 1,
+      "engine": "vllm",
+      "failed_requests": [
+        0,
+        0,
+        0
+      ],
+      "invalid_reasons": [
+        null,
+        null,
+        null
+      ],
+      "median_ttft_ms": [
+        27.002302,
+        25.530504,
+        25.025191
+      ],
+      "mode": "closed",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
+      "pass": false,
+      "precision": "gptq-int8",
+      "repeats": 3,
+      "run_ids": [
+        "20261210T090304Z-vllm-short-c1-r0-37c0240d",
+        "20261210T090304Z-vllm-short-c1-r1-37c0240d",
+        "20261210T090304Z-vllm-short-c1-r2-37c0240d"
+      ],
+      "simulated": false,
+      "spread_tokens_per_s_pct": 0.118849,
+      "spread_ttft_pct": 7.744113,
+      "timed_out_requests": [
+        0,
+        0,
+        0
+      ],
+      "tokens_per_s": [
+        215.035609,
+        214.939533,
+        214.780156
+      ],
+      "valid": [
+        true,
+        true,
+        true
+      ],
+      "valid_repeats": 3,
+      "wall_s": [
+        38.096016,
+        38.113045,
+        38.141326
+      ]
+    },
+    "8444b4e919f88e67b5bc99422c2ad968bdda620904602cee79d6ed3d40da4b3d": {
+      "concurrency": 4,
+      "engine": "vllm",
+      "failed_requests": [
+        0,
+        0,
+        0
+      ],
+      "invalid_reasons": [
+        null,
+        null,
+        null
+      ],
+      "median_ttft_ms": [
+        52.854475,
+        51.556936,
+        47.176595
+      ],
+      "mode": "closed",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
+      "pass": false,
+      "precision": "gptq-int8",
+      "repeats": 3,
+      "run_ids": [
+        "20261210T090304Z-vllm-short-c4-r0-8444b4e9",
+        "20261210T090304Z-vllm-short-c4-r1-8444b4e9",
+        "20261210T090304Z-vllm-short-c4-r2-8444b4e9"
+      ],
+      "simulated": false,
+      "spread_tokens_per_s_pct": 1.094389,
+      "spread_ttft_pct": 11.012834,
+      "timed_out_requests": [
+        0,
+        0,
+        0
+      ],
+      "tokens_per_s": [
+        811.930573,
+        814.535308,
+        805.649633
+      ],
+      "valid": [
+        true,
+        true,
+        true
+      ],
+      "valid_repeats": 3,
+      "wall_s": [
+        10.089533,
+        10.057268,
+        10.168192
+      ]
+    },
+    "ab3e3f96d070c6257022fa53fbb042ef81f7bb31995fb12cf04c75bd655fc070": {
+      "concurrency": 16,
+      "engine": "vllm",
+      "failed_requests": [
+        0,
+        0,
+        0
+      ],
+      "invalid_reasons": [
+        null,
+        null,
+        null
+      ],
+      "median_ttft_ms": [
+        151.969896,
+        160.929997,
+        159.479847
+      ],
+      "mode": "closed",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
+      "pass": false,
+      "precision": "gptq-int8",
+      "repeats": 3,
+      "run_ids": [
+        "20261210T090304Z-vllm-short-c16-r0-ab3e3f96",
+        "20261210T090304Z-vllm-short-c16-r1-ab3e3f96",
+        "20261210T090304Z-vllm-short-c16-r2-ab3e3f96"
+      ],
+      "simulated": false,
+      "spread_tokens_per_s_pct": 2.307722,
+      "spread_ttft_pct": 5.618328,
+      "timed_out_requests": [
+        0,
+        0,
+        0
+      ],
+      "tokens_per_s": [
+        2134.617379,
+        2168.783541,
+        2184.666878
+      ],
+      "valid": [
+        true,
+        true,
+        true
+      ],
+      "valid_repeats": 3,
+      "wall_s": [
+        3.83769,
+        3.777233,
+        3.749771
+      ]
+    },
+    "cffd2644dbc945f272dbec0570b2b38026f3a8e187f6dcb523795ac4834bd88e": {
+      "concurrency": 64,
+      "engine": "vllm",
+      "failed_requests": [
+        0,
+        0,
+        0
+      ],
+      "invalid_reasons": [
+        null,
+        null,
+        null
+      ],
+      "median_ttft_ms": [
+        433.942931,
+        433.089202,
+        444.671393
+      ],
+      "mode": "closed",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
+      "pass": true,
+      "precision": "gptq-int8",
+      "repeats": 3,
+      "run_ids": [
+        "20261210T090304Z-vllm-short-c64-r0-cffd2644",
+        "20261210T090304Z-vllm-short-c64-r1-cffd2644",
+        "20261210T090304Z-vllm-short-c64-r2-cffd2644"
+      ],
+      "simulated": false,
+      "spread_tokens_per_s_pct": 0.377548,
+      "spread_ttft_pct": 2.669059,
+      "timed_out_requests": [
+        0,
+        0,
+        0
+      ],
+      "tokens_per_s": [
+        3741.321056,
+        3728.265621,
+        3742.390907
+      ],
+      "valid": [
+        true,
+        true,
+        true
+      ],
+      "valid_repeats": 3,
+      "wall_s": [
+        2.189601,
+        2.197268,
+        2.188975
+      ]
+    }
+  },
+  "expected_concurrency": [
+    1,
+    4,
+    16,
+    64
+  ],
+  "failed": 3,
+  "judged": 4,
+  "metric": "(max - min) / median, per configuration (D-4)",
+  "min_repeats": 3,
+  "missing_concurrency": [],
+  "passed": 1,
+  "threshold_pct": 5.0,
+  "unjudged": 0
+}

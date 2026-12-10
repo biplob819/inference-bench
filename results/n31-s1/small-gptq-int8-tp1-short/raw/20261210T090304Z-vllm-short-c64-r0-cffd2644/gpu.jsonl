@@ -1,0 +1,4 @@
+{"run_id": "20261210T090304Z-vllm-short-c64-r0-cffd2644", "t_s": 0.00014319299998533097, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 13005.1875, "power_w": 68.025}
+{"run_id": "20261210T090304Z-vllm-short-c64-r0-cffd2644", "t_s": 1.0004254010000295, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 13005.1875, "power_w": 66.947}
+{"run_id": "20261210T090304Z-vllm-short-c64-r0-cffd2644", "t_s": 2.0002365840000493, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 13005.1875, "power_w": 66.833}
+{"run_id": "20261210T090304Z-vllm-short-c64-r0-cffd2644", "t_s": 3.00175104799996, "gpu_idx": 0, "util_pct": 100.0, "mem_used_mb": 13005.1875, "power_w": 68.46}
