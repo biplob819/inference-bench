@@ -2,7 +2,7 @@
 
 Spread rule: tokens/s and TTFT within 5.0% (D-4, D-6). Every planned cell is listed.
 
-Cells: 84 planned; PASS 61, FAIL 15, UNJUDGED 0, PARTIAL 0, MISSING 8
+Cells: 84 planned; PASS 67, FAIL 17, UNJUDGED 0, PARTIAL 0, MISSING 0
 
 ## Qwen/Qwen2.5-0.5B-Instruct, fp16
 
@@ -139,14 +139,14 @@ Cells: 84 planned; PASS 61, FAIL 15, UNJUDGED 0, PARTIAL 0, MISSING 8
 
 | Block | TP | Prefix cache | Speculative | Cell | Concurrency | Tokens/s (median) | TTFT p50 ms | TTFT p95 ms | Spread tokens/s % | Spread TTFT % | Valid repeats | Status | Simulated |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large-awq-int4-tp1-short | 1 | False | off | short | 1 | - | - | - | - | - | 0 | MISSING | - |
-| large-awq-int4-tp1-short | 1 | False | off | short | 4 | - | - | - | - | - | 0 | MISSING | - |
-| large-awq-int4-tp1-short | 1 | False | off | short | 16 | - | - | - | - | - | 0 | MISSING | - |
-| large-awq-int4-tp1-short | 1 | False | off | short | 64 | - | - | - | - | - | 0 | MISSING | - |
-| large-awq-int4-tp2-short | 2 | False | off | short | 1 | - | - | - | - | - | 0 | MISSING | - |
-| large-awq-int4-tp2-short | 2 | False | off | short | 4 | - | - | - | - | - | 0 | MISSING | - |
-| large-awq-int4-tp2-short | 2 | False | off | short | 16 | - | - | - | - | - | 0 | MISSING | - |
-| large-awq-int4-tp2-short | 2 | False | off | short | 64 | - | - | - | - | - | 0 | MISSING | - |
+| large-awq-int4-tp1-short | 1 | False | off | short | 1 | 41.674 | 100.329 | 101.914 | 0.036721 | 0.577632 | 3 | PASS | False |
+| large-awq-int4-tp1-short | 1 | False | off | short | 4 | 146.138 | 380.97 | 393.346 | 0.249207 | 0.71067 | 3 | PASS | False |
+| large-awq-int4-tp1-short | 1 | False | off | short | 16 | 370.914 | 1370.36 | 1383.71 | 0.403606 | 0.407177 | 3 | PASS | False |
+| large-awq-int4-tp1-short | 1 | False | off | short | 64 | 584.702 | 3496.29 | 5499.37 | 0.047785 | 0.221084 | 3 | PASS | False |
+| large-awq-int4-tp2-short | 2 | False | off | short | 1 | 73.932 | 70.058 | 73.105 | 0.881106 | 1.61249 | 3 | PASS | False |
+| large-awq-int4-tp2-short | 2 | False | off | short | 4 | 250.089 | 245.993 | 261.183 | 0.847082 | 0.652696 | 3 | PASS | False |
+| large-awq-int4-tp2-short | 2 | False | off | short | 16 | 609.798 | 807.141 | 874.638 | 1.05994 | 14.9849 | 3 | FAIL | False |
+| large-awq-int4-tp2-short | 2 | False | off | short | 64 | 896.049 | 2236.1 | 3464.54 | 0.628227 | 12.0218 | 3 | FAIL | False |
 
 ## Levers
 
@@ -164,10 +164,10 @@ Cells: 84 planned; PASS 61, FAIL 15, UNJUDGED 0, PARTIAL 0, MISSING 8
 | sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 4 | 1.3234 | - | 1.4399 | True |
 | sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 16 | 1.0353 | - | 1.0427 | False |
 | sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 64 | 0.7773 | - | 1.5995 | True |
-| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 1 | - | 2 | - | False |
-| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 4 | - | 2 | - | False |
-| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 16 | - | 2 | - | False |
-| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 64 | - | 2 | - | False |
+| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 1 | 1.7741 | 2 | 0.6983 | True |
+| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 4 | 1.7113 | 2 | 0.6457 | True |
+| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 16 | 1.644 | 2 | 0.589 | False |
+| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 64 | 1.5325 | 2 | 0.6396 | False |
 
 ## Failed, unjudged, partial and missing cells (published, never dropped)
 
@@ -186,11 +186,5 @@ Cells: 84 planned; PASS 61, FAIL 15, UNJUDGED 0, PARTIAL 0, MISSING 8
 - mid-fp16-tp1-short-sd-draft c16: FAIL (spread tokens/s 0.880436% (limit 5.0%), TTFT 11.653695% (limit 5.0%))
 - large-fp16-tp2-short c1: FAIL (spread tokens/s 5.583471% (limit 5.0%), TTFT 1.956539% (limit 5.0%))
 - large-fp16-tp2-short c64: FAIL (spread tokens/s 1.140835% (limit 5.0%), TTFT 9.738189% (limit 5.0%))
-- large-awq-int4-tp1-short c1: MISSING (not landed)
-- large-awq-int4-tp1-short c4: MISSING (not landed)
-- large-awq-int4-tp1-short c16: MISSING (not landed)
-- large-awq-int4-tp1-short c64: MISSING (not landed)
-- large-awq-int4-tp2-short c1: MISSING (not landed)
-- large-awq-int4-tp2-short c4: MISSING (not landed)
-- large-awq-int4-tp2-short c16: MISSING (not landed)
-- large-awq-int4-tp2-short c64: MISSING (not landed)
+- large-awq-int4-tp2-short c16: FAIL (spread tokens/s 1.059935% (limit 5.0%), TTFT 14.984905% (limit 5.0%))
+- large-awq-int4-tp2-short c64: FAIL (spread tokens/s 0.628227% (limit 5.0%), TTFT 12.021815% (limit 5.0%))
