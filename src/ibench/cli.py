@@ -18,7 +18,7 @@ from . import __version__, gpu, loadgen
 from .land import land, render
 from .loadgen import ApiKeyError, StopRule, check_api_key, closed_loop, is_mock_endpoint, run_open_loop
 from .mock_server import MockConfig, MockServer, ProcessMockServer
-from .prereg import N31_AMENDMENT, amendment_slots, n31_prereg_unfilled, prereg_unfilled
+from .prereg import N31_AMENDMENT, amendment_slots, n31_prereg_unfilled, n41_prereg_unfilled, prereg_unfilled
 from .results import WARMUP_REPEAT, build, config_hash, write_raw
 from .schema import SCHEMA_VERSION
 from .server import (
@@ -116,7 +116,7 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--repo-root", type=Path, default=Path("."), help="where docs/prereg.md lives")
 
     bn = sub.add_parser("bench", help="start an engine, run repeats per concurrency with GPU sampling, stop it")
-    bn.add_argument("--engine", required=True, choices=["vllm", "mock"])
+    bn.add_argument("--engine", required=True, choices=["vllm", "sglang", "mock"])
     bn.add_argument("--model", required=True)
     bn.add_argument("--workload", default="v1")
     bn.add_argument("--cell", required=True)
@@ -130,7 +130,7 @@ def _parser() -> argparse.ArgumentParser:
                                     "configurations run only this way")
     bn.add_argument("--block", help="the plan's block id (with --sweep)")
     bn.add_argument("--port", type=int, default=0, help="0 = pick a free port")
-    bn.add_argument("--revision", help="model repo commit, 40 hex characters (required for vllm)")
+    bn.add_argument("--revision", help="model repo commit, 40 hex characters (required for vllm and sglang)")
     bn.add_argument("--max-model-len", type=int)
     bn.add_argument("--gpu-memory-utilization", type=float)
     bn.add_argument("--engine-arg", action="append", default=[],
@@ -286,12 +286,15 @@ async def _run(args: argparse.Namespace) -> list[str]:
 def _refuse_bad_bench_args(args: argparse.Namespace) -> None:
     """Every refusal happens before the engine starts or anything is written."""
     try:
-        check_extra_args(list(args.engine_arg))
+        check_extra_args(list(args.engine_arg), args.engine)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
-    if args.engine == "vllm" and not re.fullmatch(r"[0-9a-f]{40}", args.revision or ""):
-        raise SystemExit("a measured vLLM run pins the model: --revision must be the model repo's 40-character "
+    if args.engine in ("vllm", "sglang") and not re.fullmatch(r"[0-9a-f]{40}", args.revision or ""):
+        name = {"vllm": "vLLM", "sglang": "SGLang"}[args.engine]
+        raise SystemExit(f"a measured {name} run pins the model: --revision must be the model repo's 40-character "
                          f"commit sha, got {args.revision!r}")
+    if args.engine == "sglang" and (args.spec_decode != "off" or args.speculative_config is not None):
+        raise SystemExit("speculative decoding is not plumbed for SGLang (N4.1 OD-6 is open)")
     if bool(args.sweep) != bool(args.block):
         raise SystemExit("--sweep and --block go together: a sweep block names its plan and its id")
     if args.tp < 1:
@@ -339,6 +342,12 @@ def _refuse_unplanned_measured(args: argparse.Namespace) -> None:
     N3.1 prereg amendment, with exactly the block's settings (N3.1)."""
     from .sweep import PlanError, check_bench_against_block, load_plan, prereg_drift
 
+    if args.engine == "sglang":
+        unfilled = n41_prereg_unfilled(args.repo_root)
+        if unfilled:
+            raise SystemExit(f"refusing a measured SGLang run: the N4.1 prereg is not filled ({'; '.join(unfilled)})")
+        raise SystemExit("refusing a measured SGLang run: N4.1's sweep plan is not built yet (a measured SGLang run "
+                         "will run only as a planned block of it, after the owner's decisions)")
     features = [k for k, on in N31_FEATURES.items() if on(args)]
     if features and not args.sweep:
         raise SystemExit(f"refusing a measured run: {', '.join(features)} make this an N3.1 configuration, which runs "

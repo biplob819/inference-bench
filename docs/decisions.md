@@ -266,3 +266,17 @@ The owner writes these entries, in the owner's own words, once the evidence exis
 **Strongest argument against:** Sessions started before earlier ones land are checked against worst cases, not measured hours.
 **Why it loses:** The worst-case sum bounds the real use, and Kaggle itself refuses a session past the quota; nothing measured depends on the order.
 
+## D-15: How N4.1 starts on the CPU before the owner's decisions (N4.1)
+
+**Date:** 2026-12-10 · **Decided by:** the builder (engineering calls within D-4 to D-9). The SGLang comparison's content (hardware, engine version, grid, attention backend, speculative decoding, spread and re-run rule, cells, comparisons, Kaggle hours, any paid L4) is the owner's: OD-1 to OD-12 in specs/N4.1-sglang-comparison/spec.md, all `OWNER TO SET`.
+**Context:** SGLang v1.0.0, read at its tag, allows sm75 at runtime but ships no sm75 code in its AOT kernel wheel, keeps AWQ on a dequantize path below sm80, and has had no non-Marlin GPTQ on CUDA since v0.5.20 (spec, "SGLang on a T4"). The PRD's fallback for an engine a T4 cannot run is a rented L4, which is paid.
+**Decision:**
+1. **Draft outside the prereg.** Amendment 3 is drafted in docs/prereg-n41-draft.md, every slot `OWNER TO SET` (as D-9.7). docs/prereg.md is unchanged, so its sha256 pinned by tag v0.3.0 stays valid.
+2. **Refusal first.** `ibench bench --engine sglang` refuses every measured run while amendment 3 is missing or a slot is unfilled (`ibench.prereg.n41_prereg_unfilled`), and refuses anyway until N4.1's sweep plan exists. Speculative decoding on SGLang is refused until OD-6 is answered.
+3. **Explicit settings on the SGLang command** (L-9, L-14): `--dtype float16`, `--sampling-defaults openai`, `--attention-backend triton` (the recommendation of OD-5; a constant until the owner answers), `--disable-radix-cache` for prefix caching off, `--revision`, `--context-length`, `--mem-fraction-static`. Flags ibench sets are refused through `--engine-arg`. GPTQ maps to `gptq_marlin`, the only GPTQ path SGLang v1.0.0 has on CUDA; a T4 plan leaves it out.
+4. **Estimate from measurement.** N4.1's GPU hours come from N3.1's measured per-block minutes on the same T4s, with the engine factor and SGLang's setup time named as assumptions (`ibench.n41.ASSUMPTIONS`).
+5. **No paid time is planned.** The L4 fallback is OD-12, stated and not sized in money.
+**Strongest argument against:** Fixing the attention backend in the command before the owner answers OD-5 builds the recommendation into the code.
+**Why it loses:** No measured run can happen before the owner answers, and an explicit backend is what L-9 asks for; if the owner picks another, the constant becomes a recorded setting before the plan is built.
+**Reopen if:** The owner answers OD-5 other than (a), or OD-2's start check shows triton attention does not start on the T4.
+

@@ -4,6 +4,9 @@ N3.1 adds a second guard for sweep runs: docs/prereg.md must hold amendment 2 (t
 slots filled. Until the owner answered (2026-12-09, D-10) the amendment lived in a draft with each slot OWNER TO SET,
 so docs/prereg.md stayed filled for every other node. `ibench bench --sweep` also refuses unless each slot is
 exactly what the sweep plan's decisions say (ibench.sweep.prereg_slots).
+
+N4.1 adds amendment 3 (the SGLang comparison) the same way: drafted in docs/prereg-n41-draft.md with every slot OWNER
+TO SET, and appended to docs/prereg.md only from the owner's answers. Every measured SGLang run is refused until it is.
 """
 from __future__ import annotations
 
@@ -31,12 +34,21 @@ def prereg_unfilled(repo_root: Path) -> list[str]:
     return PLACEHOLDER.findall(text)
 
 
-def amendment_slots(text: str) -> dict[str, str] | None:
-    """The `- **Label**: value` lines of amendment 2 in a prereg text; None when the amendment is absent."""
-    start = text.find(N31_AMENDMENT + "\n")
+N41_AMENDMENT = "## Amendment 3: the N4.1 SGLang comparison"
+# Every slot amendment 3 must fill, with the owner decision it records (specs/N4.1-sglang-comparison/spec.md).
+N41_SLOTS = {"Hardware": "OD-1", "Engine version": "OD-3", "Models": "OD-4", "Precisions": "OD-4",
+             "Attention backend": "OD-5", "Speculative decoding": "OD-6", "Spread rule": "OD-7", "Re-run rule": "OD-8",
+             "Concurrency levels": "OD-9", "Repeats": "OD-9", "Workload cells": "OD-9",
+             "Tensor parallel comparison": "OD-10", "Prefix caching comparison": "OD-10", "Kaggle hours": "OD-11"}
+N41_DRAFT = "docs/prereg-n41-draft.md"
+
+
+def amendment_slots(text: str, heading: str = N31_AMENDMENT) -> dict[str, str] | None:
+    """The `- **Label**: value` lines of one amendment (default: amendment 2) in a prereg text; None when absent."""
+    start = text.find(heading + "\n")
     if start < 0:
         return None
-    body = text[start + len(N31_AMENDMENT):]
+    body = text[start + len(heading):]
     end = body.find("\n## ")
     body = body if end < 0 else body[:end]
     return {m.group(1): m.group(2).strip() for m in re.finditer(r"^- \*\*([^*\n]+)\*\*: (.*)$", body, re.MULTILINE)}
@@ -58,4 +70,22 @@ def n31_prereg_unfilled(repo_root: Path) -> list[str]:
             out.append(f"amendment 2 has no '{label}' slot ({od})")
         elif not value:              # a placeholder in a slot is already refused by the base guard above
             out.append(f"amendment 2 slot '{label}' ({od}) is empty")
+    return out
+
+
+def n41_prereg_unfilled(repo_root: Path) -> list[str]:
+    """Why a measured N4.1 (SGLang) run is refused: the base prereg guard, then amendment 3 and each of its slots."""
+    base = prereg_unfilled(repo_root)
+    if base:
+        return base
+    slots = amendment_slots((repo_root / "docs" / "prereg.md").read_text(encoding="utf-8"), N41_AMENDMENT)
+    if slots is None:
+        return [f"docs/prereg.md has no '{N41_AMENDMENT[3:]}' (the draft is {N41_DRAFT}; the owner fills it)"]
+    out = []
+    for label, od in N41_SLOTS.items():
+        value = slots.get(label)
+        if value is None:
+            out.append(f"amendment 3 has no '{label}' slot ({od})")
+        elif not value:
+            out.append(f"amendment 3 slot '{label}' ({od}) is empty")
     return out

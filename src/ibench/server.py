@@ -1,4 +1,4 @@
-"""Start and stop an inference engine (vLLM, SGLang later, or the mock) as a subprocess with health checks."""
+"""Start and stop an inference engine (vLLM, SGLang or the mock) as a subprocess with health checks."""
 from __future__ import annotations
 
 import importlib.metadata
@@ -45,19 +45,43 @@ RESERVED_ENGINE_ARGS = ("--model", "--served-model-name", "--host", "--port", "-
                         "--speculative-config")
 PREFIX_CACHE_FLAGS = ("--enable-prefix-caching", "--no-enable-prefix-caching")
 
+# N4.1: SGLang v1.0.0 (spec, "SGLang on a T4"). fp16 and quantised weights in float16 (sm75 has no bf16). AWQ uses
+# SGLang's `awq` (Marlin AWQ needs sm80, so a T4 gets the dequantize path); GPTQ has only `gptq_marlin` on CUDA since
+# v0.5.20 (#32114), which needs sm80: on a T4 the N4.1 plan leaves GPTQ out (ibench.n41.SGLANG_T4_UNSUPPORTED).
+SGLANG_PRECISION_ARGS = {
+    "fp16": ["--dtype", "float16"],
+    "awq-int4": ["--quantization", "awq", "--dtype", "float16"],
+    "gptq-int4": ["--quantization", "gptq_marlin", "--dtype", "float16"],
+    "gptq-int8": ["--quantization", "gptq_marlin", "--dtype", "float16"],
+}
+# SGLang's default attention backend is FlashInfer where available; vLLM 0.34 floors FlashInfer at sm80 ("broken on
+# SM75") and SGLang's install guide names triton as the fallback on sm75. ibench passes it explicitly (N4.1 OD-5).
+SGLANG_ATTENTION_BACKEND = "triton"
+# SGLang's radix (prefix) cache is on by default and has only a flag to turn it off; "on" is recorded as this.
+SGLANG_RADIX_ON = "(sglang radix cache on: default, no flag)"
+SGLANG_RESERVED_ENGINE_ARGS = ("--model-path", "--model", "--served-model-name", "--host", "--port", "--tp-size",
+                               "--tp", "--tensor-parallel-size", "--dtype", "--quantization", "--disable-radix-cache",
+                               "--sampling-defaults", "--attention-backend", "--prefill-attention-backend",
+                               "--decode-attention-backend", "--revision", "--context-length", "--mem-fraction-static",
+                               "--speculative-algorithm", "--speculative-draft-model-path", "--speculative-num-steps",
+                               "--speculative-num-draft-tokens", "--speculative-eagle-topk")
 
-def check_extra_args(args: list[str]) -> None:
+
+def check_extra_args(args: list[str], engine: str = "vllm") -> None:
     """Refuse any extra engine argument that sets a flag ibench sets and records itself."""
+    reserved = SGLANG_RESERVED_ENGINE_ARGS if engine == "sglang" else RESERVED_ENGINE_ARGS
     for arg in args:
         name = arg.split("=", 1)[0]
         name = "--" + name[2:].replace("_", "-") if name.startswith("--") else name
-        if name in RESERVED_ENGINE_ARGS:
+        if name in reserved:
             raise ValueError(f"--engine-arg {arg!r}: {name} is a flag ibench sets itself and records in run.json; "
                              "use the bench flag instead")
 
 
 def prefix_cache_flag(command: list[str]) -> str | None:
-    """The prefix-cache flag actually on the engine command line, if any."""
+    """The prefix-cache flag actually on the engine command line, if any. SGLang's cache is on unless disabled."""
+    if "sglang.launch_server" in command:
+        return "--disable-radix-cache" if "--disable-radix-cache" in command else SGLANG_RADIX_ON
     found = [a for a in command if a in PREFIX_CACHE_FLAGS]
     return found[-1] if found else None
 
@@ -91,6 +115,8 @@ class EngineSpec:
         return canonical_json(self.speculative_config) if self.speculative_config is not None else None
 
     def recorded_generation_config(self) -> str | None:
+        if self.engine == "sglang":
+            return "sglang:sampling-defaults=openai"      # never the model's generation_config.json (L-14)
         return self.generation_config if self.engine == "vllm" else None
 
 
@@ -121,6 +147,8 @@ def engine_command(spec: EngineSpec, mock_config: MockConfig | None = None) -> l
             cmd += ["--speculative-config", spec.speculative_json()]
         check_extra_args(list(spec.extra_args))
         return cmd + list(spec.extra_args)
+    if spec.engine == "sglang":
+        return _sglang_command(spec)
     if spec.engine == "mock":
         cfg = asdict(mock_config or MockConfig())
         cfg.update(host=spec.host, port=spec.port, model=spec.model)
@@ -128,13 +156,38 @@ def engine_command(spec: EngineSpec, mock_config: MockConfig | None = None) -> l
     raise ValueError(f"no command for engine {spec.engine!r}; pass command= explicitly")
 
 
+def _sglang_command(spec: EngineSpec) -> list[str]:
+    """SGLang v1.0.0's launch command, every setting ibench records explicit (N4.1)."""
+    if spec.precision not in SGLANG_PRECISION_ARGS:
+        raise ValueError(f"precision {spec.precision!r} not supported on the sglang path "
+                         f"({sorted(SGLANG_PRECISION_ARGS)})")
+    if spec.speculative_config is not None:
+        raise ValueError("speculative decoding is not plumbed for SGLang (N4.1 OD-6 is open)")
+    if not spec.revision:
+        raise ValueError("the sglang path pins the model: give the model repo's commit as revision")
+    cmd = [sys.executable, "-m", "sglang.launch_server", "--model-path", spec.model, "--served-model-name", spec.model,
+           "--host", spec.host, "--port", str(spec.port), "--tp-size", str(spec.tp_size),
+           *SGLANG_PRECISION_ARGS[spec.precision],
+           # SGLang's default "model" takes sampling defaults from the model's generation_config.json (L-14).
+           "--sampling-defaults", "openai", "--attention-backend", SGLANG_ATTENTION_BACKEND]
+    if not spec.prefix_cache:
+        cmd.append("--disable-radix-cache")        # on by default: "off" must be explicit (L-9)
+    cmd += ["--revision", spec.revision]
+    if spec.max_model_len is not None:
+        cmd += ["--context-length", str(spec.max_model_len)]
+    if spec.gpu_memory_utilization is not None:
+        cmd += ["--mem-fraction-static", f"{spec.gpu_memory_utilization:g}"]
+    check_extra_args(list(spec.extra_args), "sglang")
+    return cmd + list(spec.extra_args)
+
+
 def engine_version(engine: str) -> str:
     if engine == "mock":
         return __version__
-    if engine == "vllm":
-        # The installed distribution's version, read without importing vllm (the engine runs in this interpreter).
+    if engine in ("vllm", "sglang"):
+        # The installed distribution's version, read without importing the engine (it runs in this interpreter).
         try:
-            return importlib.metadata.version("vllm")
+            return importlib.metadata.version(engine)
         except importlib.metadata.PackageNotFoundError:
             return "unknown"
     return "unknown"
