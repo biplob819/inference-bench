@@ -1,0 +1,345 @@
+"""N4.1 OD-2 (D-16): the SGLang start check. Six engine starts on Kaggle's 2x T4, each recording start or no start, a
+few untimed requests and the engine log; a start check, not a scored run, so no timing is taken or written and no
+bench, build, spread or land step runs. The notebook is rendered from ibench.n41_check and committed; its cells run
+here on the CPU with the steps stubbed, and `ibench start-check` runs against the mock engine and stand-ins that
+exit or never get healthy."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import shlex
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from ibench import __version__, cli, n41_check, n41_check_notebook, server
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ses = _load("n31_session", HERE / "n31_session.py")
+@pytest.fixture(autouse=True)
+def _keep_env(monkeypatch):
+    """The first cell sets CUDA_VISIBLE_DEVICES, CUDA_DEVICE_ORDER and HF_HOME; undo it after each test."""
+    for key in ("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "HF_HOME"):
+        monkeypatch.setenv(key, os.environ.get(key, "unset-by-test"))
+
+
+TIMING = re.compile(r"(_ms|_s$|^t_|time|latency|ttft|itl|tpot|tokens_per_s|wall|elapsed|duration|hours|_at$|minutes|_min$)")
+
+
+def _keys(obj, out=None):
+    out = set() if out is None else out
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.add(k)
+            _keys(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _keys(v, out)
+    return out
+
+
+# ---------------------------------------------------------------- the six starts (OD-2 a, as the owner accepted it)
+
+def test_the_six_starts_are_the_ones_od2_names():
+    man = n41_check.manifest()
+    got = {s["id"]: (s["model"], s["precision"], s["tp"], s["radix"], s["speculative"]) for s in man["starts"]}
+    assert got == {
+        "small-fp16-tp1": ("Qwen/Qwen2.5-0.5B-Instruct", "fp16", 1, False, None),
+        "small-awq-int4-tp1": ("Qwen/Qwen2.5-0.5B-Instruct-AWQ", "awq-int4", 1, False, None),
+        "small-fp16-tp2": ("Qwen/Qwen2.5-0.5B-Instruct", "fp16", 2, False, None),
+        "small-fp16-tp1-radix-on": ("Qwen/Qwen2.5-0.5B-Instruct", "fp16", 1, True, None),
+        "mid-fp16-tp1-ngram": ("Qwen/Qwen2.5-1.5B-Instruct", "fp16", 1, False, "NGRAM"),
+        "mid-fp16-tp1-standalone": ("Qwen/Qwen2.5-1.5B-Instruct", "fp16", 1, False, "STANDALONE"),
+    }
+    assert all(s["precision"] not in ("gptq-int4", "gptq-int8") for s in man["starts"])     # OD-1 a: no GPTQ
+    assert (man["sglang"], man["tag"], man["label"]) == ("sglang==1.0.0", "v0.4.0", "start check, not scored")
+    assert man["tag"] == f"v{__version__}"                       # the tag the notebook clones carries this version
+
+
+def test_each_start_uses_the_n31_checkpoint_at_its_pinned_revision():
+    from ibench import sweep
+    plan = sweep.load_plan("n31")
+    dec = plan.decisions(proposal=False)
+    for s in n41_check.manifest()["starts"]:
+        model = plan.models[dec["models"][s["role"]]]
+        assert (s["model"], s["revision"]) == model.repo(s["precision"]), s["id"]
+        assert re.fullmatch(r"[0-9a-f]{40}", s["revision"])
+    sa = next(s for s in n41_check.manifest()["starts"] if s["id"] == "mid-fp16-tp1-standalone")
+    small = plan.models[dec["models"]["small"]]
+    assert (sa["draft_model"], sa["draft_revision"]) == (small.id, small.revision)
+
+
+def test_every_command_is_the_n41_launch_command_with_every_setting_explicit():
+    for s in n41_check.STARTS:
+        cmd = n41_check.command(s.id, port=31000)
+        joined = " ".join(cmd)
+        assert cmd[1:3] == ["-m", "sglang.launch_server"], s.id
+        for flag, value in (("--attention-backend", "triton"), ("--sampling-defaults", "openai"),
+                            ("--tp-size", str(s.tp)), ("--dtype", "float16"), ("--context-length", "4096"),
+                            ("--mem-fraction-static", "0.85"), ("--port", "31000")):
+            assert cmd[cmd.index(flag) + 1] == value, (s.id, flag)
+        assert ("--disable-radix-cache" in cmd) is (not s.radix), s.id
+        assert ("--quantization awq" in joined) is (s.precision == "awq-int4"), s.id
+        assert "gptq" not in joined and "flashinfer" not in joined
+        assert cmd[cmd.index("--revision") + 1] == next(m["revision"] for m in n41_check.manifest()["starts"]
+                                                        if m["id"] == s.id)
+
+
+def test_the_speculative_starts_name_their_algorithm_and_only_they_do():
+    ngram = n41_check.command("mid-fp16-tp1-ngram", port=1)
+    assert ngram[ngram.index("--speculative-algorithm") + 1] == "NGRAM"
+    assert "--speculative-draft-model-path" not in ngram
+    sa = n41_check.command("mid-fp16-tp1-standalone", port=1)
+    m = next(s for s in n41_check.manifest()["starts"] if s["id"] == "mid-fp16-tp1-standalone")
+    assert sa[sa.index("--speculative-algorithm") + 1] == "STANDALONE"
+    assert sa[sa.index("--speculative-draft-model-path") + 1] == m["draft_model"]
+    assert sa[sa.index("--speculative-draft-model-revision") + 1] == m["draft_revision"]
+    for s in n41_check.STARTS:
+        if s.speculative is None:
+            assert not any(a.startswith("--speculative") for a in n41_check.command(s.id, port=1)), s.id
+
+
+def test_measured_sglang_runs_are_still_refused_and_amendment_3_is_still_a_draft(tmp_path):
+    """The start check adds no way to a scored SGLang run (D-15.2, D-16.4)."""
+    with pytest.raises(SystemExit, match="refusing a measured SGLang run: the N4.1 prereg is not filled"):
+        cli.main(["bench", "--engine", "sglang", "--model", "Qwen/Qwen2.5-0.5B-Instruct", "--revision", "a" * 40,
+                  "--cell", "short", "--results", str(tmp_path / "r"), "--repo-root", str(ROOT)])
+    assert not (tmp_path / "r").exists()
+    assert "OWNER TO SET" in (ROOT / "docs" / "prereg-n41-draft.md").read_text()
+    assert "Amendment 3" not in (ROOT / "docs" / "prereg.md").read_text()
+
+
+# ---------------------------------------------------------------- one start, on the CPU
+
+def _mock_cmd(port, model="Qwen/Qwen2.5-0.5B-Instruct"):
+    return [sys.executable, "-m", "ibench.mock_server", "--config-json",
+            json.dumps({"host": "127.0.0.1", "port": port, "model": model})]
+
+
+def test_a_start_that_comes_up_records_its_requests_and_no_timing(tmp_path):
+    port = server._free_port("127.0.0.1")
+    rec = n41_check.run_start("small-fp16-tp1", tmp_path, cmd=_mock_cmd(port), port=port, health_timeout_s=60)
+    folder = tmp_path / "small-fp16-tp1"
+    assert json.loads((folder / "start.json").read_text()) == rec
+    assert rec["started"] is True and rec["requests_ok"] == n41_check.REQUESTS == len(rec["requests"])
+    assert all(r["status"] == 200 and r["text"] for r in rec["requests"])
+    assert rec["label"] == "start check, not scored" and rec["engine_command"] == _mock_cmd(port)
+    assert not {k for k in _keys(rec) if TIMING.search(k)}, "a start record carries no timing"
+    assert (folder / "engine.log").is_file()
+    assert json.loads((folder / "logs" / "engine.json").read_text())["engine_stopped"] is True
+    assert rec["engine_alive_before_stop"] is True and rec["engine_exit_code"] is not None
+    assert sorted(p.name for p in folder.rglob("*") if p.is_file()) == ["engine.json", "engine.log", "start.json"]
+
+
+def test_an_engine_that_exits_is_recorded_as_not_started_with_its_log(tmp_path):
+    cmd = [sys.executable, "-c", "import sys; print('no kernel image is available for sm_75'); sys.exit(3)"]
+    rec = n41_check.run_start("small-awq-int4-tp1", tmp_path, cmd=cmd, port=server._free_port("127.0.0.1"),
+                              health_timeout_s=30)
+    assert rec["started"] is False and rec["requests"] == [] and rec["requests_ok"] == 0
+    assert rec["engine_exit_code"] == 3 and "no kernel image is available for sm_75" in rec["start_error"]
+    assert "sm_75" in (tmp_path / "small-awq-int4-tp1" / "engine.log").read_text()
+
+
+def test_an_engine_never_healthy_is_stopped_at_its_health_timeout(tmp_path):
+    cmd = [sys.executable, "-c", "import time; time.sleep(120)"]
+    rec = n41_check.run_start("small-fp16-tp2", tmp_path, cmd=cmd, port=server._free_port("127.0.0.1"),
+                              health_timeout_s=1)
+    assert rec["started"] is False and "not healthy after 1 s" in rec["start_error"]
+    assert rec["engine_exit_code"] is not None                                  # stopped, not orphaned
+    assert json.loads((tmp_path / "small-fp16-tp2" / "logs" / "engine.json").read_text())["engine_stopped"] is True
+
+
+def test_a_failed_request_is_recorded_not_raised(tmp_path):
+    cmd = [sys.executable, "-c", (
+        "import http.server, sys\n"
+        "class H(http.server.BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        self.send_response(200); self.send_header('Content-Length', '2'); self.end_headers()\n"
+        "        self.wfile.write(b'{}')\n"
+        "    def do_POST(self):\n"
+        "        self.rfile.read(int(self.headers['Content-Length']))\n"
+        "        body = b'CUDA error: illegal memory access'\n"
+        "        self.send_response(500); self.send_header('Content-Length', str(len(body))); self.end_headers()\n"
+        "        self.wfile.write(body)\n"
+        "    def log_message(self, *a): pass\n"
+        "http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n")]
+    port = server._free_port("127.0.0.1")
+    rec = n41_check.run_start("mid-fp16-tp1-ngram", tmp_path, cmd=[*cmd, str(port)], port=port, health_timeout_s=30)
+    assert rec["started"] is True and rec["requests_ok"] == 0
+    assert all(r["status"] == 500 and not r["ok"] and "illegal memory access" in r["error"] for r in rec["requests"])
+
+
+def test_an_unknown_start_and_a_second_check_of_one_start_are_refused(tmp_path):
+    with pytest.raises(ValueError, match="not one of the start check's starts"):
+        n41_check.run_start("small-gptq-int4-tp1", tmp_path)
+    (tmp_path / "small-fp16-tp1").mkdir()
+    with pytest.raises(ValueError, match="each start is checked once"):
+        n41_check.run_start("small-fp16-tp1", tmp_path)
+    with pytest.raises(SystemExit, match="not one of the start check's starts"):
+        cli.main(["start-check", "--start", "nope", "--results", str(tmp_path)])
+
+
+def test_the_cli_runs_one_start_and_exits_zero_when_the_engine_does_not_start(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(n41_check, "command", lambda sid, port, host="127.0.0.1": [sys.executable, "-c", "raise SystemExit(4)"])
+    monkeypatch.setattr(n41_check, "HEALTH_TIMEOUT_S", 20)
+    assert cli.main(["start-check", "--start", "small-fp16-tp1", "--results", str(tmp_path)]) == 0
+    rec = json.loads((tmp_path / "small-fp16-tp1" / "start.json").read_text())
+    assert rec["started"] is False and rec["engine_exit_code"] == 4
+    assert "small-fp16-tp1: did not start" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the notebook
+
+def _cells():
+    return ses.cells((ROOT / n41_check_notebook.NOTEBOOK).read_text())
+
+
+def test_the_committed_notebook_and_manifest_are_exactly_what_the_check_renders():
+    for rel, text in n41_check_notebook.files().items():
+        assert (ROOT / rel).read_text() == text, rel
+    assert sorted(p.name for p in (ROOT / n41_check_notebook.NOTEBOOK_DIR).iterdir()) == [
+        "n41_start_check.ipynb", "n41_start_check.manifest.json"]
+
+
+def test_the_check_command_passes_on_the_committed_notebook_and_fails_on_drift(tmp_path, capsys):
+    assert cli.main(["n41", "notebook", "--check", "--repo-root", str(ROOT)]) == 0
+    assert cli.main(["n41", "notebook", "--repo-root", str(tmp_path)]) == 0           # writes into a fresh root
+    nb = tmp_path / n41_check_notebook.NOTEBOOK
+    assert nb.read_text() == (ROOT / n41_check_notebook.NOTEBOOK).read_text()
+    nb.write_text(nb.read_text().replace("v0.4.0", "v0.4.1"))
+    (tmp_path / n41_check_notebook.NOTEBOOK_DIR / "stray.ipynb").write_text("{}")
+    capsys.readouterr()
+    assert cli.main(["n41", "notebook", "--check", "--repo-root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "n41_start_check.ipynb differs" in out and "stray.ipynb is not" in out
+
+
+def test_the_notebook_pins_the_tag_sglang_and_ibench_version_and_clones_outside_the_saved_folder():
+    cs = _cells()
+    ns: dict = {}
+    exec(cs[0], ns)                                                   # noqa: S102 - our own rendered notebook
+    assert (ns["TAG"], ns["IBENCH_VERSION"], ns["SGLANG_SPEC"]) == ("v0.4.0", __version__, "sglang==1.0.0")
+    assert (ns["REPO"], ns["VENV"], ns["HF_HOME"], ns["WORK"]) == ("/tmp/ibclone", "/tmp/ibvenv", "/tmp/hf",
+                                                                 "/kaggle/working")
+    setup = ses.cell(cs, 'measured("setup"')
+    assert "git clone -q --depth 1 --branch {TAG}" in setup and "rm -rf results && mkdir results" in setup
+    assert '"{SGLANG_SPEC}" -e {REPO}' in setup and "ibench.__version__ == '{IBENCH_VERSION}'" in setup
+    assert setup.index("git clone") < setup.index("rm -rf results") < setup.index("uv pip install")
+
+
+def test_the_notebook_never_runs_a_scored_step():
+    """A start check, not a scored run: no bench, build, spread or land, and no prereg pin, which only a measured run
+    needs; the intro says so."""
+    text = (ROOT / n41_check_notebook.NOTEBOOK).read_text()
+    for step in ("ibench bench", "ibench build", "ibench spread", "ibench land", "land-sweep", "PREREG_SHA256"):
+        assert step not in text, step
+    intro = "".join(json.loads(text)["cells"][0]["source"])
+    assert "A start check, not a scored run" in intro and "No timing is taken or published" in intro
+
+
+def test_each_start_runs_ibench_start_check_on_the_gpus_its_tp_size_says():
+    cs = _cells()
+    ns: dict = {}
+    exec(cs[0], ns)                                                   # noqa: S102
+    steps = []
+    ns.update(run=lambda step, cmd, cwd=None: steps.append((step, cmd)), REPO="/nonexistent", HF_HOME="/nonexistent")
+    exec(ses.cell(cs, 'for i, s in enumerate(MANIFEST["starts"])'), ns)  # noqa: S102
+    starts = [(st, c) for st, c in steps if st.startswith("start:")]
+    assert [st[6:] for st, _ in starts] == [s.id for s in n41_check.STARTS]
+    for (st, c), s in zip(starts, n41_check.STARTS, strict=True):
+        words = shlex.split(c)
+        assert words[0] == f"CUDA_VISIBLE_DEVICES={','.join(str(i) for i in range(s.tp))}", st
+        assert words[1:] == ["/tmp/ibvenv/bin/ibench", "start-check", "--start", s.id, "--results",
+                             n41_check.RESULTS], st
+    fetched = [st for st, _ in steps if st.startswith("fetch:")]
+    assert fetched == ["fetch:small-fp16-tp1", "fetch:small-awq-int4-tp1", "fetch:mid-fp16-tp1-ngram"]
+    assert all(steps.index(next(x for x in steps if x[0] == f)) < steps.index(next(x for x in steps if x[0] ==
+               "start:" + f[6:])) for f in fetched)
+
+
+def test_a_failed_start_step_is_recorded_and_the_next_start_still_runs(tmp_path):
+    cs = _cells()
+    ns = ses.namespace(cs, tmp_path)
+    ran = []
+
+    def run(step, cmd, cwd=None):
+        ran.append(step)
+        if step == "start:small-awq-int4-tp1":
+            raise RuntimeError("step start:small-awq-int4-tp1 failed (exit 1)")
+
+    ns["run"] = run
+    exec(ses.cell(cs, 'for i, s in enumerate(MANIFEST["starts"])'), ns)  # noqa: S102
+    assert "start:mid-fp16-tp1-standalone" in ran
+    assert ns["STARTS"]["small-awq-int4-tp1"]["failed_step"] == "start:small-awq-int4-tp1"
+    assert all(v["failed_step"] is None for k, v in ns["STARTS"].items() if k != "small-awq-int4-tp1")
+
+
+def test_a_start_that_cannot_finish_inside_the_session_limit_is_skipped_and_recorded(tmp_path):
+    cs = _cells()
+    ns = ses.namespace(cs, tmp_path)
+    ran = []
+    ns.update(run=lambda step, cmd, cwd=None: ran.append(step), T0=ns["T0"] - ns["SESSION_MAX_S"] + 25 * 60)
+    exec(ses.cell(cs, 'for i, s in enumerate(MANIFEST["starts"])'), ns)  # noqa: S102
+    assert ran == []                                  # 25 min left less the 10 min reserve: no start's budget fits
+    assert all("not enough session time left" in v["skipped"] for v in ns["STARTS"].values())
+
+
+def test_a_failed_setup_skips_every_start_and_still_writes_the_record_and_only_the_zip(tmp_path, capsys):
+    cs = _cells()
+    ns = ses.namespace(cs, tmp_path)
+    ns["FAILED"] = {"step": "setup", "error": "step setup failed (exit 1)", "tail": ["uv: resolution failed"]}
+    for needle in ('for i, s in enumerate(MANIFEST["starts"])', "def _start_record", 'ZIP = f"{WORK}/'):
+        exec(ses.cell(cs, needle), ns)                # noqa: S102
+    rec = json.loads((Path(ns["REPO"]) / n41_check.RESULTS / "session.json").read_text())
+    assert rec["failed_step"] == "setup" and rec["label"] == "start check, not scored"
+    assert all(v["skipped"] == "session step setup failed" for v in rec["starts"].values())
+    assert ses.saved_output(ns) == [n41_check_notebook.ZIP_NAME]
+    with zipfile.ZipFile(Path(ns["WORK"]) / n41_check_notebook.ZIP_NAME) as z:
+        assert "results/n41-start-check/session.json" in z.namelist()
+    assert "!! FAILED step setup" in capsys.readouterr().out
+
+
+def test_the_session_record_carries_each_starts_answer_and_no_timing_but_step_minutes(tmp_path):
+    cs = _cells()
+    ns = ses.namespace(cs, tmp_path)
+    out = Path(ns["REPO"]) / n41_check.RESULTS
+    for s in n41_check.STARTS:
+        (out / s.id).mkdir(parents=True)
+        (out / s.id / "start.json").write_text(json.dumps({"started": s.id != "mid-fp16-tp1-ngram", "requests_ok": 3,
+                                                           "requests": [{}, {}, {}], "engine_exit_code": 0}))
+    ns["run"] = lambda step, cmd, cwd=None: ns["STEPS"].__setitem__(step, 1.0) or ns["EXIT"].__setitem__(step, 0)
+    for needle in ('for i, s in enumerate(MANIFEST["starts"])', "def _start_record"):
+        exec(ses.cell(cs, needle), ns)                # noqa: S102
+    rec = json.loads((out / "session.json").read_text())
+    assert {k: v["started"] for k, v in rec["starts"].items()} == {s.id: s.id != "mid-fp16-tp1-ngram"
+                                                                   for s in n41_check.STARTS}
+    assert set(rec["diagnostics"]) == {"nvidia_smi", "nvcc", "cuda_dirs", "nvidia_smi_topo", "dev_shm"}
+    timing = {k for k in _keys({k: v for k, v in rec.items() if k not in ("steps_min", "starts")}) if TIMING.search(k)}
+    assert timing == {"session_hours", "started_at", "finished_at"}       # compute accounting only (compute log)
+    assert all(set(v["minutes"]) <= {"fetch", "start"} for v in rec["starts"].values())
+
+
+def test_the_worst_case_is_every_budget_and_fits_kaggles_session_limit():
+    man = n41_check.manifest()
+    b = man["budget_min"]
+    minutes = b["setup_min"] + b["session_min"] + b["package_min"] + sum(
+        s["fetch_budget_min"] + b["start_min"] for s in man["starts"])
+    assert n41_check.worst_case_h() == round(minutes / 60, 2) == 2.88
+    assert n41_check.worst_case_h() < man["session_max_h"]
+    assert n41_check.HEALTH_TIMEOUT_S / 60 < b["start_min"]           # the health wait fits inside the start budget
+    intro = "".join(json.loads((ROOT / n41_check_notebook.NOTEBOOK).read_text())["cells"][0]["source"])
+    assert "Worst case: 2.88 GPU hours" in intro

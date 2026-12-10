@@ -1,5 +1,9 @@
 # DRAFT, not the prereg: amendment 3 for N4.1, every slot OWNER TO SET
 
+The owner answered OD-1 to OD-12 on 2026-12-10 ("Accept all (Recommended)", D-16). As OD-2 says, the slots below are
+written from those answers and the start check's result after the check lands (notebooks/kaggle/n41/); until then
+this stays a draft and every measured SGLang run is refused.
+
 This draft lives outside docs/prereg.md, so the prereg that N2.1 and N3.1 ran under, and its sha256 pinned by tag
 v0.3.0, stay as they are. Once the owner answers OD-1 to OD-12 (specs/N4.1-sglang-comparison/spec.md), the builder
 writes the section below into docs/prereg.md from the N4.1 plan, slot by slot, commits it before any N4.1 measured

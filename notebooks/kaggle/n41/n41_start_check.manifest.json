@@ -1,0 +1,178 @@
+{
+  "budget_min": {
+    "package_min": 5,
+    "session_min": 2,
+    "setup_min": 30,
+    "start_min": 20
+  },
+  "check": "n41-start-check",
+  "health_timeout_s": 900,
+  "label": "start check, not scored",
+  "max_tokens": 16,
+  "requests_per_start": 3,
+  "session_max_h": 9.0,
+  "sglang": "sglang==1.0.0",
+  "sglang_commit": "168f85b3a1d85935da845cef2dd7fdd777329db1",
+  "starts": [
+    {
+      "argv": [
+        "--start",
+        "small-fp16-tp1",
+        "--results",
+        "results/n41-start-check"
+      ],
+      "cuda_visible_devices": "0",
+      "draft_model": null,
+      "draft_revision": null,
+      "draft_weights_gb": null,
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-0.5B-Instruct",
+          "7ae557604adf67be50417f59c2c2f167def9a775"
+        ]
+      ],
+      "fetch_budget_min": 5,
+      "id": "small-fp16-tp1",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "precision": "fp16",
+      "radix": false,
+      "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+      "role": "small",
+      "speculative": null,
+      "tp": 1,
+      "weights_gb": 0.988,
+      "what": "0.5B fp16"
+    },
+    {
+      "argv": [
+        "--start",
+        "small-awq-int4-tp1",
+        "--results",
+        "results/n41-start-check"
+      ],
+      "cuda_visible_devices": "0",
+      "draft_model": null,
+      "draft_revision": null,
+      "draft_weights_gb": null,
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
+          "db09cd27ead7fee40cdee309693cf83601b9c899"
+        ]
+      ],
+      "fetch_budget_min": 4,
+      "id": "small-awq-int4-tp1",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
+      "precision": "awq-int4",
+      "radix": false,
+      "revision": "db09cd27ead7fee40cdee309693cf83601b9c899",
+      "role": "small",
+      "speculative": null,
+      "tp": 1,
+      "weights_gb": 0.37,
+      "what": "0.5B AWQ int4 (SGLang's awq: dequantize path)"
+    },
+    {
+      "argv": [
+        "--start",
+        "small-fp16-tp2",
+        "--results",
+        "results/n41-start-check"
+      ],
+      "cuda_visible_devices": "0,1",
+      "draft_model": null,
+      "draft_revision": null,
+      "draft_weights_gb": null,
+      "fetch": [],
+      "fetch_budget_min": 0,
+      "id": "small-fp16-tp2",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "precision": "fp16",
+      "radix": false,
+      "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+      "role": "small",
+      "speculative": null,
+      "tp": 2,
+      "weights_gb": 0.988,
+      "what": "0.5B fp16 at TP 2 (both T4s)"
+    },
+    {
+      "argv": [
+        "--start",
+        "small-fp16-tp1-radix-on",
+        "--results",
+        "results/n41-start-check"
+      ],
+      "cuda_visible_devices": "0",
+      "draft_model": null,
+      "draft_revision": null,
+      "draft_weights_gb": null,
+      "fetch": [],
+      "fetch_budget_min": 0,
+      "id": "small-fp16-tp1-radix-on",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "precision": "fp16",
+      "radix": true,
+      "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+      "role": "small",
+      "speculative": null,
+      "tp": 1,
+      "weights_gb": 0.988,
+      "what": "0.5B fp16 with the radix cache on"
+    },
+    {
+      "argv": [
+        "--start",
+        "mid-fp16-tp1-ngram",
+        "--results",
+        "results/n41-start-check"
+      ],
+      "cuda_visible_devices": "0",
+      "draft_model": null,
+      "draft_revision": null,
+      "draft_weights_gb": null,
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-1.5B-Instruct",
+          "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
+        ]
+      ],
+      "fetch_budget_min": 7,
+      "id": "mid-fp16-tp1-ngram",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "precision": "fp16",
+      "radix": false,
+      "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+      "role": "mid",
+      "speculative": "NGRAM",
+      "tp": 1,
+      "weights_gb": 3.088,
+      "what": "1.5B fp16 with NGRAM speculative decoding"
+    },
+    {
+      "argv": [
+        "--start",
+        "mid-fp16-tp1-standalone",
+        "--results",
+        "results/n41-start-check"
+      ],
+      "cuda_visible_devices": "0",
+      "draft_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "draft_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+      "draft_weights_gb": 0.988,
+      "fetch": [],
+      "fetch_budget_min": 0,
+      "id": "mid-fp16-tp1-standalone",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "precision": "fp16",
+      "radix": false,
+      "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+      "role": "mid",
+      "speculative": "STANDALONE",
+      "tp": 1,
+      "weights_gb": 3.088,
+      "what": "1.5B fp16 with STANDALONE speculative decoding, Qwen2.5-0.5B-Instruct fp16 drafting"
+    }
+  ],
+  "tag": "v0.4.0"
+}

@@ -106,8 +106,10 @@ release on 2026-12-10.
   machines; OD-9 c is the option that reruns vLLM beside SGLang.
 
 ## Owner decisions (all OWNER TO SET)
-Each is a slot in docs/prereg-n41-draft.md (amendment 3) or a process call. Recommendations come first in each
-option list as (a) unless marked.
+Answered 2026-12-10: "Accept all (Recommended)", every recommended option below (D-16, the owner's words and the
+orchestrator's reading). The slots in docs/prereg-n41-draft.md stay `OWNER TO SET` until the start check lands, as
+OD-2 says; they are then written from D-16 and what started. Each is a slot in docs/prereg-n41-draft.md (amendment 3)
+or a process call. Recommendations come first in each option list as (a) unless marked.
 
 - **OD-1 Hardware.** (a) Kaggle's 2x T4 (free), on the grid SGLang v1.0.0 can run on sm75: fp16 and AWQ, no GPTQ.
   The PRD's "same grid" then has holes, published as such. (b) A rented L4 (sm89) for the full grid, GPTQ Marlin

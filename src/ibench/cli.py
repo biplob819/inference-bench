@@ -192,6 +192,16 @@ def _parser() -> argparse.ArgumentParser:
     ls.add_argument("--tag", help="the tag the notebook cloned; default: the plan's tag")
     ls.add_argument("--sha", help="the commit the runs must report (40 hex); default: the tag's commit here")
 
+    sc = sub.add_parser("start-check", help="N4.1 OD-2: start SGLang once for one start-check start; untimed, not "
+                                            "scored (D-16)")
+    sc.add_argument("--start", required=True, help="one of ibench.n41_check.STARTS")
+    sc.add_argument("--results", type=Path, default=None, help="default: results/n41-start-check")
+
+    n4 = sub.add_parser("n41", help="N4.1: the start-check notebook (OD-2, D-16)")
+    n4.add_argument("action", choices=("notebook",))
+    n4.add_argument("--check", action="store_true", help="fail if the committed notebook differs; write nothing")
+    n4.add_argument("--repo-root", type=Path, default=Path("."))
+
     sp = sub.add_parser("spread", help="spread across repeats per configuration (D-4) → results/spread.json")
     sp.add_argument("--results", type=Path, default=Path("results"))
     sp.add_argument("--threshold-pct", type=float, required=True, help="the prereg spread threshold")
@@ -625,6 +635,50 @@ def _sweep(args: argparse.Namespace) -> int:
     return 0
 
 
+def _start_check(args: argparse.Namespace) -> int:
+    """One start of the N4.1 start check. Exits 0 whether or not the engine started: that is the check's answer, in
+    start.json. Exits non-zero only when the start cannot be checked (unknown start, already checked)."""
+    from . import n41_check
+
+    try:
+        rec = n41_check.run_start(args.start, args.results or Path(n41_check.RESULTS),
+                                  health_timeout_s=n41_check.HEALTH_TIMEOUT_S)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    if rec["started"]:
+        print(f"{rec['start']}: started, {rec['requests_ok']} of {len(rec['requests'])} requests ok "
+              f"(exit {rec['engine_exit_code']} after stop)")
+    else:
+        print(f"{rec['start']}: did not start (exit {rec['engine_exit_code']}): "
+              + (rec["start_error"] or "").splitlines()[0][:300])
+    return 0
+
+
+def _n41(args: argparse.Namespace) -> int:
+    from . import n41_check, n41_check_notebook
+
+    files = n41_check_notebook.files()
+    folder = args.repo_root / n41_check_notebook.NOTEBOOK_DIR
+    stale = sorted(p.name for p in folder.glob("*") if p.is_file()
+                   and p.relative_to(args.repo_root) not in files) if folder.is_dir() else []
+    differ = [rel.name for rel, text in files.items() if not (args.repo_root / rel).is_file()
+              or (args.repo_root / rel).read_text(encoding="utf-8") != text]
+    if args.check:
+        for what, names in (("differs from what ibench.n41_check renders", differ), ("is not the start check's", stale)):
+            for name in names:
+                print(f"{name} {what}")
+        print(f"start-check notebook matches (worst case {n41_check.worst_case_h():.2f} GPU hours)"
+              if not (differ or stale) else "re-render: ibench n41 notebook")
+        return 1 if differ or stale else 0
+    for name in stale:
+        (folder / name).unlink()
+    for rel, text in files.items():
+        (args.repo_root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (args.repo_root / rel).write_text(text, encoding="utf-8")
+    print(f"wrote {', '.join(str(r) for r in files)}; worst case {n41_check.worst_case_h():.2f} GPU hours")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.cmd == "mock":
@@ -657,6 +711,10 @@ def main(argv: list[str] | None = None) -> int:
                                     tag=args.tag, sha=args.sha)
         print(sweep_land.render(res))
         return 1 if res.problems else 0
+    if args.cmd == "start-check":
+        return _start_check(args)
+    if args.cmd == "n41":
+        return _n41(args)
     if args.cmd == "spread":
         report = spread_report(args.results, threshold_pct=args.threshold_pct,
                                expect_concurrency=args.expect_concurrency, min_repeats=args.min_repeats)
