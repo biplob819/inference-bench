@@ -33,7 +33,7 @@ ses = _load("n31_session", HERE / "n31_session.py")
 @pytest.fixture(autouse=True)
 def _keep_env(monkeypatch):
     """The first cell sets CUDA_VISIBLE_DEVICES, CUDA_DEVICE_ORDER and HF_HOME; undo it after each test."""
-    for key in ("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "HF_HOME"):
+    for key in ("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "HF_HOME", "LIBRARY_PATH", "FLASHINFER_EXTRA_LDFLAGS"):
         monkeypatch.setenv(key, os.environ.get(key, "unset-by-test"))
 
 
@@ -66,7 +66,7 @@ def test_the_six_starts_are_the_ones_od2_names():
         "mid-fp16-tp1-standalone": ("Qwen/Qwen2.5-1.5B-Instruct", "fp16", 1, False, "STANDALONE"),
     }
     assert all(s["precision"] not in ("gptq-int4", "gptq-int8") for s in man["starts"])     # OD-1 a: no GPTQ
-    assert (man["sglang"], man["tag"], man["label"]) == ("sglang==1.0.0", "v0.4.0", "start check, not scored")
+    assert (man["sglang"], man["tag"], man["label"]) == ("sglang==1.0.0", "v0.4.1", "start check, not scored")
     assert man["tag"] == f"v{__version__}"                       # the tag the notebook clones carries this version
 
 
@@ -220,7 +220,7 @@ def test_the_check_command_passes_on_the_committed_notebook_and_fails_on_drift(t
     assert cli.main(["n41", "notebook", "--repo-root", str(tmp_path)]) == 0           # writes into a fresh root
     nb = tmp_path / n41_check_notebook.NOTEBOOK
     assert nb.read_text() == (ROOT / n41_check_notebook.NOTEBOOK).read_text()
-    nb.write_text(nb.read_text().replace("v0.4.0", "v0.4.1"))
+    nb.write_text(nb.read_text().replace("v0.4.1", "v0.4.2"))
     (tmp_path / n41_check_notebook.NOTEBOOK_DIR / "stray.ipynb").write_text("{}")
     capsys.readouterr()
     assert cli.main(["n41", "notebook", "--check", "--repo-root", str(tmp_path)]) == 1
@@ -232,7 +232,7 @@ def test_the_notebook_pins_the_tag_sglang_and_ibench_version_and_clones_outside_
     cs = _cells()
     ns: dict = {}
     exec(cs[0], ns)                                                   # noqa: S102 - our own rendered notebook
-    assert (ns["TAG"], ns["IBENCH_VERSION"], ns["SGLANG_SPEC"]) == ("v0.4.0", __version__, "sglang==1.0.0")
+    assert (ns["TAG"], ns["IBENCH_VERSION"], ns["SGLANG_SPEC"]) == ("v0.4.1", __version__, "sglang==1.0.0")
     assert (ns["REPO"], ns["VENV"], ns["HF_HOME"], ns["WORK"]) == ("/tmp/ibclone", "/tmp/ibvenv", "/tmp/hf",
                                                                  "/kaggle/working")
     setup = ses.cell(cs, 'measured("setup"')
@@ -327,7 +327,8 @@ def test_the_session_record_carries_each_starts_answer_and_no_timing_but_step_mi
     rec = json.loads((out / "session.json").read_text())
     assert {k: v["started"] for k, v in rec["starts"].items()} == {s.id: s.id != "mid-fp16-tp1-ngram"
                                                                    for s in n41_check.STARTS}
-    assert set(rec["diagnostics"]) == {"nvidia_smi", "nvcc", "cuda_dirs", "nvidia_smi_topo", "dev_shm"}
+    assert set(rec["diagnostics"]) == {"nvidia_smi", "nvcc", "cuda_home", "nvcc_at_cuda_home", "ldconfig_libcuda",
+                                       "cuda_dirs", "nvidia_smi_topo", "dev_shm"}
     timing = {k for k in _keys({k: v for k, v in rec.items() if k not in ("steps_min", "starts")}) if TIMING.search(k)}
     assert timing == {"session_hours", "started_at", "finished_at"}       # compute accounting only (compute log)
     assert all(set(v["minutes"]) <= {"fetch", "start"} for v in rec["starts"].values())
@@ -337,9 +338,191 @@ def test_the_worst_case_is_every_budget_and_fits_kaggles_session_limit():
     man = n41_check.manifest()
     b = man["budget_min"]
     minutes = b["setup_min"] + b["session_min"] + b["package_min"] + sum(
-        s["fetch_budget_min"] + b["start_min"] for s in man["starts"])
-    assert n41_check.worst_case_h() == round(minutes / 60, 2) == 2.88
+        s["fetch_budget_min"] + b["gpu_wait_min"] + b["start_min"] for s in man["starts"])
+    assert n41_check.worst_case_h() == round(minutes / 60, 2) == 3.08
+    assert b["gpu_wait_min"] * 60 >= man["gpu_wait_s"]                 # the GPU wait fits its budget
     assert n41_check.worst_case_h() < man["session_max_h"]
     assert n41_check.HEALTH_TIMEOUT_S / 60 < b["start_min"]           # the health wait fits inside the start budget
     intro = "".join(json.loads((ROOT / n41_check_notebook.NOTEBOOK).read_text())["cells"][0]["source"])
-    assert "Worst case: 2.88 GPU hours" in intro
+    assert "Worst case: 3.08 GPU hours" in intro
+
+
+# ---------------------------------------------------------------- after session s1 (v0.4.0): every start failed at
+# flashinfer's JIT link, "/usr/bin/ld: cannot find -lcuda" (L-18). The fixes, and the minors of its review.
+
+S1 = ROOT / "results" / "n41-start-check" / "s1"
+
+
+def test_the_first_session_is_landed_and_no_start_counts():
+    """Session s1 is committed as run, a start check, not scored. Under the reviewer's reading rule (started, every
+    request ok, the engine alive before its stop) none of the six starts counts, and every engine log shows the
+    link error, not anything about SGLang on sm75."""
+    session = json.loads((S1 / "session.json").read_text())
+    assert (session["tag"], session["label"], session["session_hours"]) == ("v0.4.0", "start check, not scored", 0.122)
+    assert session["commit"].startswith("bb0cef3")
+    recs = {p.parent.name: json.loads(p.read_text()) for p in sorted(S1.glob("*/start.json"))}
+    assert sorted(recs) == sorted(s.id for s in n41_check.STARTS)
+    assert [n41_check.counts(r) for r in recs.values()] == [False] * 6
+    assert all(r["started"] is False and r["engine_exit_code"] == -9 for r in recs.values())
+    for sid in recs:
+        assert "/usr/bin/ld: cannot find -lcuda" in (S1 / sid / "engine.log").read_text(errors="replace"), sid
+    row = next(ln for ln in (ROOT / "docs" / "compute-log.md").read_text().splitlines() if "N4.1 start check s1" in ln)
+    assert row.split(" | ")[3] == "0.122" and "| 0 |" in row and "not scored" in row
+
+
+@pytest.mark.parametrize(("rec", "want"), [
+    ({"started": True, "requests_ok": 3, "requests": [{}] * 3, "engine_alive_before_stop": True}, True),
+    ({"started": True, "requests_ok": 2, "requests": [{}] * 3, "engine_alive_before_stop": True}, False),
+    ({"started": True, "requests_ok": 3, "requests": [{}] * 3, "engine_alive_before_stop": False}, False),
+    ({"started": False, "requests_ok": 0, "requests": [], "engine_alive_before_stop": False}, False),
+    ({"started": True, "requests_ok": 2, "requests": [{}] * 2, "engine_alive_before_stop": True}, False),
+])
+def test_a_start_counts_only_if_started_with_every_request_ok_and_alive_before_stop(rec, want):
+    assert n41_check.counts(rec) is want
+
+
+def _ldconfig(path):
+    return (f"3 libs found in cache `/etc/ld.so.cache'\n\tlibcudart.so.12 (libc6,x86-64) => /usr/lib/libcudart.so.12\n"
+            f"\tlibcuda.so.1 (libc6) => /nonexistent/i386/libcuda.so.1\n\tlibcuda.so.1 (libc6,x86-64) => {path}\n")
+
+
+def test_libcuda_is_found_through_ldconfig_and_linked_as_libcuda_so(tmp_path):
+    real = tmp_path / "driver" / "libcuda.so.580.178.04"
+    real.parent.mkdir()
+    real.write_bytes(b"\x7fELF")
+    (tmp_path / "driver" / "libcuda.so.1").symlink_to(real.name)
+    rec = n41_check.link_libcuda(tmp_path / "lib", ldconfig_text=_ldconfig(tmp_path / "driver" / "libcuda.so.1"),
+                                 dirs=())
+    link = tmp_path / "lib" / "libcuda.so"
+    assert rec["found"] == str(tmp_path / "driver" / "libcuda.so.1") and rec["real_path"] == str(real.resolve())
+    assert rec["link"] == str(link) and link.is_symlink() and link.resolve() == real.resolve()
+    assert rec["checked"][0] == str(tmp_path / "driver" / "libcuda.so.1")            # the x86-64 entry first
+    assert rec["env"]["LIBRARY_PATH"].split(":")[0] == str(tmp_path / "lib")
+    assert rec["env"]["FLASHINFER_EXTRA_LDFLAGS"].split()[0] == f"-L{tmp_path / 'lib'}"
+
+
+def test_libcuda_falls_back_to_the_driver_folders_and_keeps_existing_paths(tmp_path, monkeypatch):
+    d = tmp_path / "usr-lib64"
+    d.mkdir()
+    (d / "libcuda.so.1").write_bytes(b"\x7fELF")
+    monkeypatch.setenv("LIBRARY_PATH", "/opt/x")
+    monkeypatch.setenv("FLASHINFER_EXTRA_LDFLAGS", "-L/opt/y")
+    rec = n41_check.link_libcuda(tmp_path / "lib", ldconfig_text="", dirs=("/nonexistent/a", str(d)))
+    assert rec["found"] == str(d / "libcuda.so.1") and rec["checked"] == ["/nonexistent/a/libcuda.so.1",
+                                                                           str(d / "libcuda.so.1")]
+    assert rec["env"] == {"LIBRARY_PATH": f"{tmp_path / 'lib'}:/opt/x",
+                          "FLASHINFER_EXTRA_LDFLAGS": f"-L{tmp_path / 'lib'} -L/opt/y"}
+    assert n41_check.LIBCUDA_DIRS == ("/usr/lib/x86_64-linux-gnu", "/usr/local/nvidia/lib64", "/usr/lib64",
+                                      "/usr/local/nvidia/lib")
+
+
+def test_no_libcuda_links_nothing_and_the_cli_fails_fast_with_a_record(tmp_path, monkeypatch, capsys):
+    rec = n41_check.link_libcuda(tmp_path / "lib", ldconfig_text="", dirs=("/nonexistent/a",))
+    assert rec["found"] is None and rec["link"] is None and rec["env"] == {} and not (tmp_path / "lib").exists()
+    monkeypatch.setattr(n41_check, "LIBCUDA_DIRS", ("/nonexistent/b",))
+    monkeypatch.setattr(n41_check, "_ldconfig_text", lambda: "")
+    out = tmp_path / "out" / "libcuda.json"
+    assert cli.main(["start-check", "--link-libcuda", str(tmp_path / "lib"), "--record", str(out)]) == 1
+    assert json.loads(out.read_text())["found"] is None and "no libcuda.so.1" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="--start or --link-libcuda"):
+        cli.main(["start-check"])
+
+
+def test_each_start_records_the_link_environment_it_ran_with(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIBRARY_PATH", "/tmp/iblibcuda")
+    monkeypatch.setenv("FLASHINFER_EXTRA_LDFLAGS", "-L/tmp/iblibcuda")
+    port = server._free_port("127.0.0.1")
+    rec = n41_check.run_start("small-fp16-tp1", tmp_path, cmd=_mock_cmd(port), port=port, health_timeout_s=60)
+    assert rec["link_env"]["LIBRARY_PATH"] == "/tmp/iblibcuda"
+    assert rec["link_env"]["FLASHINFER_EXTRA_LDFLAGS"] == "-L/tmp/iblibcuda"
+    assert n41_check.counts(rec) is True
+
+
+def _health_standin(port, health_status):
+    return [sys.executable, "-c", (
+        "import http.server, sys\n"
+        "class H(http.server.BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        f"        code = 200 if self.path == '/v1/models' else {health_status}\n"
+        "        self.send_response(code); self.send_header('Content-Length', '2'); self.end_headers()\n"
+        "        self.wfile.write(b'{}')\n"
+        "    def log_message(self, *a): pass\n"
+        f"http.server.HTTPServer(('127.0.0.1', {port}), H).serve_forever()\n")]
+
+
+def test_an_sglang_engine_is_healthy_only_when_its_health_endpoint_says_so(tmp_path):
+    """SGLang's /v1/models answers before its warm-up is done; /health answers 503 until then."""
+    port = server._free_port("127.0.0.1")
+    eng = server.EngineServer(server.EngineSpec(engine="sglang", model="m", port=port), tmp_path / "a.log",
+                              health_timeout_s=3, command=_health_standin(port, 503))
+    with pytest.raises(server.EngineError, match="not healthy after 3 s"):
+        eng.start()
+    port = server._free_port("127.0.0.1")
+    eng = server.EngineServer(server.EngineSpec(engine="sglang", model="m", port=port), tmp_path / "b.log",
+                              health_timeout_s=30, command=_health_standin(port, 200))
+    try:
+        assert eng.start() == f"http://127.0.0.1:{port}"
+    finally:
+        eng.stop()
+    port = server._free_port("127.0.0.1")
+    eng = server.EngineServer(server.EngineSpec(engine="vllm", model="m", port=port), tmp_path / "c.log",
+                              health_timeout_s=30, command=_health_standin(port, 503))
+    try:
+        assert eng.start()                                     # vLLM is still checked on /v1/models
+    finally:
+        eng.stop()
+
+
+def test_the_speculative_draft_revision_is_a_reserved_sglang_flag():
+    assert "--speculative-draft-model-revision" in server.SGLANG_RESERVED_ENGINE_ARGS
+    with pytest.raises(ValueError, match="flag ibench sets itself"):
+        server.check_extra_args(["--speculative-draft-model-revision=main"], "sglang")
+
+
+def test_setup_links_libcuda_after_the_install_and_exports_it_to_every_start():
+    cs = _cells()
+    setup = ses.cell(cs, 'measured("setup"')
+    assert "ibench start-check --link-libcuda {LIBCUDA_DIR} --record {OUT}/libcuda.json" in setup
+    assert setup.index("uv pip install") < setup.index("--link-libcuda") < setup.index("os.environ.update(LIBCUDA")
+    ns: dict = {}
+    exec(cs[0], ns)                                                   # noqa: S102
+    assert ns["LIBCUDA_DIR"].startswith("/tmp/")                       # writable, outside the saved folder
+
+
+def test_a_missing_libcuda_fails_setup_so_every_start_is_skipped_and_the_record_says_why(tmp_path):
+    cs = _cells()
+    ns = ses.namespace(cs, tmp_path)
+    out = Path(ns["REPO"]) / n41_check.RESULTS
+    out.mkdir(parents=True)
+
+    def run(step, cmd, cwd=None):
+        if "--link-libcuda" in cmd:
+            (out / "libcuda.json").write_text(json.dumps({"found": None, "link": None, "checked": ["/x"], "env": {}}))
+            raise RuntimeError("step setup failed (exit 1)")
+
+    ns["run"] = run
+    for needle in ('measured("setup"', 'for i, s in enumerate(MANIFEST["starts"])', "def _start_record"):
+        exec(ses.cell(cs, needle), ns)                # noqa: S102
+    rec = json.loads((out / "session.json").read_text())
+    assert rec["failed_step"] == "setup" and rec["libcuda"]["found"] is None
+    assert all(v["skipped"] == "session step setup failed" for v in rec["starts"].values())
+
+
+def test_each_start_waits_for_its_gpus_to_be_free_and_records_what_it_saw(tmp_path):
+    cs = _cells()
+    ns = ses.namespace(cs, tmp_path)
+    readings = iter([{"0": 9000}, {"0": 120}, {"0": 100, "1": 90}, {"0": 80}, {"0": 80}, {"0": 7000}, {"0": 80}])
+    ns.update(run=lambda step, cmd, cwd=None: None, GPU_POLL_S=0,
+              _gpu_used=lambda devices: {k: v for k, v in next(readings).items() if k in devices.split(",")})
+    ns["GPU_WAIT_S"] = 0.0
+    exec(ses.cell(cs, 'for i, s in enumerate(MANIFEST["starts"])'), ns)  # noqa: S102
+    seen = {k: v["gpu_before"] for k, v in ns["STARTS"].items()}
+    assert seen["small-fp16-tp1"] == {"free": False, "memory_used_mib": {"0": 9000}, "polls": 1, "error": None}
+    assert seen["small-awq-int4-tp1"]["free"] is True
+    assert seen["small-fp16-tp2"] == {"free": True, "memory_used_mib": {"0": 100, "1": 90}, "polls": 1, "error": None}
+    assert ns["MANIFEST"]["gpu_free_max_used_mib"] == 500
+
+
+def test_the_intro_names_the_tag_it_clones():
+    intro = "".join(json.loads((ROOT / n41_check_notebook.NOTEBOOK).read_text())["cells"][0]["source"])
+    assert "at tag `v0.4.1`" in intro and "`TAG`" not in intro

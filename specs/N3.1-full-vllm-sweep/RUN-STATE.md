@@ -230,3 +230,7 @@ Answered 2026-12-09: D-10 (the owner's words) and spec.md, "Owner decisions" (th
   itertools.pairwise), `node_converge.py N3.1` RESULT: PASS, 0 failing gates (exit 0): proofs PASS (1 green row,
   every dimension proven), proofs-run PASS (3 proof tests ran and passed, each checked by name). Tests first: the 11
   new cases failed before the code (log: the builder's scratch folder, n31close-red.txt).
+- 2026-12-10 (after IB-03 green; from N4.1's start-check review): the report's decode-ITL note calls a baseline slow
+  only when it is also above the same model's other blocks at that level, or has none to compare. small-fp16-tp1-short
+  c1's note now says "below the same model's other blocks at c1 (6.262-6.952 ms)" and no longer that it raises the
+  ratios over it. Tests first (tests/test_n31_report.py); report regenerated; counts and ratios unchanged.

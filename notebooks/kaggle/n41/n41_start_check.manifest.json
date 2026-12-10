@@ -1,13 +1,17 @@
 {
   "budget_min": {
+    "gpu_wait_min": 2,
     "package_min": 5,
     "session_min": 2,
     "setup_min": 30,
     "start_min": 20
   },
   "check": "n41-start-check",
+  "gpu_free_max_used_mib": 500,
+  "gpu_wait_s": 120,
   "health_timeout_s": 900,
   "label": "start check, not scored",
+  "libcuda_dir": "/tmp/iblibcuda",
   "max_tokens": 16,
   "requests_per_start": 3,
   "session_max_h": 9.0,
@@ -174,5 +178,5 @@
       "what": "1.5B fp16 with STANDALONE speculative decoding, Qwen2.5-0.5B-Instruct fp16 drafting"
     }
   ],
-  "tag": "v0.4.0"
+  "tag": "v0.4.1"
 }

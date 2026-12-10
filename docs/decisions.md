@@ -326,3 +326,18 @@ other block is one repeat farthest at every level, for TTFT or tokens/s (report 
 level would remove it.
 **Why it loses:** It is one block of 21, two of its four levels pass, and the shape is disclosed with the data, so a
 reader can weigh it; a reopen would change the run design after the results.
+
+## D-18: The start-check fixes after session s1 (N4.1; builder calls)
+
+**Date:** 2026-12-10 · **Decided by:** the builder (engineering calls inside D-16; the orchestrator asked for the fix and named the approach: find libcuda.so.1 at run time, link it as libcuda.so under /tmp, export the link path, fail fast and record).
+**Context:** Session s1 counted 0 of 6 starts; every engine died at flashinfer's JIT link, `cannot find -lcuda` (L-18).
+**Decision:**
+1. **Link, do not install.** Setup runs `ibench start-check --link-libcuda /tmp/iblibcuda`. It takes the first libcuda.so.1 that is a file, from `ldconfig -p` (x86-64 entries first), then /usr/lib/x86_64-linux-gnu, /usr/local/nvidia/lib64, /usr/lib64 and /usr/local/nvidia/lib. It links that as /tmp/iblibcuda/libcuda.so and exports LIBRARY_PATH (gcc's link-time search path) and FLASHINFER_EXTRA_LDFLAGS (appended to flashinfer 0.7.4's link line). With none found, setup fails, recorded, and every start is skipped.
+2. **Health on /health for SGLang**, which answers 503 until its warm-up is done; vLLM and the mock stay on /v1/models.
+3. **GPU free before each start**: wait up to 120 s for the start's GPUs to be under 500 MiB used. An idle T4 shows a few MiB; an engine shows GBs. The start runs either way and the reading is recorded. 2 min per start goes into the worst case (3.08 h).
+4. **Reading rule** in code (`ibench.n41_check.counts`), as the pre-run reviewer wrote it.
+5. **Sessions land under results/n41-start-check/s<N>/**, each zip by itself; s1 is v0.4.0's.
+6. **ibench 0.4.1**, notebook pinned to tag v0.4.1.
+**Strongest argument against:** Linking against the real driver library instead of the toolkit's stub couples the build to the host's driver.
+**Why it loses:** The modules are built on, and only run on, the same host and driver; the stub is not on the image, and the record names the file used.
+**Reopen if:** A start fails at a link step again, or session s2 shows the GPU wait timing out between starts.

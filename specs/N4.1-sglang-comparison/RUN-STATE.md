@@ -1,12 +1,34 @@
 # N4.1 run state
 
-**Now:** the owner answered OD-1 to OD-12 ("Accept all (Recommended)") and the start check's timing ("This week, when
-a slot frees (Recommended)"), recorded as D-16. The OD-2 start check is built: notebooks/kaggle/n41/
-n41_start_check.ipynb (rendered by `ibench n41 notebook`, checked by `ibench n41 notebook --check`), pinned to tag
-v0.4.0 (ibench 0.4.0; the tag is not created here), worst case 2.88 GPU hours. Next: the pre-run review and the tag
-(orchestrator), then the Kaggle run this week when a slot frees and `kaggle quota` covers 2.88 h + 0.5 h. Amendment 3
-stays a draft (docs/prereg-n41-draft.md) until the check lands; every measured SGLang run is still refused. IB-04 is
-building. No Kaggle or paid GPU time has been used for N4.1.
+**Now:** start-check session s1 (tag v0.4.0) ran on Kaggle on 2026-12-10 (0.122 h, free) and is landed in
+results/n41-start-check/s1/. It counted 0 of 6 starts, and that says nothing about SGLang on a T4: every engine died
+at flashinfer's JIT link, `/usr/bin/ld: cannot find -lcuda`, because the Kaggle image has no linkable libcuda.so
+(L-18). The fix is built, tests first (D-18): setup links the driver's libcuda.so.1 as /tmp/iblibcuda/libcuda.so and
+exports it to every start, or stops, recorded; with the review's minors (SGLang's /health, GPU memory free before each
+start, CUDA_HOME and its nvcc recorded, the intro's tag, the draft-revision flag reserved). The notebook is pinned to
+tag **v0.4.1** (ibench 0.4.1; not created here), worst case **3.08 GPU hours**. Next: the pre-run review and the tag
+(orchestrator), then session s2 when a slot frees and `kaggle quota` covers 3.08 h + 0.5 h. Amendment 3 stays a draft
+until a session's starts are read; every measured SGLang run is still refused. IB-04 is building.
+
+## Start-check session s1 (published as run; a start check, not scored, no start judged)
+Source: results/n41-start-check/s1/ (session.json, manifest.json, pip-freeze.txt, each start's start.json,
+engine.log and logs/engine.json), copied unchanged from n41_start_check_results.zip; `kaggle kernels files` listed
+only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1, tag v0.4.0 at bb0cef3, 17:09:52Z to
+17:17:13Z, session_hours 0.122, $0. sglang 1.0.0, sglang-kernel 0.4.11, flashinfer 0.7.4, torch 2.14.1+cu130 (CUDA
+13.0), venv Python 3.11.18; 2x Tesla T4 (compute capability 7.5), driver 580.178.04; nvcc 13.0.88 at /usr/local/cuda.
+- **Reading rule** (the pre-run reviewer's): a start counts only if it started, 3 of 3 requests came back ok, and the
+  engine was alive before ibench stopped it (`ibench.n41_check.counts`). Under it, 0 of 6 count.
+- **What happened**, the same in all six: setup and every fetch passed (exit 0). Each engine loaded and then
+  JIT-compiled flashinfer 0.7.4's norm module for sm_75 with /usr/local/cuda/bin/nvcc. The compile passed and the link
+  failed: `c++ ... -shared -L/usr/local/cuda/lib64 -L/usr/local/cuda/lib64/stubs -lcudart -lcuda -o .../norm.so` ->
+  `/usr/bin/ld: cannot find -lcuda: No such file or directory`. The scheduler raised, the server got sigquit from its
+  child and killed its tree; started false, no request sent, engine_exit_code -9 and engine_alive_before_stop false
+  in every start.json.
+- **What it does not say**: anything about fp16, AWQ, TP 2, the radix cache, NGRAM or STANDALONE on sm75. No start
+  got as far as a forward pass. D-16's "Reopen if" (fp16 or AWQ cannot start) is not met.
+- **The cause**: a toolkit is present (nvcc 13.0 and /usr/local/cuda*); a linkable `libcuda.so` is not. flashinfer
+  links `-lcuda` from `$cuda_home/lib64` and `$cuda_home/lib64/stubs` (flashinfer/jit/cpp_ext.py at v0.7.4, commit
+  3294368e), and neither has one on this image; the driver's libcuda.so.1 lives outside them.
 
 ## Start check (OD-2 a, D-16)
 - **What it is**: one Kaggle session on 2x T4, labelled "start check, not scored". Setup installs `sglang==1.0.0`
@@ -23,13 +45,14 @@ building. No Kaggle or paid GPU time has been used for N4.1.
   path and revision for STANDALONE); SGLang v1.0.0 fills its own step and token counts (docs/docs/advanced_features/
   speculative_decoding.mdx at v1.0.0: STANDALONE 3 steps, top-k 1, 4 draft tokens; NGRAM min(max trie depth 18, 12)
   draft tokens). The engine command in each start.json records what ran.
-- **Budgets and worst case** (`ibench.n41_check.BUDGET`, `worst_case_h`): setup 30 min, each start 20 min (health
-  15 min inside it), fetch steps sized as N3.1's (0.5B fp16 5 min, 0.5B AWQ 4 min, 1.5B fp16 7 min; the others reuse
-  a fetched checkpoint), session record 2 min, package 5 min: 173 min = **2.88 GPU hours**, under Kaggle's 9 h
-  session limit. The 1.12 h in the estimate below is the expected time; 2.88 h is the most the session can use.
-- **Procedure** (D-16.3, N3.1's rule): before pushing it, `kaggle quota` must show 2.88 h + 0.5 h left after the
+- **Budgets and worst case** (`ibench.n41_check.BUDGET`, `worst_case_h`): setup 30 min (the libcuda link inside
+  it), each start a GPU wait of up to 2 min plus 20 min (health 15 min inside it), fetch steps sized as N3.1's (0.5B
+  fp16 5 min, 0.5B AWQ 4 min, 1.5B fp16 7 min; the others reuse a fetched checkpoint), session record 2 min, package
+  5 min: 185 min = **3.08 GPU hours** (v0.4.1; v0.4.0's was 2.88 h), under Kaggle's 9 h session limit. The 1.12 h in
+  the estimate below is the expected time; 3.08 h is the most the session can use. Session s1 used 0.122 h.
+- **Procedure** (D-16.3, N3.1's rule): before pushing it, `kaggle quota` must show 3.08 h + 0.5 h left after the
   worst-case remainder of every session still running, and one of Kaggle's two session slots must be free. Land the
-  zip by hand (no landing tool yet): unzip into results/n41-start-check/, check `kaggle kernels files` lists only
+  zip by hand (no landing tool yet): unzip into results/n41-start-check/s<N>/ (s1 is taken), check `kaggle kernels files` lists only
   n41_start_check_results.zip (L-16), log the session in docs/compute-log.md, and write each start's answer here.
 - **What it decides** (D-16.2, D-16.4): amendment 3 and the N4.1 plan are written from what started; OD-6 is (a) if
   both speculative starts start, (c) if neither does (one of two goes back to the owner); if fp16 or AWQ does not
@@ -76,3 +99,27 @@ building. No Kaggle or paid GPU time has been used for N4.1.
   `ibench n41 notebook --check` (exit 0, worst case 2.88 GPU hours), `node_converge.py N4.1` RESULT: PASS, 0 failing
   gates (exit 0; proofs SKIP, no green row). No break check yet for the start check's refusals (unknown start, a start
   checked twice); it comes with the plan's (tasks 6), before any mutation count is claimed (L-11).
+- 2026-12-10: start-check session s1 ran (tag v0.4.0, 17:09:52Z to 17:17:13Z, 0.122 h, free) and was landed by hand in
+  results/n41-start-check/s1/ (files copied unchanged from the zip, read as data only; `kaggle kernels files` listed
+  only the zip). 0 of 6 starts counted: every engine died at flashinfer's JIT link, `cannot find -lcuda` (section
+  above, L-18). Compute-log row added.
+- 2026-12-10: the fix and the review's minors, tests first (24 cases failed before the code; log: the builder's
+  scratch folder, s1fix-red.txt): `ibench start-check --link-libcuda DIR` finds the driver's libcuda.so.1 (`ldconfig -p`,
+  x86-64 entries first, then /usr/lib/x86_64-linux-gnu, /usr/local/nvidia/lib64, /usr/lib64, /usr/local/nvidia/lib),
+  links it as DIR/libcuda.so and records the path and the environment to export (LIBRARY_PATH, which gcc reads at
+  link time, and FLASHINFER_EXTRA_LDFLAGS, which flashinfer 0.7.4 appends to its link line), exit 1 with the paths
+  checked if none; the notebook's setup runs it after the install, exports the environment, and puts the record in
+  session.json (`libcuda`); each start.json records the link environment it ran with. Minors: an SGLang engine is
+  healthy on `/health` (503 until its warm-up is done), not `/v1/models`; each start first waits up to 120 s for its
+  GPUs to be under 500 MiB used and records what it saw (`gpu_before`); session.json records $CUDA_HOME, `nvcc
+  --version` at ${CUDA_HOME:-/usr/local/cuda} and `ldconfig -p | grep libcuda`; the intro names the tag; the SGLang
+  reserved flags include `--speculative-draft-model-revision`; the N3.1 report's ITL note says "below the same model's
+  other blocks" for small-fp16-tp1-short and calls a baseline slow only when it is above its peers or has none.
+  ibench 0.4.1, notebook pinned to v0.4.1, worst case 3.08 h; the N2.1 land fixtures regenerated for the version.
+  Builder calls D-18.
+- 2026-12-10: gates for v0.4.1: `ruff check .` (exit 0), `ibench n41 notebook --check` (exit 0, worst case 3.08 GPU
+  hours), `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0; its tests gate ran the full suite green;
+  proofs SKIP, no green row). A separate full-suite run just before it had 1 failure of 1296:
+  tests/test_n21_notebook.py::test_a_budget_kill_sends_sigterm_first, a timing test with a 1 s budget in the N2.1
+  notebook's step helper, untouched here. It passed 5 of 5 runs alone and in converge's own full run; recorded as a
+  timing flake, not fixed here.

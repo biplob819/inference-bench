@@ -1,0 +1,161 @@
+{
+  "provider": "kaggle",
+  "check": "n41-start-check",
+  "label": "start check, not scored",
+  "tag": "v0.4.0",
+  "commit": "bb0cef37595f91f84788cccf5ef7ab83babbde79",
+  "sglang_spec": "sglang==1.0.0",
+  "gpus": [
+    "Tesla T4, 580.178.04, 15360 MiB, 7.5",
+    "Tesla T4, 580.178.04, 15360 MiB, 7.5"
+  ],
+  "cuda_device_order": "PCI_BUS_ID",
+  "kernel_python": "3.13.16",
+  "sglang": "1.0.0",
+  "sglang_kernel": "0.4.11",
+  "flashinfer": "0.7.4",
+  "torch": "2.14.1+cu130",
+  "torch_cuda": "13.0",
+  "venv_python": "3.11.18",
+  "steps_min": {
+    "setup": 1.34,
+    "fetch:small-fp16-tp1": 0.13,
+    "start:small-fp16-tp1": 1.85,
+    "fetch:small-awq-int4-tp1": 0.1,
+    "start:small-awq-int4-tp1": 0.61,
+    "start:small-fp16-tp2": 0.75,
+    "start:small-fp16-tp1-radix-on": 0.62,
+    "fetch:mid-fp16-tp1-ngram": 0.33,
+    "start:mid-fp16-tp1-ngram": 0.86,
+    "start:mid-fp16-tp1-standalone": 0.69
+  },
+  "step_exit": {
+    "setup": 0,
+    "fetch:small-fp16-tp1": 0,
+    "start:small-fp16-tp1": 0,
+    "fetch:small-awq-int4-tp1": 0,
+    "start:small-awq-int4-tp1": 0,
+    "start:small-fp16-tp2": 0,
+    "start:small-fp16-tp1-radix-on": 0,
+    "fetch:mid-fp16-tp1-ngram": 0,
+    "start:mid-fp16-tp1-ngram": 0,
+    "start:mid-fp16-tp1-standalone": 0
+  },
+  "failed_step": null,
+  "error": null,
+  "error_tail": null,
+  "starts": {
+    "small-fp16-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "started": false,
+      "requests_ok": 0,
+      "requests": 0,
+      "engine_exit_code": -9,
+      "minutes": {
+        "fetch": 0.13,
+        "start": 1.85
+      },
+      "exit": {
+        "fetch": 0,
+        "start": 0
+      }
+    },
+    "small-awq-int4-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "started": false,
+      "requests_ok": 0,
+      "requests": 0,
+      "engine_exit_code": -9,
+      "minutes": {
+        "fetch": 0.1,
+        "start": 0.61
+      },
+      "exit": {
+        "fetch": 0,
+        "start": 0
+      }
+    },
+    "small-fp16-tp2": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "started": false,
+      "requests_ok": 0,
+      "requests": 0,
+      "engine_exit_code": -9,
+      "minutes": {
+        "start": 0.75
+      },
+      "exit": {
+        "start": 0
+      }
+    },
+    "small-fp16-tp1-radix-on": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "started": false,
+      "requests_ok": 0,
+      "requests": 0,
+      "engine_exit_code": -9,
+      "minutes": {
+        "start": 0.62
+      },
+      "exit": {
+        "start": 0
+      }
+    },
+    "mid-fp16-tp1-ngram": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "started": false,
+      "requests_ok": 0,
+      "requests": 0,
+      "engine_exit_code": -9,
+      "minutes": {
+        "fetch": 0.33,
+        "start": 0.86
+      },
+      "exit": {
+        "fetch": 0,
+        "start": 0
+      }
+    },
+    "mid-fp16-tp1-standalone": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "started": false,
+      "requests_ok": 0,
+      "requests": 0,
+      "engine_exit_code": -9,
+      "minutes": {
+        "start": 0.69
+      },
+      "exit": {
+        "start": 0
+      }
+    }
+  },
+  "started_at": "2026-12-10T17:09:52Z",
+  "session_hours": 0.122,
+  "diagnostics": {
+    "nvidia_smi": "Thu Dec 10 17:17:12 2026       \n+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 580.178.04             Driver Version: 580.178.04     CUDA Version: 13.0     |\n+-----------------------------------------+------------------------+----------------------+\n| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |\n| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |\n|                                         |                        |               MIG M. |\n|=========================================+========================+======================|\n|   0  Tesla T4                       Off |   00000000:00:04.0 Off |                    0 |\n| N/A   51C    P0             26W /   70W |       0MiB /  15360MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n|   1  Tesla T4                       Off |   00000000:00:05.0 Off |                    0 |\n| N/A   40C    P8             10W /   70W |       0MiB /  15360MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n\n+-----------------------------------------------------------------------------------------+\n| Processes:                                                                              |\n|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |\n|        ID   ID                                                               Usage      |\n|=========================================================================================|\n|  No running processes found                                                             |\n+-----------------------------------------------------------------------------------------+",
+    "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0",
+    "cuda_dirs": "/usr/local/cuda\n/usr/local/cuda-13\n/usr/local/cuda-13.0",
+    "nvidia_smi_topo": "\u001b[4mGPU0\tGPU1\tCPU Affinity\tNUMA Affinity\tGPU NUMA ID\u001b[0m\nGPU0\t X \tPHB\t0-3\t0\t\tN/A\nGPU1\tPHB\t X \t0-3\t0\t\tN/A\n\nLegend:\n\n  X    = Self\n  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)\n  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node\n  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)\n  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)\n  PIX  = Connection traversing at most a single PCIe bridge\n  NV#  = Connection traversing a bonded set of # NVLinks",
+    "dev_shm": "Filesystem      Size  Used Avail Use% Mounted on\nshm              14G  152K   14G   1% /dev/shm"
+  },
+  "finished_at": "2026-12-10T17:17:13Z"
+}

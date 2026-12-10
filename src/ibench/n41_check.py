@@ -9,11 +9,18 @@ No timing is taken or written: no TTFT, ITL, tokens/s or wall time per request (
 session hours are compute accounting for docs/compute-log.md, as in every session). Nothing here is scored, and no
 run record, tidy table or spread report is written, so nothing can be landed or reported as a result. What started
 sets the N4.1 plan and amendment 3 (OD-2, D-16).
+
+A start counts only if it started, every request came back ok, and the engine was still alive before ibench stopped
+it (`counts`). Session s1 (tag v0.4.0) counted none: every engine died in flashinfer's JIT link, `cannot find -lcuda`,
+because the Kaggle image has the driver's libcuda.so.1 but no linkable libcuda.so (L-18). Setup now links one
+(`link_libcuda`) and exports it to every start, and fails fast, recorded, when there is none.
 """
 from __future__ import annotations
 
 import json
 import math
+import os
+import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -21,7 +28,7 @@ import httpx
 
 from . import server, sweep
 
-TAG = "v0.4.0"                        # the inference-bench tag the start-check notebook clones (created by the owner)
+TAG = "v0.4.1"                        # the inference-bench tag the start-check notebook clones (created by the owner)
 SGLANG_SPEC = "sglang==1.0.0"         # OD-3 a: PyPI 1.0.0 = tag v1.0.0, commit below (spec, "SGLang on a T4")
 SGLANG_COMMIT = "168f85b3a1d85935da845cef2dd7fdd777329db1"
 RESULTS = "results/n41-start-check"
@@ -33,11 +40,17 @@ MAX_TOKENS = 16
 PROMPTS = ("The capital of France is", "Write one sentence about the sea.", "1, 2, 3, 4, 5,")
 BUDGET = {
     "setup_min": 30,       # clone, uv, a venv with SGLang 1.0.0 (torch, flashinfer, sglang-kernel) and ibench
+    "gpu_wait_min": 2,     # per start: wait for its GPUs to be free of the last engine (GPU_WAIT_S), then go on
     "start_min": 20,       # per start: engine start (first JIT compiles, CUDA graphs), requests, stop
     "package_min": 5,      # session record, pip freeze and the zip
     "session_min": 2,      # the session-record cell
 }
 HEALTH_TIMEOUT_S = 900     # inside start_min: the engine must be healthy in 15 min
+GPU_FREE_MAX_USED_MIB = 500  # a GPU counts as free of the last start's engine below this (an idle T4 shows ~0-3 MiB)
+GPU_WAIT_S = 120           # inside gpu_wait_min: how long a start waits for that, polling; then it runs anyway
+# Where the NVIDIA driver puts libcuda.so.1 on Linux images, after `ldconfig -p` (session s1, L-18).
+LIBCUDA_DIRS = ("/usr/lib/x86_64-linux-gnu", "/usr/local/nvidia/lib64", "/usr/lib64", "/usr/local/nvidia/lib")
+LIBCUDA_DIR = "/tmp/iblibcuda"   # writable, outside /kaggle/working: holds the libcuda.so link the JIT links against
 REQUEST_TIMEOUT_S = 120
 
 
@@ -105,7 +118,8 @@ def manifest() -> dict:
                                  + int(k["fetch_floor_min"])) if new else 0
     return {"check": "n41-start-check", "label": LABEL, "tag": TAG, "sglang": SGLANG_SPEC,
             "sglang_commit": SGLANG_COMMIT, "requests_per_start": REQUESTS, "max_tokens": MAX_TOKENS,
-            "budget_min": dict(BUDGET), "health_timeout_s": HEALTH_TIMEOUT_S,
+            "budget_min": dict(BUDGET), "health_timeout_s": HEALTH_TIMEOUT_S, "libcuda_dir": LIBCUDA_DIR,
+            "gpu_free_max_used_mib": GPU_FREE_MAX_USED_MIB, "gpu_wait_s": GPU_WAIT_S,
             "session_max_h": float(k["session_max_h"]), "starts": out}
 
 
@@ -114,8 +128,63 @@ def worst_case_h(man: dict | None = None) -> float:
     man = man or manifest()
     b = man["budget_min"]
     minutes = (b["setup_min"] + b["session_min"] + b["package_min"]
-               + sum(s["fetch_budget_min"] + b["start_min"] for s in man["starts"]))
+               + sum(s["fetch_budget_min"] + b["gpu_wait_min"] + b["start_min"] for s in man["starts"]))
     return round(min(minutes / 60, man["session_max_h"]), 2)
+
+
+def counts(rec: dict) -> bool:
+    """The reading rule: a start counts only if it started, every request it sent came back ok (3 of 3), and the
+    engine was still alive just before ibench stopped it."""
+    sent = len(rec.get("requests") or [])
+    return (rec.get("started") is True and sent == REQUESTS and rec.get("requests_ok") == sent
+            and rec.get("engine_alive_before_stop") is True)
+
+
+def _ldconfig_text() -> str:
+    for exe in ("ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"):
+        try:
+            return subprocess.run([exe, "-p"], capture_output=True, text=True, check=False, timeout=60).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return ""
+
+
+def find_libcuda(ldconfig_text: str, dirs: tuple[str, ...] | list[str] = LIBCUDA_DIRS) -> tuple[str | None, list[str]]:
+    """The driver's libcuda.so.1: `ldconfig -p`'s entries first (x86-64 before others), then the driver folders.
+    Returns (the first that is a file, every path checked)."""
+    entries = [ln.strip() for ln in ldconfig_text.splitlines() if ln.strip().startswith("libcuda.so.1 ") and "=>" in ln]
+    entries.sort(key=lambda ln: "x86-64" not in ln)
+    checked = [ln.split("=>", 1)[1].strip() for ln in entries] + [f"{d}/libcuda.so.1" for d in dirs]
+    checked = list(dict.fromkeys(checked))
+    return next((c for c in checked if os.path.isfile(c)), None), checked
+
+
+def link_env(dest: Path) -> dict[str, str]:
+    """What the engines' JIT links need: gcc's LIBRARY_PATH and flashinfer's FLASHINFER_EXTRA_LDFLAGS (read by
+    flashinfer 0.7.4's flashinfer/jit/cpp_ext.py) both name the folder with libcuda.so, ahead of what was set."""
+    lp, fl = os.environ.get("LIBRARY_PATH"), os.environ.get("FLASHINFER_EXTRA_LDFLAGS")
+    return {"LIBRARY_PATH": ":".join([str(dest)] + ([lp] if lp else [])),
+            "FLASHINFER_EXTRA_LDFLAGS": " ".join([f"-L{dest}"] + ([fl] if fl else []))}
+
+
+def link_libcuda(dest: Path, ldconfig_text: str | None = None,
+                 dirs: tuple[str, ...] | list[str] | None = None) -> dict:
+    """Find the driver's libcuda.so.1 and link it as <dest>/libcuda.so, so `-lcuda` resolves at link time (L-18).
+    The record says what was found, where it points, every path checked, and the environment to export; with none
+    found it links nothing and its env is empty."""
+    found, checked = find_libcuda(_ldconfig_text() if ldconfig_text is None else ldconfig_text,
+                                  LIBCUDA_DIRS if dirs is None else dirs)
+    rec = {"found": found, "real_path": os.path.realpath(found) if found else None, "link": None, "checked": checked,
+           "env": {}}
+    if found:
+        dest = Path(dest)
+        dest.mkdir(parents=True, exist_ok=True)
+        link = dest / "libcuda.so"
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(found)
+        rec.update(link=str(link), env=link_env(dest))
+    return rec
 
 
 def command(start_id: str, port: int, host: str = "127.0.0.1") -> list[str]:
@@ -162,7 +231,8 @@ def run_start(start_id: str, results: Path, cmd: list[str] | None = None, port: 
            "revision": m["revision"], "draft_model": m["draft_model"], "draft_revision": m["draft_revision"],
            "engine_command": cmd, "engine_version": server.engine_version("sglang"), "started": False,
            "start_error": None, "requests": [], "requests_ok": 0, "engine_exit_code": None,
-           "engine_log": "engine.log"}
+           "engine_log": "engine.log",
+           "link_env": {k: os.environ.get(k) for k in ("LIBRARY_PATH", "FLASHINFER_EXTRA_LDFLAGS", "CUDA_HOME")}}
     try:
         eng.start()
         rec["started"] = True

@@ -194,8 +194,12 @@ def _parser() -> argparse.ArgumentParser:
 
     sc = sub.add_parser("start-check", help="N4.1 OD-2: start SGLang once for one start-check start; untimed, not "
                                             "scored (D-16)")
-    sc.add_argument("--start", required=True, help="one of ibench.n41_check.STARTS")
+    sc.add_argument("--start", help="one of ibench.n41_check.STARTS")
     sc.add_argument("--results", type=Path, default=None, help="default: results/n41-start-check")
+    sc.add_argument("--link-libcuda", type=Path, metavar="DIR",
+                    help="instead of a start: link the driver's libcuda.so.1 as DIR/libcuda.so (L-18); exit 1 if none")
+    sc.add_argument("--record", type=Path, default=None,
+                    help="--link-libcuda: where its record goes (default: results/n41-start-check/libcuda.json)")
 
     n4 = sub.add_parser("n41", help="N4.1: the start-check notebook (OD-2, D-16)")
     n4.add_argument("action", choices=("notebook",))
@@ -640,6 +644,19 @@ def _start_check(args: argparse.Namespace) -> int:
     start.json. Exits non-zero only when the start cannot be checked (unknown start, already checked)."""
     from . import n41_check
 
+    if args.link_libcuda is not None:
+        rec = n41_check.link_libcuda(args.link_libcuda)
+        out = args.record or Path(n41_check.RESULTS) / "libcuda.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(rec, indent=2, sort_keys=True) + "\n")
+        if rec["found"] is None:
+            print(f"no libcuda.so.1 in {', '.join(rec['checked']) or 'ldconfig -p'}: the engines' JIT links would fail "
+                  f"(L-18) -> {out}")
+            return 1
+        print(f"linked {rec['link']} -> {rec['found']} ({rec['real_path']}) -> {out}")
+        return 0
+    if not args.start:
+        raise SystemExit("start-check needs --start or --link-libcuda")
     try:
         rec = n41_check.run_start(args.start, args.results or Path(n41_check.RESULTS),
                                   health_timeout_s=n41_check.HEALTH_TIMEOUT_S)
@@ -649,8 +666,9 @@ def _start_check(args: argparse.Namespace) -> int:
         print(f"{rec['start']}: started, {rec['requests_ok']} of {len(rec['requests'])} requests ok "
               f"(exit {rec['engine_exit_code']} after stop)")
     else:
-        print(f"{rec['start']}: did not start (exit {rec['engine_exit_code']}): "
-              + (rec["start_error"] or "").splitlines()[0][:300])
+        lines = (rec["start_error"] or "").splitlines() or [""]
+        why = next((ln for ln in lines if any(w in ln for w in ("cannot find", "Error", "error"))), lines[0])
+        print(f"{rec['start']}: did not start (exit {rec['engine_exit_code']}): {why[:300]}")
     return 0
 
 

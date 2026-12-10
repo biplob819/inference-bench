@@ -363,7 +363,8 @@ def test_a_cell_slower_per_decode_step_than_its_next_level_is_listed_and_ratios_
     flagged = [c for c in rep["comparisons"] if c["baseline"] == base.id and c["concurrency"] == 1]
     assert flagged and all("decode ITL at c1 (23.9-24.2 ms) is above its own at c4 (16.5-16.6 ms)" in c["note"]
                            for c in flagged)
-    assert all("(the same model's other blocks at c1: 17.1-17.2 ms)" in c["note"] for c in flagged)
+    assert all("and above the same model's other blocks at c1 (17.1-17.2 ms); a slow baseline cell raises the "
+               "tokens/s ratios over it" in c["note"] for c in flagged)
     assert all(c["note"] is None for c in rep["comparisons"] if c["baseline"] == base.id and c["concurrency"] != 1)
     md = sweep_report.markdown(rep)
     assert "## Decode ITL across levels" in md and f"| {base.id} | 1 | 23.9-24.2 | 4 | 16.5-16.6 |" in md
@@ -407,3 +408,31 @@ def test_the_markdown_renders_the_same_from_report_json_as_from_the_report(tmp_p
     again = json.loads((out / "report.json").read_text())
     assert list(again["fail_summary"]["by_concurrency"]) == ["1", "16", "4", "64"]          # text order in JSON
     assert sweep_report.markdown(again) == sweep_report.markdown(rep) == (out / "report.md").read_text()
+
+
+def test_a_baseline_faster_than_its_peers_is_not_called_slow(tmp_path):
+    """small-fp16-tp1-short's case: its c1 ITL is above its own c4 by under 1%, and below the 0.5B's other blocks; the
+    note says so and does not claim it raises the ratios over it."""
+    plan, blocks, ss = _plan(tmp_path)
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    b = _by_id(blocks)
+    base, peer = b["small-fp16-tp1-short"], b["small-fp16-tp1-medium"]
+    _land_itl(tmp_path, where[base.id], base, {1: [6.0, 6.04, 6.02], 4: [5.96, 5.97, 5.97], 16: [8.0] * 3, 64: [15.0] * 3})
+    _land_itl(tmp_path, where[peer.id], peer, {1: [6.26, 6.3, 6.29], 4: [6.7] * 3, 16: [11.0] * 3, 64: [26.7] * 3})
+    rep = sweep_report.report(tmp_path, plan)
+    notes = {c["note"] for c in rep["comparisons"] if c["baseline"] == base.id and c["concurrency"] == 1}
+    assert notes == {("baseline decode ITL at c1 (6-6.04 ms) is above its own at c4 (5.96-5.97 ms) and below the same "
+                      "model's other blocks at c1 (6.26-6.3 ms)")}
+
+
+def test_a_baseline_with_no_peer_block_keeps_the_slow_baseline_clause(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    base = _by_id(blocks)["large-fp16-tp2-short"]
+    _land_itl(tmp_path, where[base.id], base, {1: [61.0, 61.6, 61.2], 4: [35.5, 35.7, 35.6], 16: [50.0] * 3,
+                                               64: [90.0] * 3})
+    notes = {c["note"] for c in sweep_report.report(tmp_path, plan)["comparisons"]
+             if c["baseline"] == base.id and c["concurrency"] == 1}
+    assert notes == {("baseline decode ITL at c1 (61-61.6 ms) is above its own at c4 (35.5-35.7 ms), with no other "
+                      "block of the same model, precision and TP to compare; a slow baseline cell raises the tokens/s "
+                      "ratios over it")}

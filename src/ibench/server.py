@@ -63,7 +63,8 @@ SGLANG_RESERVED_ENGINE_ARGS = ("--model-path", "--model", "--served-model-name",
                                "--tp", "--tensor-parallel-size", "--dtype", "--quantization", "--disable-radix-cache",
                                "--sampling-defaults", "--attention-backend", "--prefill-attention-backend",
                                "--decode-attention-backend", "--revision", "--context-length", "--mem-fraction-static",
-                               "--speculative-algorithm", "--speculative-draft-model-path", "--speculative-num-steps",
+                               "--speculative-algorithm", "--speculative-draft-model-path",
+                               "--speculative-draft-model-revision", "--speculative-num-steps",
                                "--speculative-num-draft-tokens", "--speculative-eagle-topk")
 
 
@@ -211,6 +212,9 @@ class EngineServer:
         self.spec, self.log_path, self.health_timeout_s = spec, Path(log_path), health_timeout_s
         self.command = command or engine_command(spec, mock_config)
         self.base_url = f"http://{spec.host}:{spec.port}"
+        # SGLang answers /v1/models before its warm-up is done and /health with 503 until then (N4.1 start check s1
+        # review); vLLM and the mock are checked on /v1/models, as before.
+        self.health_path = "/health" if spec.engine == "sglang" else "/v1/models"
         self.version = ""
         self._proc: subprocess.Popen[bytes] | None = None
         self._log = None
@@ -251,7 +255,7 @@ class EngineServer:
                 raise EngineError(f"engine exited with code {code} before it was healthy. Log tail:\n"
                                   f"{_tail(self.log_path)}")
             try:
-                if httpx.get(f"{self.base_url}/v1/models", timeout=2).status_code == 200:
+                if httpx.get(f"{self.base_url}{self.health_path}", timeout=2).status_code == 200:
                     self.version = engine_version(self.spec.engine)
                     return self.base_url
             except httpx.HTTPError:

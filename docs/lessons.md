@@ -194,3 +194,12 @@ It also found:
 - A go for a run, a review or a tag is not a go for a push. A push needs a go that names the push, recorded in docs/decisions.md with its date and, where they were kept, the owner's words. Since 2026-12-09 that is D-12's standing go, which needs a fresh READY review or verifier pass behind each push.
 - Each push is recorded in its node's RUN-STATE with the sha, the tag and the review or verifier result it rests on (D-12.3).
 - Records never say the owner pushed or approved a push unless a dated entry in docs/decisions.md records it. D-12's table lists every push of main in `git reflog show --date=iso refs/remotes/origin/main` with its go.
+
+## L-18: Six SGLang starts failed on the image's missing libcuda.so, and 0 of 6 said nothing about the T4
+
+**What happened:** N4.1's start-check session s1 (tag v0.4.0, 2026-12-10) counted 0 of 6 SGLang starts. Every engine died at the same place, before any forward pass. flashinfer 0.7.4's JIT build of its norm module for sm_75 compiled, then its link (`-L$cuda_home/lib64 -L$cuda_home/lib64/stubs -lcudart -lcuda`) failed with `/usr/bin/ld: cannot find -lcuda`. Kaggle's image has a CUDA 13.0 toolkit (nvcc at /usr/local/cuda) and the driver's libcuda.so.1, but no `libcuda.so` in either folder flashinfer links from.
+**Why:** The build was read from SGLang's source and release notes, which say a CUDA 13 toolkit is needed for its JIT kernels. Session.json recorded `nvcc --version` for that. Nothing checked, before any engine start, that a JIT module could be linked against the driver on the image. vLLM never JIT-linked against `-lcuda` on this image, so N2.1 and N3.1 could not show it.
+**Control:**
+- 0 of N on an environment failure is not a result about the thing under test. A start counts only under the reading rule (started, every request ok, engine alive before stop). A no-start is read from its log before it is called a finding about the engine or the GPU (N4.1 RUN-STATE, session s1).
+- The start-check setup links the driver's libcuda.so.1 as libcuda.so under /tmp. It exports LIBRARY_PATH and FLASHINFER_EXTRA_LDFLAGS to every start, and stops, recorded, when there is none (`ibench start-check --link-libcuda`). session.json records what it found. tests/test_n41_start_check.py covers each path.
+- Before an engine that JIT-compiles on the GPU host runs on a new image, its setup records the toolkit (`$CUDA_HOME`, `nvcc --version`) and the driver library (`ldconfig -p | grep libcuda`) next to the results.

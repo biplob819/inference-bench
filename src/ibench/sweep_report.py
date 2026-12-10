@@ -217,11 +217,17 @@ def decode_itl_checks(rows: list[dict], blocks: list[sweep.Block]) -> list[dict]
 
 
 def _itl_note(check: dict) -> str:
-    peers = (f" (the same model's other blocks at c{check['concurrency']}: {_span(check['peer_itl_ms_range'])} ms)"
-             if check["peer_itl_ms_range"] else "")
-    return (f"baseline decode ITL at c{check['concurrency']} ({_span(check['itl_ms_repeat_range'])} ms) is above its "
-            f"own at c{check['next_concurrency']} ({_span(check['next_itl_ms_repeat_range'])} ms){peers}; a slow "
-            "baseline cell raises the tokens/s ratios over it")
+    """The note on a ratio over a listed baseline cell. It calls the baseline slow only when it is also slower per
+    decode step than the same model's other blocks at that level, or when there is no such block to compare."""
+    here, peer, c = check["itl_ms_repeat_range"], check["peer_itl_ms_range"], check["concurrency"]
+    head = (f"baseline decode ITL at c{c} ({_span(here)} ms) is above its own at c{check['next_concurrency']} "
+            f"({_span(check['next_itl_ms_repeat_range'])} ms)")
+    slow = "; a slow baseline cell raises the tokens/s ratios over it"
+    if not peer:
+        return head + ", with no other block of the same model, precision and TP to compare" + slow
+    where = "above" if here[0] > peer[1] else "below" if here[1] < peer[0] else "within the range of"
+    return (head + f" and {where} the same model's other blocks at c{c} ({_span(peer)} ms)"
+            + (slow if where == "above" else ""))
 
 
 def _plain(b: sweep.Block) -> bool:

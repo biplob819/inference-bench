@@ -42,10 +42,14 @@ REPO = "/tmp/ibclone"      # the clone, its .git and its results/ stay outside t
 VENV = "/tmp/ibvenv"      # outside /kaggle/working, so the venv is not saved as notebook output
 HF_HOME = "/tmp/hf"       # model weights outside /kaggle/working: never saved as output, deleted after last use
 OUT = "{results}"   # inside the clone: every start's record and engine log
+LIBCUDA_DIR = "{libcuda_dir}"  # gets a libcuda.so link: the image has only libcuda.so.1 (L-18)
 SESSION_MAX_S = {session_max_s}    # Kaggle's GPU session limit (the shorter published one); a start that cannot finish
 PACKAGE_RESERVE_S = 600   # before it is skipped, recorded, and the session record and zip are still written
 KILL_GRACE_S = 30         # after SIGTERM at a budget, before SIGKILL: ibench start-check stops its engine in this time
 MANIFEST = json.loads(r"""{manifest}""")
+GPU_FREE_MAX_USED_MIB = MANIFEST["gpu_free_max_used_mib"]  # a start's GPUs count as free below this, per GPU
+GPU_WAIT_S = MANIFEST["gpu_wait_s"]   # how long a start waits for that before it runs anyway (recorded either way)
+GPU_POLL_S = 5
 BUDGET_MIN = {{"setup": MANIFEST["budget_min"]["setup_min"], "package": MANIFEST["budget_min"]["package_min"]}}
 for _s in MANIFEST["starts"]:
     BUDGET_MIN.update({{f"fetch:{{_s['id']}}": _s["fetch_budget_min"],
@@ -59,6 +63,7 @@ STEPS = {{}}                            # minutes per step (compute accounting, 
 EXIT = {{}}                             # last exit code per step
 TAIL = collections.deque(maxlen=60)   # the last output lines, for the session record if a step fails
 FAILED = None                         # a failed session step (setup): every start is skipped
+LIBCUDA = None                        # the libcuda link record (setup), in the session record
 STARTS = {{}}                           # per start: what happened to its steps (the session record's "starts")
 
 
@@ -143,6 +148,35 @@ def measured(step, cmd, cwd=None):
         return False
 
 
+def _gpu_used(devices):
+    """MiB used per GPU index in devices ("0" or "0,1"), from nvidia-smi."""
+    out = subprocess.run(["nvidia-smi", "--query-gpu=index,memory.used", "--format=csv,noheader,nounits"],
+                         capture_output=True, text=True, check=True, timeout=60).stdout
+    used = {{}}
+    for line in out.strip().splitlines():
+        idx, mib = (x.strip() for x in line.split(","))
+        if idx in devices.split(","):
+            used[idx] = int(float(mib))
+    return used
+
+
+def wait_gpus_free(devices):
+    """Before a start: poll until each of its GPUs is under GPU_FREE_MAX_USED_MIB (the last engine has let go), for
+    up to GPU_WAIT_S. The start runs either way; what was seen is recorded."""
+    deadline = time.time() + GPU_WAIT_S
+    polls = 0
+    while True:
+        polls += 1
+        try:
+            used = _gpu_used(devices)
+        except Exception as exc:  # noqa: BLE001 - recorded
+            return {{"free": None, "memory_used_mib": None, "polls": polls, "error": str(exc)}}
+        free = bool(used) and all(v < GPU_FREE_MAX_USED_MIB for v in used.values())
+        if free or time.time() >= deadline:
+            return {{"free": free, "memory_used_mib": used, "polls": polls, "error": None}}
+        time.sleep(GPU_POLL_S)
+
+
 def start_step(start_id, step, cmd):
     """A start's step: a failure is recorded for that start only, and the next start still runs. An engine that does
     not start is not a step failure: ibench start-check records it in start.json and exits 0."""
@@ -169,8 +203,16 @@ measured("setup", "pip install -q uv", cwd=WORK)
 measured("setup", f"uv venv -q --python 3.11 {VENV}", cwd=WORK)
 measured("setup", f'uv pip install -q --python {VENV}/bin/python "{SGLANG_SPEC}" -e {REPO}', cwd=WORK)
 measured("setup", f"{VENV}/bin/python -c \"import importlib.metadata as md, torch, ibench; assert torch.cuda.device_count() >= 2, 'want two T4s'; assert ibench.__version__ == '{IBENCH_VERSION}', 'ibench ' + ibench.__version__ + ' is not {IBENCH_VERSION} (tag {TAG})'; print('sglang', md.version('sglang'), '| torch', torch.__version__, '| cuda', torch.version.cuda, '| ibench', ibench.__version__)\"", cwd=WORK)
+# Session s1 (v0.4.0): every engine died at flashinfer's JIT link, "/usr/bin/ld: cannot find -lcuda": the image has the
+# driver's libcuda.so.1 but no libcuda.so to link against (L-18). Link one under /tmp and export it to every start;
+# with none found, setup fails here, recorded, and every start is skipped.
+os.makedirs(f"{REPO}/{OUT}", exist_ok=True)
+measured("setup", f"{VENV}/bin/ibench start-check --link-libcuda {LIBCUDA_DIR} --record {OUT}/libcuda.json")
 if FAILED is None:
-    os.makedirs(f"{REPO}/{OUT}", exist_ok=True)
+    with open(f"{REPO}/{OUT}/libcuda.json") as f:
+        LIBCUDA = json.load(f)
+    os.environ.update(LIBCUDA["env"])   # LIBRARY_PATH and FLASHINFER_EXTRA_LDFLAGS, inherited by every start
+    print("libcuda:", LIBCUDA["link"], "->", LIBCUDA["found"], LIBCUDA["env"])
     with open(f"{REPO}/{OUT}/manifest.json", "w") as f:
         json.dump(MANIFEST, f, indent=2, sort_keys=True)
 '''
@@ -187,7 +229,7 @@ for i, s in enumerate(MANIFEST["starts"]):
     sid = s["id"]
     STARTS.setdefault(sid, {"failed_step": None, "error": None, "error_tail": None, "skipped": None})
     left = SESSION_MAX_S - PACKAGE_RESERVE_S - (time.time() - T0)
-    budget_s = (BUDGET_MIN[f"start:{sid}"] + (BUDGET_MIN[f"fetch:{sid}"] if s["fetch"] else 0)) * 60
+    budget_s = (BUDGET_MIN[f"start:{sid}"] + (BUDGET_MIN[f"fetch:{sid}"] if s["fetch"] else 0)) * 60 + GPU_WAIT_S
     if FAILED is None and budget_s > left:
         STARTS[sid]["skipped"] = f"not enough session time left ({left / 60:.0f} min) for its budget"
         print(f"== {sid}: skipped, {STARTS[sid]['skipped']}", flush=True)
@@ -197,6 +239,8 @@ for i, s in enumerate(MANIFEST["starts"]):
                  + shlex.join([x for pair in s["fetch"] for x in pair]))
         check = f"CUDA_VISIBLE_DEVICES={s['cuda_visible_devices']} {VENV}/bin/ibench start-check " + shlex.join(s["argv"])
         if not s["fetch"] or start_step(sid, f"fetch:{sid}", fetch):
+            if FAILED is None:
+                STARTS[sid]["gpu_before"] = wait_gpus_free(s["cuda_visible_devices"])
             start_step(sid, f"start:{sid}", check)
     for repo_id, last in last_use.items():
         if last == i:
@@ -220,6 +264,12 @@ def _start_record(start_id):
     return rec if isinstance(rec, dict) else {}
 
 
+if LIBCUDA is None:
+    try:
+        with open(f"{REPO}/{OUT}/libcuda.json") as f:
+            LIBCUDA = json.load(f)
+    except (OSError, ValueError):
+        pass
 probe = ("import json, platform, importlib.metadata as md, torch; v = lambda d: md.version(d) if d in "
          "{x.metadata['Name'] for x in md.distributions()} else None; print(json.dumps({'sglang': v('sglang'), "
          "'sglang_kernel': v('sglang-kernel'), 'flashinfer': v('flashinfer-python'), 'torch': torch.__version__, "
@@ -245,8 +295,11 @@ session = {
     "cuda_device_order": os.environ["CUDA_DEVICE_ORDER"], "kernel_python": platform.python_version(), **versions,
     "steps_min": STEPS, "step_exit": EXIT, "failed_step": FAILED["step"] if FAILED else None,
     "error": FAILED["error"] if FAILED else None, "error_tail": FAILED["tail"] if FAILED else None,
-    "starts": starts, "started_at": STARTED_AT, "session_hours": round((time.time() - T0) / 3600, 3),
+    "libcuda": LIBCUDA, "starts": starts, "started_at": STARTED_AT, "session_hours": round((time.time() - T0) / 3600, 3),
     "diagnostics": {"nvidia_smi": _out("nvidia-smi"), "nvcc": _out("nvcc --version"),
+                    "cuda_home": os.environ.get("CUDA_HOME"),
+                    "nvcc_at_cuda_home": _out('"${CUDA_HOME:-/usr/local/cuda}/bin/nvcc" --version'),
+                    "ldconfig_libcuda": _out("ldconfig -p | grep libcuda"),
                     "cuda_dirs": _out("ls -d /usr/local/cuda*"), "nvidia_smi_topo": _out("nvidia-smi topo -m"),
                     "dev_shm": _out("df -h /dev/shm")},
     "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -296,13 +349,18 @@ def _intro(man: dict) -> str:
             "| Start | Model | Precision | TP | Radix cache | Speculative | Fetch budget (min) | Start budget (min) |\n"
             "| --- | --- | --- | --- | --- | --- | --- | --- |\n" + rows + "\n\n"
             "What this does:\n"
-            "- clones inference-bench at tag `TAG` into `/tmp/ibclone`, outside the saved output, and empties the "
-            "checkout's `results/` (L-15)\n"
+            f"- clones inference-bench at tag `{man['tag']}` into `/tmp/ibclone`, outside the saved output, and "
+            "empties the checkout's `results/` (L-15)\n"
             f"- installs `{man['sglang']}` and ibench into their own venv and stops unless ibench is the version the "
             "tag carries; weights go to `HF_HOME` (`/tmp/hf`), outside the saved output, deleted after last use\n"
+            f"- links the driver's `libcuda.so.1` as `{man['libcuda_dir']}/libcuda.so` and exports `LIBRARY_PATH` and "
+            "`FLASHINFER_EXTRA_LDFLAGS` to every start, so the engines' JIT links find `-lcuda` (session s1 failed "
+            "there, L-18); with no `libcuda.so.1` setup stops, recorded\n"
+            f"- before each start, waits up to {man['gpu_wait_s']} s for its GPUs to be under "
+            f"{man['gpu_free_max_used_mib']} MiB used, and records what it saw\n"
             "- for each start: fetches a checkpoint not used yet in its own step, then runs `ibench start-check "
             "--start <id>`, which launches SGLang with triton attention, `--sampling-defaults openai`, the model "
-            "revision and every setting explicit, waits up to "
+            "revision and every setting explicit, waits on SGLang's `/health` for up to "
             f"{man['health_timeout_s'] // 60} min for health, sends {man['requests_per_start']} untimed requests of "
             f"{man['max_tokens']} tokens, stops the engine and writes `start.json` and the engine log\n"
             "- records a failed step and goes on to the next start; skips, recorded, a start that cannot finish "
@@ -322,7 +380,7 @@ def render() -> tuple[str, str]:
     mtext = json.dumps(man, indent=1, sort_keys=True)
     if '"""' in mtext or "\\" in mtext.replace('\\"', ""):
         raise ValueError("the manifest cannot be embedded as a raw string")
-    helpers = _HELPERS.format(tag=man["tag"], version=__version__, sglang=man["sglang"],
+    helpers = _HELPERS.format(tag=man["tag"], version=__version__, sglang=man["sglang"], libcuda_dir=man["libcuda_dir"],
                               sglang_commit=man["sglang_commit"], results=n41_check.RESULTS,
                               session_max_s=int(man["session_max_h"] * 3600), manifest=mtext)
     package = _PACKAGE.replace("{ZIP_NAME}", ZIP_NAME)
