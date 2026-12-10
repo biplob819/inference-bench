@@ -243,3 +243,15 @@ The owner writes these entries, in the owner's own words, once the evidence exis
 - [ ] what prefill-decode disaggregation would change, using the measured numbers
 - [ ] how utilisation drives cost, and where the rate card loses money
 - [ ] what the owner would change at 100x scale.
+
+## D-13: The N3.1 sweep starts on 2026-12-10, in this week's spare Kaggle hours (N3.1; amends OD-10's start date only)
+
+**Date:** 2026-12-10 · **Decided by:** the owner, in a message to the orchestrating session at about 08:00Z, quoted as given: "i think we have hours left this week too. Check and run on kaggle whatever is pending".
+**Context:** D-10 answer 4 (OD-10 a) set "Up to 20 h from Dec 12", and prereg amendment 2 says "up to 20 Kaggle GPU hours from 2026-12-12". At 08:04Z on 2026-12-10, `kaggle quota` reported GPU 5.36 h used, 24.64 h remaining of 30 h, refreshing 2026-12-12T00:00Z. The only Kaggle work ready to run in this workspace is this sweep (v0.3.0, READY re-review, pushed).
+**Decision:**
+1. The owner's words: run the pending Kaggle work in this week's remaining hours. The sweep is that work.
+2. Orchestrator's reading, not the owner's words: only the start date of OD-10 moves, from 2026-12-12 to 2026-12-10. The cap of 20 Kaggle GPU hours for the whole sweep, every other owner slot, the plan, the notebooks and the prereg are unchanged. The procedure rule in RUN-STATE (land first, `ibench sweep budget`, rules 2a and 2b, the L-16 output check) applies to every session.
+3. docs/prereg.md is not edited: its sha256 is pinned by the plan and tag v0.3.0. The earlier start is a published deviation from amendment 2's wording, recorded here, in RUN-STATE and in the write-up. It changes no measured quantity and no pass or fail rule.
+**Strongest argument against:** The prereg's text says 2026-12-12, so a reader comparing the prereg to the run dates sees a mismatch.
+**Why it loses:** The date only chose which week's free hours pay for the sweep; the 20 h cap that bounds it is unchanged and every measurement rule is the prereg's. The mismatch is disclosed, not hidden.
+

@@ -3,7 +3,7 @@
 **Now:** the pre-run review of v0.3.0 (a1569b4) came back NOT READY; its findings are fixed (D-11, spec "Pre-run
 review of v0.3.0"). The re-check of the fixes at ace837e came back READY, and main and tag v0.3.0 were pushed
 (2026-12-09 16:34Z) under the owner's standing go (D-12). The prereg is unchanged (sha256 2b73b880…a910). Next: the
-sessions from 2026-12-12 under the procedure rule below. IB-03 stays building.
+sessions, from 2026-12-10 on the owner's instruction (D-13; the 20 h cap unchanged), under the procedure rule below. IB-03 stays building.
 
 ## Procedure rule: the owner's 20 h (OD-10), before every session
 1. Land every earlier session first (`ibench land-sweep`).
@@ -113,3 +113,4 @@ sessions from 2026-12-12 under the procedure rule below. IB-03 stays building.
 
 ## Owner decisions
 Answered 2026-12-09: D-10 (the owner's words) and spec.md, "Owner decisions" (the options as shown).
+- 2026-12-10: D-13: the owner asked to run the pending Kaggle work in this week's spare hours, so the sweep starts on 2026-12-10, not 2026-12-12; the 20 h cap and the prereg are unchanged (a disclosed deviation from amendment 2's start date). Before s1: `kaggle quota` at 08:04Z: GPU 5.36 h used, 24.64 h remaining (resets 2026-12-12T00:00Z); `ibench sweep budget --session s1`: 0.00 h landed, s1 worst case 8.55 h, OK; no earlier session ran (rule 2a adds nothing). The notebooks, src and prereg are identical to v0.3.0.
