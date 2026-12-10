@@ -1,9 +1,82 @@
 # N3.1 run state
 
-**Now:** the pre-run review of v0.3.0 (a1569b4) came back NOT READY; its findings are fixed (D-11, spec "Pre-run
-review of v0.3.0"). The re-check of the fixes at ace837e came back READY, and main and tag v0.3.0 were pushed
-(2026-12-09 16:34Z) under the owner's standing go (D-12). The prereg is unchanged (sha256 2b73b880…a910). Next: the
-sessions, from 2026-12-10 on the owner's instruction (D-13; the 20 h cap unchanged), under the procedure rule below. IB-03 stays building.
+**Now:** all five sessions are landed (results/n31-s1 to n31-s5) and the report is built (results/n31-report/).
+The results below are published as preregistered, pass and fail. IB-03's proof cell names three tests that run on
+the committed results; the row stays building until a fresh verifier passes it. Earlier: the pre-run re-check of
+v0.3.0 at ace837e came back READY, and main and tag v0.3.0 were pushed (2026-12-09 16:34Z) under the owner's standing
+go (D-12). The prereg is unchanged (sha256 2b73b880…a910).
+
+## Results (published as preregistered, pass and fail)
+Source: results/n31-report/report.md and report.json (`uv run ibench sweep report`), recomputed independently from
+the landed tidy tables by tests/test_n31_results.py. Rule: 5% spread for tokens/s and TTFT at every level (OD-4b a,
+D-10); no re-run (OD-6 a). Engine vLLM 0.34.0, tag v0.3.0 (ace837e), prereg sha256 2b73b880…a910 in every session.
+
+**Counts.** 84 planned cells: PASS 67, FAIL 17, UNJUDGED 0, PARTIAL 0, MISSING 0. 21 blocks, 252 timed runs (all
+valid: 64 of 64 requests ok in each) and 84 untimed warm-up passes, every planned block landed.
+
+**The FAIL cells.** 17 FAIL cells in 9 of the 21 blocks: 16 on TTFT spread only and 1 on tokens/s spread only. In
+the 16 TTFT-only cells the TTFT spread is 5.03% to 22.11% and the tokens/s spread is at most 2.84%
+(small-gptq-int4-tp1-short c16). The tokens/s-only cell is large-fp16-tp2-short c1 (tokens/s 5.58%, TTFT 1.96%).
+- By level (failed of judged): c1 2 of 21, c4 4 of 21, c16 8 of 21, c64 3 of 21.
+- By cell: long 0 of 8; medium 4 of 8 (c4 and c16 of both medium blocks); shared-system-prompt 2 of 8 (the prefix
+  cache on block at c16 and c64; the off block passes at all four levels); short 11 of 60.
+- By session: s1 10 of 40, s2 2 of 12, s3 3 of 16, s4 0 of 8, s5 2 of 8.
+- By block: small-gptq-int4-tp1-short c16; small-gptq-int8-tp1-short c1, c4 and c16; small-fp16-tp1-medium c4 and
+  c16; mid-gptq-int4-tp1-short c4 and c16; mid-fp16-tp1-medium c4 and c16; mid-fp16-tp1-shared-system-prompt-pc c16
+  and c64; mid-fp16-tp1-short-sd-draft c16; large-fp16-tp2-short c1 and c64; large-awq-int4-tp2-short c16 and c64.
+- Every cell of the three 7B blocks at TP 1 (awq-int4, gptq-int4, gptq-int8) passes; each of the two TP 2 blocks has
+  2 FAIL cells. Every cell of the two long-cell blocks passes.
+- Repeats: in one block, small-fp16-tp1-medium, the same repeat (r2) is farthest from the level's TTFT median at all
+  four levels; its TTFT spread at c1 and c64 is 1.00% and 0.70% (PASS). D-9 names this shape as a reason to reopen
+  ("r0 consistently off at every level"); whether it does is the engineering-manager's call, not made here. In no
+  other block is one repeat farthest at every level.
+- The data does not say why these cells spread; nothing here explains it.
+
+**Levers** (variant over baseline, ratios of the cells' medians, at c1, c4, c16, c64; report "Levers").
+- TP 2 vs TP 1, 7B AWQ-int4, short cell (one session, s5): tokens/s 1.7741, 1.7113, 1.644, 1.5325 against the ideal
+  2.0 (scaling efficiency 0.8871, 0.8557, 0.822, 0.7662); TTFT 0.6983, 0.6457, 0.589, 0.6396. The TP 2 block's c16
+  and c64 cells FAIL their TTFT spread, so those two ratios rest on FAIL cells.
+- Prefix cache on vs off, 1.5B fp16, shared-system-prompt cell (s2): tokens/s 1.1341, 1.488, 2.1653, 2.8164; TTFT
+  0.1858, 0.1546, 0.2576, 0.1387. The on block's c16 and c64 cells FAIL (TTFT spread 8.97%, 10.95%).
+- Speculative decoding, 1.5B fp16, short cell (s3): ngram tokens/s 4.6215, 2.1425, 1.5395, 0.9244, TTFT 1.052,
+  0.7571, 0.5024, 1.0167; draft model (0.5B) tokens/s 2.3687, 1.3234, 1.0353, 0.7773, TTFT 2.0832, 1.4399, 1.0427,
+  1.5995. The draft block's c16 cell FAILs (TTFT 11.65%). The baseline mid-fp16-tp1-short c1 runs at 41.258 tokens/s,
+  below the same model's medium-cell c1 (56.946) and long-cell c1 (46.411); every c1 ratio against it (speculative,
+  the 1.5B precisions, the 1.5B cells) uses that cell.
+- Precision against fp16 at the same model, cell and TP. 0.5B, short (all in s1): awq-int4 tokens/s 1.5087, 1.4615,
+  1.3447, 1.1029; gptq-int4 1.515, 1.4671, 1.3408, 1.1121; gptq-int8 1.321, 1.2734, 1.2322, 1.0533; TTFT ratios 1.0784
+  to 1.2295. 1.5B, short (quantised in s1, fp16 in s3, so across sessions): awq-int4 2.9517, 1.9522, 1.6298, 1.2301;
+  gptq-int4 2.9956, 1.9733, 1.6374, 1.2303; gptq-int8 2.3627, 1.5567, 1.3934, 1.1253. 7B at TP 2 (awq-int4 in s5,
+  fp16 in s3): 4.7627, 2.3597, 1.8649, 1.3093. 7B at TP 1 has no fp16 block (15.2 GB does not fit one T4, D-9.5), so
+  it has no precision ratio; its medians are AWQ-int4 41.674, 146.138, 370.914, 584.702 tokens/s, GPTQ-int4 38.487,
+  137.627, 342.702, 533.056, GPTQ-int8 26.073, 97.89, 266.965, 462.841. No quality number exists yet (N5.1), so no
+  precision is called acceptable here.
+- Cells against the short cell, fp16. 0.5B (all in s1): medium tokens/s 0.9488, 0.8576, 0.714, 0.5498, TTFT 2.3269 to
+  3.9628; long tokens/s 0.7254, 0.4219, 0.2204, 0.1223, TTFT 11.8633 to 34.4586. 1.5B (medium s1, long s2, short s3,
+  so across sessions): medium tokens/s 1.3802, 0.8845, 0.7239, 0.5727; long 1.1249, 0.4587, 0.2312, 0.1321.
+
+**Limits.**
+- One host type: every session saw 2x Tesla T4 (15360 MiB, driver 580.178.04, PCIe, `nvidia-smi topo` PHB between
+  the two), torch 2.14.0+cu130. Nothing here measures another GPU.
+- Each session ran as its own Kaggle session. s1 and s2 ran at the same time (started 08:40:53Z and 08:56:19Z), as
+  did s3 and s4, so those pairs ran on different machines; the records do not identify the machine, so every session
+  may have had its own. The group levers (TP, prefix cache, speculative) compare blocks of one session. The 1.5B
+  precision and cell ratios and the 7B TP 2 precision ratio compare blocks of different sessions, so they also
+  compare machines (report column "Same session").
+- One repeat set: 3 timed repeats per level, one session per block, no re-run (OD-6 a).
+- Synthetic prompts with fixed output lengths (`ignore_eos` true, neutral sampling); one shared prefix in the prefix
+  cache cell; speculative acceptance on these prompts is not measured separately.
+
+**Disclosed deviations from prereg amendment 2** (the prereg file is unchanged; its sha256 is pinned).
+- D-13: the sweep started on 2026-12-10, not 2026-12-12, on the owner's instruction.
+- D-14: the owner removed the 20 h cap; the limit became Kaggle's weekly quota.
+- Sessions ran two at a time (s1 with s2, s3 with s4, then s5), each landed on its own. Kaggle refused a third
+  concurrent session ("Maximum batch GPU session count of 2 reached").
+
+**Hours.** session_hours from the five session.json files and compute-log rows: s1 2.374, s2 1.891, s3 1.836, s4
+1.236, s5 0.82, 8.157 session hours in all, cost 0 (Kaggle free tier), against the plan's estimate of 16.39 h (s1 3.78,
+s2 3.03, s3 3.35, s4 3.39, s5 2.84). session_hours leaves out kernel boot, the kill grace and Kaggle's output save
+(rule 2b below).
 
 ## Procedure rule: the owner's 20 h (OD-10), before every session
 1. Land every earlier session first (`ibench land-sweep`).
@@ -110,6 +183,21 @@ sessions, from 2026-12-10 on the owner's instruction (D-13; the 20 h cap unchang
   reflog 22:04:12 +0530) under the owner's standing go of about 15:35Z (D-12), resting on that READY. The re-check's
   two procedure rules are 2a and 2b of the rule above; no code, notebook or prereg changed for them. Push record and
   correction of earlier push records: D-12, L-17.
+
+- 2026-12-10: write-up, tests first. New cases in tests/test_n31_report.py (precision and cell levers, same-session
+  flag, TP scaling efficiency, FAIL summary, its markdown) and tests/test_n31_results.py (every report cell, lever
+  ratio and FAIL count recomputed from the landed tidy tables; the GPUs each run used; the session hours; the
+  write-up's numbers; the repeat pattern). Before the code: 23 of the new cases failed and 19 passed (the
+  recomputation of the existing cells, the GPUs and the hours already held). Code: `sweep_report._comparisons`
+  (precision, cell, same_session, scaling_efficiency, note) and `sweep_report.fail_summary`; the existing lever test's
+  set of lever kinds now includes precision and cell. `ibench sweep report` re-run: counts unchanged (PASS 67, FAIL 17).
+  IB-03's proof cell: logical tests/test_n31_results.py "test_every_report_cell_recomputes_from_the_landed_tidy_tables",
+  contract tests/test_n31_sweep_run.py "test_the_sweep_is_committed_with_every_planned_cell_in_its_report" (it runs
+  now, no skip), safety tests/test_n31_bench.py "test_a_filled_plan_is_refused_while_the_n31_prereg_is_unfilled".
+  The row stays building. A dry run of the proofs and proofs-run gates with IB-03 green in memory only: PASS, 3 proof
+  tests ran and passed by name. Gates: full suite `1135 passed` (exit 0), `ruff check .` (exit 0),
+  `node_converge.py N3.1` RESULT: PASS, 0 failing gates (exit 0; proofs SKIP, no green row). The single-key break
+  check (harness/mutate_n31.py) was not re-run for the new report code: it has no refusal set or guard.
 
 ## Owner decisions
 Answered 2026-12-09: D-10 (the owner's words) and spec.md, "Owner decisions" (the options as shown).

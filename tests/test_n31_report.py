@@ -165,7 +165,7 @@ def test_lever_ratios_compare_each_variant_with_its_baseline_and_tp_with_the_ide
     sd = [c for c in rep["comparisons"] if c["lever"] == "sd"]
     assert {c["variant"].rsplit("-", 1)[1] for c in sd} == {"ngram", "draft"}
     assert all(c["tokens_per_s_ratio"] is None and not c["both_pass"] for c in sd)       # not landed: no ratio
-    assert {c["lever"] for c in rep["comparisons"]} == {"tp", "pc", "sd"}
+    assert {c["lever"] for c in rep["comparisons"]} == {"tp", "pc", "sd", "precision", "cell"}
 
 
 def test_the_markdown_lists_every_cell_and_every_failed_or_missing_one(tmp_path):
@@ -198,3 +198,113 @@ def test_the_cli_writes_the_report_files_for_a_filled_plan_and_refuses_an_open_o
         cli.main(["sweep", "report", "--plan", str(open_plan), "--repo-root", str(tmp_path), "--out", str(tmp_path / "o2")])
     assert cli.main(["sweep", "report", "--proposal", "--repo-root", str(ROOT), "--out", str(tmp_path / "o3")]) == 0
     assert json.loads((tmp_path / "o3" / "report.json").read_text())["source"] == "proposal"
+
+
+# ---------------------------------------------------------------- precision and cell levers, the FAIL summary (N3.1
+# write-up). Each comparison says whether its two blocks ran in the same session: a ratio across sessions compares
+# two Kaggle machines as well as the lever.
+
+def _by_id(blocks):
+    return {b.id: b for b in blocks}
+
+
+def _land_all(tmp_path, ss, ids, blocks, tps, ttft, **kw):
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    b = _by_id(blocks)
+    for i in ids:
+        _land_block(tmp_path, where[i], b[i], [_config(c, [tps[i]] * 3, [ttft[i]] * 3, **kw) for c in b[i].concurrency])
+    return where
+
+
+def test_the_precision_lever_compares_each_quantised_block_with_fp16_at_the_same_model_cell_and_tp(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    tps = {"small-fp16-tp1-short": 100.0, "small-awq-int4-tp1-short": 150.0, "large-fp16-tp2-short": 20.0,
+           "large-awq-int4-tp2-short": 70.0, "large-gptq-int4-tp1-short": 40.0}
+    ttft = {"small-fp16-tp1-short": 20.0, "small-awq-int4-tp1-short": 25.0, "large-fp16-tp2-short": 80.0,
+            "large-awq-int4-tp2-short": 60.0, "large-gptq-int4-tp1-short": 100.0}
+    where = _land_all(tmp_path, ss, tps, blocks, tps, ttft)
+    rep = sweep_report.report(tmp_path, plan)
+    prec = [c for c in rep["comparisons"] if c["lever"] == "precision"]
+    quantised = {b.id for b in blocks if b.precision != "fp16" and not b.prefix_cache and b.spec_decode == "off"}
+    assert {c["variant"] for c in prec} == quantised
+    assert len(prec) == sum(len(b.concurrency) for b in blocks if b.id in quantised)
+    awq = [c for c in prec if c["variant"] == "small-awq-int4-tp1-short"]
+    assert all((c["baseline"], c["tokens_per_s_ratio"], c["ttft_ratio"]) == ("small-fp16-tp1-short", 1.5, 1.25)
+               for c in awq) and len(awq) == 4
+    assert all(c["same_session"] is (where["small-fp16-tp1-short"] == where["small-awq-int4-tp1-short"]) for c in awq)
+    tp2 = [c for c in prec if c["variant"] == "large-awq-int4-tp2-short"]
+    assert all((c["baseline"], c["tokens_per_s_ratio"], c["ttft_ratio"]) == ("large-fp16-tp2-short", 3.5, 0.75)
+               for c in tp2)
+    assert all(c["same_session"] is False for c in tp2)          # fp16 7B ran in s3, the TP group in s5
+    none = [c for c in prec if c["variant"] == "large-gptq-int4-tp1-short"]
+    assert none and all(c["baseline"] is None and c["tokens_per_s_ratio"] is None and c["ttft_ratio"] is None
+                        and c["same_session"] is None and not c["both_pass"] for c in none)
+    assert all(c["note"] == "no fp16 block of the large model at TP 1 on the short cell" for c in none)
+
+
+def test_the_cell_lever_compares_the_medium_and_long_cells_with_the_short_cell(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    ids = ["small-fp16-tp1-short", "small-fp16-tp1-medium", "small-fp16-tp1-long", "mid-fp16-tp1-short",
+           "mid-fp16-tp1-medium"]
+    tps = dict(zip(ids, [200.0, 150.0, 100.0, 40.0, 60.0], strict=True))
+    ttft = dict(zip(ids, [20.0, 50.0, 400.0, 50.0, 125.0], strict=True))
+    where = _land_all(tmp_path, ss, ids, blocks, tps, ttft)
+    cells = [c for c in sweep_report.report(tmp_path, plan)["comparisons"] if c["lever"] == "cell"]
+    assert {c["variant"] for c in cells} == {b.id for b in blocks if b.cell in ("medium", "long") and b.group is None}
+    got = {(c["variant"], c["concurrency"]): (c["baseline"], c["tokens_per_s_ratio"], c["ttft_ratio"]) for c in cells}
+    assert got[("small-fp16-tp1-medium", 1)] == ("small-fp16-tp1-short", 0.75, 2.5)
+    assert got[("small-fp16-tp1-long", 64)] == ("small-fp16-tp1-short", 0.5, 20.0)
+    assert got[("mid-fp16-tp1-medium", 4)] == ("mid-fp16-tp1-short", 1.5, 2.5)
+    assert got[("mid-fp16-tp1-long", 1)] == ("mid-fp16-tp1-short", None, None)          # not landed: no ratio
+    same = {c["variant"]: c["same_session"] for c in cells}
+    assert same["small-fp16-tp1-medium"] is (where["small-fp16-tp1-short"] == where["small-fp16-tp1-medium"])
+    assert same["mid-fp16-tp1-medium"] is (where["mid-fp16-tp1-short"] == where["mid-fp16-tp1-medium"]) is False
+
+
+def test_the_group_levers_ran_in_one_session_and_tp_carries_its_scaling_efficiency(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    ids = ["large-awq-int4-tp1-short", "large-awq-int4-tp2-short"]
+    _land_all(tmp_path, ss, ids, blocks, dict(zip(ids, [100.0, 170.0], strict=True)),
+              dict(zip(ids, [50.0, 40.0], strict=True)))
+    comps = sweep_report.report(tmp_path, plan)["comparisons"]
+    assert all(c["same_session"] is True for c in comps if c["lever"] in ("tp", "pc", "sd"))
+    tp = [c for c in comps if c["lever"] == "tp"]
+    assert tp and all(c["scaling_efficiency"] == 0.85 for c in tp)
+    assert all(c["scaling_efficiency"] is None for c in comps if c["lever"] != "tp")
+
+
+def test_the_fail_summary_counts_failed_cells_by_metric_level_cell_and_session(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    b = _by_id(blocks)
+    spreads = {1: (1.0, 9.0), 4: (6.0, 1.0), 16: (7.0, 8.0), 64: (2.0, 2.0)}         # level -> (tokens/s, TTFT)
+    _land_block(tmp_path, where["small-fp16-tp1-short"], b["small-fp16-tp1-short"],
+                [_config(c, [1.0] * 3, [1.0] * 3, tps_spread=spreads[c][0], ttft_spread=spreads[c][1], passed=False)
+                 for c in b["small-fp16-tp1-short"].concurrency])
+    _land_block(tmp_path, where["small-fp16-tp1-long"], b["small-fp16-tp1-long"],
+                [_config(c, [1.0] * 3, [1.0] * 3, tps_spread=0.5, ttft_spread=3.0 if c != 16 else 12.0,
+                         passed=c != 16) for c in b["small-fp16-tp1-long"].concurrency])
+    rep = sweep_report.report(tmp_path, plan)
+    fs = rep["fail_summary"]
+    assert fs["fail_cells"] == rep["counts"]["FAIL"] == 4
+    assert fs["by_metric"] == {"ttft_only": 2, "tokens_per_s_only": 1, "both": 1, "undefined": 0}
+    assert fs["by_concurrency"] == {"1": {"judged": 2, "FAIL": 1}, "4": {"judged": 2, "FAIL": 1},
+                                    "16": {"judged": 2, "FAIL": 2}, "64": {"judged": 2, "FAIL": 0}}
+    assert fs["by_cell"] == {"long": {"judged": 4, "FAIL": 1}, "short": {"judged": 4, "FAIL": 3}}
+    s = where["small-fp16-tp1-short"]
+    assert fs["by_session"] == {s: {"judged": 8, "FAIL": 4}}
+    assert fs["blocks_with_fail"] == ["small-fp16-tp1-short", "small-fp16-tp1-long"]
+    assert fs["max_tokens_per_s_spread_pct_in_ttft_only_fails"] == 1.0
+    assert fs["ttft_spread_pct_range_in_ttft_only_fails"] == [9.0, 12.0]
+    md = sweep_report.markdown(rep)
+    assert "## Failed cells by metric, level, cell and session" in md
+    assert "| TTFT spread only | 2 |" in md and "| Tokens/s spread only | 1 |" in md
+    assert "| Same session |" in md and "| Note |" in md
+
+
+def test_with_nothing_failed_the_fail_summary_is_empty_not_missing(tmp_path):
+    plan, _blocks, _ss = _plan(tmp_path)
+    fs = sweep_report.report(tmp_path, plan)["fail_summary"]
+    assert fs["fail_cells"] == 0 and fs["blocks_with_fail"] == [] and fs["by_session"] == {}
+    assert fs["max_tokens_per_s_spread_pct_in_ttft_only_fails"] is None
+    assert fs["ttft_spread_pct_range_in_ttft_only_fails"] is None

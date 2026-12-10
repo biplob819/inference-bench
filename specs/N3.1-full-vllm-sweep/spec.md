@@ -261,3 +261,13 @@ today. The tag v0.3.0 is not created in this build.
 - The estimates are assumptions on one 0.5B measurement; 7B blocks may run longer or shorter by a large factor.
 - Disk: 7B fp16 weights are about 15 GB; the notebook deletes a model's cache after its last block in a session.
 - Synthetic prompts flatter neither prefix caching (one shared prefix, by design) nor speculative decoding.
+
+## Results (2026-12-10)
+All five sessions ran on Kaggle's free tier and landed (results/n31-s1 to n31-s5); the report is
+results/n31-report/report.md. 84 planned cells: PASS 67, FAIL 17, UNJUDGED 0, PARTIAL 0, MISSING 0; 16 of the 17 FAIL
+cells are on TTFT spread only, 1 on tokens/s spread only. 8.157 session hours against the 16.39 h estimate. The
+write-up (published as preregistered, pass and fail: the FAIL pattern by level, cell, session and block, the lever
+ratios, the limits and the disclosed deviations D-13 and D-14) is in RUN-STATE.md, "Results". The report gained two
+lever kinds for it, each quantised precision against fp16 at the same model, cell and TP, and each extra cell against
+the short cell, plus a "same session" flag per comparison, TP scaling efficiency and a FAIL summary
+(`sweep_report.fail_summary`); tests/test_n31_results.py recomputes every quoted number from the landed tidy tables.

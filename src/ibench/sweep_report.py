@@ -5,7 +5,10 @@ belongs to a partial block or was never landed is a row with its status and reas
 its repeats' output tokens/s and median TTFT, the p95 TTFT over its valid repeats' requests, and both spreads, judged
 under the owner's spread rule (OD-4b): `base_pct` for both metrics, and, when set, `ttft_pct_high` for TTFT at and
 above `high_from_concurrency`. Comparisons (TP 1 vs 2 against the ideal 2x, prefix cache on vs off, speculative
-decoding on vs off) are ratios of the cells' medians. Simulated runs are labelled simulated.
+decoding on vs off, each quantised precision against fp16 at the same model, cell and TP, and each extra cell against
+the grid cell) are ratios of the cells' medians; each says whether its two blocks ran in the same session. The FAIL
+summary counts failed cells by the metric that failed, by level, by cell and by session. Simulated runs are labelled
+simulated.
 """
 from __future__ import annotations
 
@@ -108,31 +111,88 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
     counts = {s: sum(r["status"] == s for r in rows) for s in STATUSES}
     return {"sweep_id": plan.sweep_id, "source": "proposal" if proposal else "owner decisions", "spread_rule": rule,
             "planned_cells": sum(len(b.concurrency) for b in blocks), "cells": rows, "counts": counts,
-            "comparisons": _comparisons(rows, blocks), "all_pass": counts["PASS"] == len(rows) and bool(rows)}
+            "comparisons": _comparisons(rows, blocks, list(dec["cells"]["grid"])),
+            "fail_summary": fail_summary(rows, rule), "all_pass": counts["PASS"] == len(rows) and bool(rows)}
 
 
-def _comparisons(rows: list[dict], blocks: list[sweep.Block]) -> list[dict]:
-    """Lever effects as ratios of medians, within each comparison group, per concurrency level."""
+def fail_summary(rows: list[dict], rule: dict) -> dict:
+    """Failed cells by the metric over its limit, by concurrency level, by cell and by planned session, each against
+    the cells judged there (PASS or FAIL)."""
+    judged = [r for r in rows if r["status"] in ("PASS", "FAIL")]
+    fails = [r for r in judged if r["status"] == "FAIL"]
+
+    def over(r: dict) -> tuple[bool | None, bool | None]:
+        t, f = r["spread_tokens_per_s_pct"], r["spread_ttft_pct"]
+        return (None if t is None else t > float(rule["base_pct"]),
+                None if f is None else f > r["ttft_limit_pct"])
+
+    kinds = [over(r) for r in fails]
+    ttft_only = [r for r, (t, f) in zip(fails, kinds, strict=True) if f is True and t is False]
+
+    def tally(key: str) -> dict:
+        keys = sorted({r[key] for r in judged}, key=lambda k: (isinstance(k, str), k))
+        return {str(k): {"judged": sum(r[key] == k for r in judged), "FAIL": sum(r[key] == k for r in fails)}
+                for k in keys}
+
+    return {"fail_cells": len(fails),
+            "by_metric": {"ttft_only": len(ttft_only),
+                          "tokens_per_s_only": sum(t is True and f is False for t, f in kinds),
+                          "both": sum(t is True and f is True for t, f in kinds),
+                          "undefined": sum(t is None or f is None for t, f in kinds)},
+            "by_concurrency": tally("concurrency"), "by_cell": tally("cell"), "by_session": tally("session"),
+            "blocks_with_fail": list(dict.fromkeys(r["block"] for r in fails)),
+            "max_tokens_per_s_spread_pct_in_ttft_only_fails":
+                max(r["spread_tokens_per_s_pct"] for r in ttft_only) if ttft_only else None,
+            "ttft_spread_pct_range_in_ttft_only_fails":
+                [min(r["spread_ttft_pct"] for r in ttft_only), max(r["spread_ttft_pct"] for r in ttft_only)]
+                if ttft_only else None}
+
+
+def _plain(b: sweep.Block) -> bool:
+    return not b.prefix_cache and b.spec_decode == "off"
+
+
+def _comparisons(rows: list[dict], blocks: list[sweep.Block], grid: list[str]) -> list[dict]:
+    """Lever effects as ratios of medians per concurrency level: within each comparison group (TP, prefix cache,
+    speculative decoding), each quantised precision against fp16 at the same model, cell and TP, and each cell
+    outside the grid against the first grid cell. A variant with no baseline block is listed with a note."""
     cell = {(r["block"], r["concurrency"]): r for r in rows}
-    out = []
+    pairs: list[tuple[str, sweep.Block | None, sweep.Block, str | None]] = []
     groups: dict[str, list[sweep.Block]] = {}
     for b in blocks:
         if b.group:
             groups.setdefault(b.group, []).append(b)
     for g, members in groups.items():
-        lever = g.rsplit("-", 1)[1]
         base = next(b for b in members if b.tp == 1 and not b.prefix_cache and b.spec_decode == "off")
-        for other in (b for b in members if b is not base):
-            for conc in base.concurrency:
-                a, z = cell[(base.id, conc)], cell[(other.id, conc)]
-                ratio = (round(z["tokens_per_s_median"] / a["tokens_per_s_median"], 4)
-                         if a["tokens_per_s_median"] and z["tokens_per_s_median"] else None)
-                ttft = (round(z["ttft_ms_median"] / a["ttft_ms_median"], 4)
-                        if a["ttft_ms_median"] and z["ttft_ms_median"] else None)
-                out.append({"group": g, "lever": lever, "baseline": base.id, "variant": other.id, "concurrency": conc,
-                            "tokens_per_s_ratio": ratio, "ttft_ratio": ttft,
-                            "ideal_tokens_per_s_ratio": float(other.tp) if lever == "tp" else None,
-                            "both_pass": a["status"] == "PASS" and z["status"] == "PASS"})
+        pairs += [(g.rsplit("-", 1)[1], base, other, None) for other in members if other is not base]
+    for b in blocks:
+        if b.precision != "fp16" and _plain(b):
+            base = next((x for x in blocks if (x.role, x.cell, x.tp, x.precision) == (b.role, b.cell, b.tp, "fp16")
+                         and _plain(x)), None)
+            note = None if base else f"no fp16 block of the {b.role} model at TP {b.tp} on the {b.cell} cell"
+            pairs.append(("precision", base, b, note))
+    for b in blocks:
+        if b.group is None and b.cell not in grid:
+            base = next((x for x in blocks if (x.role, x.precision, x.tp, x.cell) == (b.role, b.precision, b.tp,
+                                                                                      grid[0]) and _plain(x)), None)
+            note = None if base else f"no {grid[0]}-cell block of the {b.role} model at {b.precision}, TP {b.tp}"
+            pairs.append(("cell", base, b, note))
+    out = []
+    for lever, base, other, note in pairs:
+        for conc in other.concurrency:
+            z = cell[(other.id, conc)]
+            a = cell.get((base.id, conc)) if base else None
+            ratio = (round(z["tokens_per_s_median"] / a["tokens_per_s_median"], 4)
+                     if a and a["tokens_per_s_median"] and z["tokens_per_s_median"] else None)
+            ttft = (round(z["ttft_ms_median"] / a["ttft_ms_median"], 4)
+                    if a and a["ttft_ms_median"] and z["ttft_ms_median"] else None)
+            ideal = float(other.tp) / float(base.tp) if lever == "tp" and base else None
+            out.append({"group": other.group if lever in ("tp", "pc", "sd") else None, "lever": lever,
+                        "baseline": base.id if base else None, "variant": other.id, "concurrency": conc,
+                        "tokens_per_s_ratio": ratio, "ttft_ratio": ttft, "ideal_tokens_per_s_ratio": ideal,
+                        "scaling_efficiency": round(ratio / ideal, 4) if ideal and ratio is not None else None,
+                        "same_session": (a["session"] == z["session"]) if a else None,
+                        "both_pass": bool(a) and a["status"] == "PASS" and z["status"] == "PASS", "note": note})
     return out
 
 
@@ -163,11 +223,30 @@ def markdown(rep: dict) -> str:
                 "ttft_ms_median", "ttft_ms_p95", "spread_tokens_per_s_pct", "spread_ttft_pct", "valid_repeats",
                 "status", "simulated")) + " |")
         lines.append("")
-    lines += ["## Levers", "", "| Lever | Baseline | Variant | Concurrency | Tokens/s ratio | Ideal | TTFT ratio | Both pass |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    lines += ["## Levers", "",
+              ("Ratios are variant over baseline, of the cells' medians. A ratio across sessions also compares two "
+               "Kaggle machines."), "",
+              ("| Lever | Baseline | Variant | Concurrency | Tokens/s ratio | Ideal | Scaling efficiency | TTFT ratio | "
+               "Both pass | Same session | Note |"),
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     lines += ["| " + " | ".join(_fmt(c[k]) for k in ("lever", "baseline", "variant", "concurrency", "tokens_per_s_ratio",
-                                                   "ideal_tokens_per_s_ratio", "ttft_ratio", "both_pass")) + " |"
+                                                   "ideal_tokens_per_s_ratio", "scaling_efficiency", "ttft_ratio",
+                                                   "both_pass", "same_session", "note")) + " |"
               for c in rep["comparisons"]]
+    fs = rep["fail_summary"]
+    lines += ["", "## Failed cells by metric, level, cell and session", "",
+              f"{fs['fail_cells']} failed cells in {len(fs['blocks_with_fail'])} blocks.", "",
+              "| Metric over its limit | Failed cells |", "| --- | --- |",
+              f"| TTFT spread only | {fs['by_metric']['ttft_only']} |",
+              f"| Tokens/s spread only | {fs['by_metric']['tokens_per_s_only']} |",
+              f"| Both | {fs['by_metric']['both']} |", f"| Undefined (zero median) | {fs['by_metric']['undefined']} |",
+              "", f"Largest tokens/s spread in a TTFT-only failed cell: "
+              f"{_fmt(fs['max_tokens_per_s_spread_pct_in_ttft_only_fails'])}%; TTFT spread in those cells: "
+              + ("-" if fs["ttft_spread_pct_range_in_ttft_only_fails"] is None else
+                 " to ".join(f"{v:g}%" for v in fs["ttft_spread_pct_range_in_ttft_only_fails"])) + "."]
+    for title, key in (("Concurrency", "by_concurrency"), ("Cell", "by_cell"), ("Session", "by_session")):
+        lines += ["", f"| {title} | Judged cells | Failed |", "| --- | --- | --- |"]
+        lines += [f"| {k} | {v['judged']} | {v['FAIL']} |" for k, v in fs[key].items()]
     bad = [r for r in rep["cells"] if r["status"] != "PASS"]
     lines += ["", "## Failed, unjudged, partial and missing cells (published, never dropped)", ""]
     lines += [f"- {r['block']} c{r['concurrency']}: {r['status']}" + (f" ({r['reason']})" if r["reason"] else "")

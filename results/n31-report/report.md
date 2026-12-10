@@ -150,24 +150,117 @@ Cells: 84 planned; PASS 67, FAIL 17, UNJUDGED 0, PARTIAL 0, MISSING 0
 
 ## Levers
 
-| Lever | Baseline | Variant | Concurrency | Tokens/s ratio | Ideal | TTFT ratio | Both pass |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 1 | 1.1341 | - | 0.1858 | True |
-| pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 4 | 1.488 | - | 0.1546 | True |
-| pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 16 | 2.1653 | - | 0.2576 | False |
-| pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 64 | 2.8164 | - | 0.1387 | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 1 | 4.6215 | - | 1.052 | True |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 4 | 2.1425 | - | 0.7571 | True |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 16 | 1.5395 | - | 0.5024 | True |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 64 | 0.9244 | - | 1.0167 | True |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 1 | 2.3687 | - | 2.0832 | True |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 4 | 1.3234 | - | 1.4399 | True |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 16 | 1.0353 | - | 1.0427 | False |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 64 | 0.7773 | - | 1.5995 | True |
-| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 1 | 1.7741 | 2 | 0.6983 | True |
-| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 4 | 1.7113 | 2 | 0.6457 | True |
-| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 16 | 1.644 | 2 | 0.589 | False |
-| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 64 | 1.5325 | 2 | 0.6396 | False |
+Ratios are variant over baseline, of the cells' medians. A ratio across sessions also compares two Kaggle machines.
+
+| Lever | Baseline | Variant | Concurrency | Tokens/s ratio | Ideal | Scaling efficiency | TTFT ratio | Both pass | Same session | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 1 | 1.1341 | - | - | 0.1858 | True | True | - |
+| pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 4 | 1.488 | - | - | 0.1546 | True | True | - |
+| pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 16 | 2.1653 | - | - | 0.2576 | False | True | - |
+| pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 64 | 2.8164 | - | - | 0.1387 | False | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 1 | 4.6215 | - | - | 1.052 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 4 | 2.1425 | - | - | 0.7571 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 16 | 1.5395 | - | - | 0.5024 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 64 | 0.9244 | - | - | 1.0167 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 1 | 2.3687 | - | - | 2.0832 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 4 | 1.3234 | - | - | 1.4399 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 16 | 1.0353 | - | - | 1.0427 | False | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 64 | 0.7773 | - | - | 1.5995 | True | True | - |
+| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 1 | 1.7741 | 2 | 0.8871 | 0.6983 | True | True | - |
+| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 4 | 1.7113 | 2 | 0.8557 | 0.6457 | True | True | - |
+| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 16 | 1.644 | 2 | 0.822 | 0.589 | False | True | - |
+| tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 64 | 1.5325 | 2 | 0.7662 | 0.6396 | False | True | - |
+| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 1 | 1.5087 | - | - | 1.1861 | True | True | - |
+| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 4 | 1.4615 | - | - | 1.2277 | True | True | - |
+| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 16 | 1.3447 | - | - | 1.2274 | True | True | - |
+| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 64 | 1.1029 | - | - | 1.1261 | True | True | - |
+| precision | small-fp16-tp1-short | small-gptq-int4-tp1-short | 1 | 1.515 | - | - | 1.1525 | True | True | - |
+| precision | small-fp16-tp1-short | small-gptq-int4-tp1-short | 4 | 1.4671 | - | - | 1.1979 | True | True | - |
+| precision | small-fp16-tp1-short | small-gptq-int4-tp1-short | 16 | 1.3408 | - | - | 1.2182 | False | True | - |
+| precision | small-fp16-tp1-short | small-gptq-int4-tp1-short | 64 | 1.1121 | - | - | 1.0923 | True | True | - |
+| precision | small-fp16-tp1-short | small-gptq-int8-tp1-short | 1 | 1.321 | - | - | 1.0784 | False | True | - |
+| precision | small-fp16-tp1-short | small-gptq-int8-tp1-short | 4 | 1.2734 | - | - | 1.2016 | False | True | - |
+| precision | small-fp16-tp1-short | small-gptq-int8-tp1-short | 16 | 1.2322 | - | - | 1.2295 | False | True | - |
+| precision | small-fp16-tp1-short | small-gptq-int8-tp1-short | 64 | 1.0533 | - | - | 1.1512 | True | True | - |
+| precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 1 | 2.9517 | - | - | 0.7634 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 4 | 1.9522 | - | - | 0.9188 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 16 | 1.6298 | - | - | 0.8853 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 64 | 1.2301 | - | - | 0.9612 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-gptq-int4-tp1-short | 1 | 2.9956 | - | - | 0.7597 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-gptq-int4-tp1-short | 4 | 1.9733 | - | - | 0.9206 | False | False | - |
+| precision | mid-fp16-tp1-short | mid-gptq-int4-tp1-short | 16 | 1.6374 | - | - | 0.8794 | False | False | - |
+| precision | mid-fp16-tp1-short | mid-gptq-int4-tp1-short | 64 | 1.2303 | - | - | 0.9655 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-gptq-int8-tp1-short | 1 | 2.3627 | - | - | 0.816 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-gptq-int8-tp1-short | 4 | 1.5567 | - | - | 1.0421 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-gptq-int8-tp1-short | 16 | 1.3934 | - | - | 1.0017 | True | False | - |
+| precision | mid-fp16-tp1-short | mid-gptq-int8-tp1-short | 64 | 1.1253 | - | - | 1.0745 | True | False | - |
+| precision | - | large-gptq-int4-tp1-short | 1 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-gptq-int4-tp1-short | 4 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-gptq-int4-tp1-short | 16 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-gptq-int4-tp1-short | 64 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-gptq-int8-tp1-short | 1 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-gptq-int8-tp1-short | 4 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-gptq-int8-tp1-short | 16 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-gptq-int8-tp1-short | 64 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-awq-int4-tp1-short | 1 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-awq-int4-tp1-short | 4 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-awq-int4-tp1-short | 16 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | - | large-awq-int4-tp1-short | 64 | - | - | - | - | False | - | no fp16 block of the large model at TP 1 on the short cell |
+| precision | large-fp16-tp2-short | large-awq-int4-tp2-short | 1 | 4.7627 | - | - | 0.7967 | False | False | - |
+| precision | large-fp16-tp2-short | large-awq-int4-tp2-short | 4 | 2.3597 | - | - | 0.7774 | True | False | - |
+| precision | large-fp16-tp2-short | large-awq-int4-tp2-short | 16 | 1.8649 | - | - | 0.8959 | False | False | - |
+| precision | large-fp16-tp2-short | large-awq-int4-tp2-short | 64 | 1.3093 | - | - | 1.0033 | False | False | - |
+| cell | small-fp16-tp1-short | small-fp16-tp1-medium | 1 | 0.9488 | - | - | 2.3269 | True | True | - |
+| cell | small-fp16-tp1-short | small-fp16-tp1-medium | 4 | 0.8576 | - | - | 3.9229 | False | True | - |
+| cell | small-fp16-tp1-short | small-fp16-tp1-medium | 16 | 0.714 | - | - | 3.1244 | False | True | - |
+| cell | small-fp16-tp1-short | small-fp16-tp1-medium | 64 | 0.5498 | - | - | 3.9628 | True | True | - |
+| cell | small-fp16-tp1-short | small-fp16-tp1-long | 1 | 0.7254 | - | - | 16.7827 | True | True | - |
+| cell | small-fp16-tp1-short | small-fp16-tp1-long | 4 | 0.4219 | - | - | 26.8327 | True | True | - |
+| cell | small-fp16-tp1-short | small-fp16-tp1-long | 16 | 0.2204 | - | - | 11.8633 | True | True | - |
+| cell | small-fp16-tp1-short | small-fp16-tp1-long | 64 | 0.1223 | - | - | 34.4586 | True | True | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 1 | 1.3802 | - | - | 2.8019 | True | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 4 | 0.8845 | - | - | 4.0349 | False | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 16 | 0.7239 | - | - | 2.5733 | False | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 64 | 0.5727 | - | - | 3.8945 | True | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 1 | 1.1249 | - | - | 20.561 | True | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 4 | 0.4587 | - | - | 25.1242 | True | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 16 | 0.2312 | - | - | 9.491 | True | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 64 | 0.1321 | - | - | 31.261 | True | False | - |
+
+## Failed cells by metric, level, cell and session
+
+17 failed cells in 9 blocks.
+
+| Metric over its limit | Failed cells |
+| --- | --- |
+| TTFT spread only | 16 |
+| Tokens/s spread only | 1 |
+| Both | 0 |
+| Undefined (zero median) | 0 |
+
+Largest tokens/s spread in a TTFT-only failed cell: 2.83616%; TTFT spread in those cells: 5.02779% to 22.109%.
+
+| Concurrency | Judged cells | Failed |
+| --- | --- | --- |
+| 1 | 21 | 2 |
+| 4 | 21 | 4 |
+| 16 | 21 | 8 |
+| 64 | 21 | 3 |
+
+| Cell | Judged cells | Failed |
+| --- | --- | --- |
+| long | 8 | 0 |
+| medium | 8 | 4 |
+| shared-system-prompt | 8 | 2 |
+| short | 60 | 11 |
+
+| Session | Judged cells | Failed |
+| --- | --- | --- |
+| s1 | 40 | 10 |
+| s2 | 12 | 2 |
+| s3 | 16 | 3 |
+| s4 | 8 | 0 |
+| s5 | 8 | 2 |
 
 ## Failed, unjudged, partial and missing cells (published, never dropped)
 
