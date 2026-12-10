@@ -308,3 +308,102 @@ def test_with_nothing_failed_the_fail_summary_is_empty_not_missing(tmp_path):
     assert fs["fail_cells"] == 0 and fs["blocks_with_fail"] == [] and fs["by_session"] == {}
     assert fs["max_tokens_per_s_spread_pct_in_ttft_only_fails"] is None
     assert fs["ttft_spread_pct_range_in_ttft_only_fails"] is None
+
+
+# ---------------------------------------------------------------- the verifier's minors and the D-9 disclosure (N3.1
+# close): decode ITL per cell and a check of each block's ITL across levels, the repeat pattern D-9 names, and the
+# markdown as a rendering of report.json alone.
+
+def _land_itl(repo, session, block, itl_by_level):
+    """A block whose requests carry a per-request mean ITL: level -> one value per repeat (every request alike)."""
+    configs = [_config(c, [100.0] * len(itl_by_level[c]), [50.0] * len(itl_by_level[c])) for c in block.concurrency]
+    d = _land_block(repo, session, block, configs)
+    rows = [{"run_id": rid, "ok": True, "ttft_ms": 50.0, "itl_ms_mean": v} for c in configs
+            for rid, v in zip(c["run_ids"], itl_by_level[c["concurrency"]], strict=True) for _ in range(4)]
+    rows.append({"run_id": configs[0]["run_ids"][0], "ok": False, "ttft_ms": None, "itl_ms_mean": 999.0})
+    pd.DataFrame(rows).to_parquet(d / "tidy" / "requests.parquet")
+    return d
+
+
+def test_a_cell_carries_its_decode_itl_median_and_the_range_over_its_repeats(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    b = _by_id(blocks)["small-fp16-tp1-short"]
+    _land_itl(tmp_path, where[b.id], b, {1: [6.0, 6.2, 6.1], 4: [7.0, 7.0, 7.1], 16: [9.0] * 3, 64: [15.0] * 3})
+    rows = {r["concurrency"]: r for r in sweep_report.report(tmp_path, plan)["cells"] if r["block"] == b.id}
+    assert rows[1]["itl_ms_median"] == 6.1 and rows[1]["itl_ms_repeat_range"] == [6.0, 6.2]   # failed request left out
+    assert rows[64]["itl_ms_repeat_range"] == [15.0, 15.0]
+    other = next(r for r in sweep_report.report(tmp_path, plan)["cells"] if r["block"] != b.id)
+    assert other["itl_ms_median"] is None and other["itl_ms_repeat_range"] is None             # not landed
+
+
+def test_without_an_itl_column_the_cell_has_no_itl_and_no_check_fires(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    b = blocks[0]
+    _land_block(tmp_path, ss[0].id, b, [_config(c, [1.0] * 3, [1.0] * 3) for c in b.concurrency])
+    rep = sweep_report.report(tmp_path, plan)
+    assert all(r["itl_ms_median"] is None for r in rep["cells"]) and rep["decode_itl_checks"] == []
+
+
+def test_a_cell_slower_per_decode_step_than_its_next_level_is_listed_and_ratios_over_it_carry_a_note(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    b = _by_id(blocks)
+    base, ngram = b["mid-fp16-tp1-short"], b["mid-fp16-tp1-short-sd-ngram"]
+    _land_itl(tmp_path, where[base.id], base, {1: [23.9, 24.1, 24.2], 4: [16.5, 16.5, 16.6], 16: [19.9] * 3,
+                                               64: [38.6] * 3})
+    _land_itl(tmp_path, where[ngram.id], ngram, {1: [16.2] * 3, 4: [24.0] * 3, 16: [39.0] * 3, 64: [94.0] * 3})
+    peer = b["mid-fp16-tp1-medium"]
+    _land_itl(tmp_path, where[peer.id], peer, {1: [17.1, 17.2, 17.1], 4: [18.0] * 3, 16: [27.0] * 3, 64: [65.0] * 3})
+    rep = sweep_report.report(tmp_path, plan)
+    assert rep["decode_itl_checks"] == [{"block": base.id, "concurrency": 1, "itl_ms_repeat_range": [23.9, 24.2],
+                                         "next_concurrency": 4, "next_itl_ms_repeat_range": [16.5, 16.6],
+                                         "peer_itl_ms_range": [17.1, 17.2],
+                                         "peers": [peer.id]}]
+    flagged = [c for c in rep["comparisons"] if c["baseline"] == base.id and c["concurrency"] == 1]
+    assert flagged and all("decode ITL at c1 (23.9-24.2 ms) is above its own at c4 (16.5-16.6 ms)" in c["note"]
+                           for c in flagged)
+    assert all("(the same model's other blocks at c1: 17.1-17.2 ms)" in c["note"] for c in flagged)
+    assert all(c["note"] is None for c in rep["comparisons"] if c["baseline"] == base.id and c["concurrency"] != 1)
+    md = sweep_report.markdown(rep)
+    assert "## Decode ITL across levels" in md and f"| {base.id} | 1 | 23.9-24.2 | 4 | 16.5-16.6 |" in md
+
+
+def test_a_block_with_the_same_farthest_repeat_at_every_level_is_listed_for_d9(tmp_path):
+    plan, blocks, ss = _plan(tmp_path)
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    b = _by_id(blocks)
+    drift, mixed = b["small-fp16-tp1-medium"], b["small-fp16-tp1-long"]
+    _land_block(tmp_path, where[drift.id], drift,
+                [_config(c, [100.0, 103.0, 100.5], [40.0, 40.5, 44.0]) for c in drift.concurrency])
+    far = {1: [44.0, 40.0, 40.5], 4: [40.0, 44.0, 40.5], 16: [40.0, 40.5, 44.0], 64: [40.0, 40.5, 44.0]}
+    _land_block(tmp_path, where[mixed.id], mixed, [_config(c, [100.0] * 3, far[c]) for c in mixed.concurrency])
+    # equal values have no farthest repeat: mixed's tokens/s (all 100.0) is no pattern
+    rep = sweep_report.report(tmp_path, plan)
+    assert rep["repeat_patterns"] == [{"block": drift.id, "metric": "ttft", "repeat": 2, "levels": [1, 4, 16, 64]},
+                                      {"block": drift.id, "metric": "tokens_per_s", "repeat": 1,
+                                       "levels": [1, 4, 16, 64]}]
+    md = sweep_report.markdown(rep)
+    assert "## Repeat patterns (D-9)" in md and f"- {drift.id}: r2 is farthest from the level's TTFT median" in md
+
+
+def test_with_no_repeat_pattern_the_section_says_none(tmp_path):
+    plan, _blocks, _ss = _plan(tmp_path)
+    rep = sweep_report.report(tmp_path, plan)
+    assert rep["repeat_patterns"] == []
+    section = sweep_report.markdown(rep).split("## Repeat patterns (D-9)")[1].split("\n## ")[0]
+    assert "\n- none\n" in section and "D-17" not in section
+
+
+def test_the_markdown_renders_the_same_from_report_json_as_from_the_report(tmp_path):
+    """report.md is a rendering of report.json alone: JSON's text keys (sort_keys orders "16" before "4") change
+    nothing in the markdown."""
+    plan, blocks, ss = _plan(tmp_path)
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    b = _by_id(blocks)["small-fp16-tp1-short"]
+    _land_itl(tmp_path, where[b.id], b, {1: [6.0, 6.2, 6.1], 4: [5.0] * 3, 16: [9.0] * 3, 64: [15.0] * 3})
+    out = tmp_path / "out"
+    rep = sweep_report.write(tmp_path, plan, out)
+    again = json.loads((out / "report.json").read_text())
+    assert list(again["fail_summary"]["by_concurrency"]) == ["1", "16", "4", "64"]          # text order in JSON
+    assert sweep_report.markdown(again) == sweep_report.markdown(rep) == (out / "report.md").read_text()

@@ -207,3 +207,67 @@ def test_the_one_block_where_the_same_repeat_is_farthest_from_the_ttft_median_at
         if len(far) == 1:
             same[f.parent.name] = far.pop()
     assert same == {"small-fp16-tp1-medium": 2}
+    assert [(p["block"], p["metric"], p["repeat"]) for p in REPORT["repeat_patterns"]] == [
+        ("small-fp16-tp1-medium", "ttft", 2)]
+
+
+# ---------------------------------------------------------------- N3.1 close: the verifier's minors and the owner's
+# D-9 answer (D-17), on the committed files.
+
+def _itl_ranges() -> dict[tuple[str, int], tuple[float, float]]:
+    """(block, concurrency) -> (min, max) over its repeats of the median per-request mean ITL of ok requests."""
+    _, blocks, ss = _plan()
+    where = {b.id: s.id for s in ss for b in s.blocks}
+    out = {}
+    for b in blocks:
+        folder = RESULTS / f"n31-{where[b.id]}" / b.id / "tidy"
+        runs, reqs = pd.read_parquet(folder / "runs.parquet"), pd.read_parquet(folder / "requests.parquet")
+        for conc, g in runs.groupby("concurrency"):
+            meds = [float(reqs[(reqs["run_id"] == rid) & reqs["ok"]]["itl_ms_mean"].median()) for rid in g["run_id"]]
+            out[(b.id, int(conc))] = (round(min(meds), 3), round(max(meds), 3))
+    return out
+
+
+def test_report_md_is_the_rendering_of_report_json():
+    from ibench import sweep_report
+    assert sweep_report.markdown(REPORT) == (RESULTS / "n31-report" / "report.md").read_text()
+
+
+def test_the_decode_itl_checks_recompute_from_the_landed_tidy_tables():
+    """A cell whose decode ITL is above its own block's at the next level, on every repeat: three c1 cells, the
+    mid-fp16-tp1-short baseline (about 24 ms against 17.1-17.9 ms in that model's other blocks) among them."""
+    itl = _itl_ranges()
+    want = []
+    for (block, conc), (lo, _hi) in sorted(itl.items(), key=lambda kv: kv[0]):
+        nxt = sorted(c for (b, c) in itl if b == block and c > conc)
+        if nxt and lo > itl[(block, nxt[0])][1]:
+            want.append((block, conc, nxt[0]))
+    got = [(c["block"], c["concurrency"], c["next_concurrency"]) for c in REPORT["decode_itl_checks"]]
+    assert sorted(got) == sorted(want) == sorted([("large-fp16-tp2-short", 1, 4), ("mid-fp16-tp1-short", 1, 4),
+                                                  ("small-fp16-tp1-short", 1, 4)])
+    mid = next(c for c in REPORT["decode_itl_checks"] if c["block"] == "mid-fp16-tp1-short")
+    assert mid["itl_ms_repeat_range"] == pytest.approx(list(itl[("mid-fp16-tp1-short", 1)]), abs=1e-3)
+    assert 23.9 <= mid["itl_ms_repeat_range"][0] and mid["itl_ms_repeat_range"][1] <= 24.2
+    assert 17.0 <= mid["peer_itl_ms_range"][0] and mid["peer_itl_ms_range"][1] <= 17.95
+    assert set(mid["peers"]) == {"mid-fp16-tp1-medium", "mid-fp16-tp1-long", "mid-fp16-tp1-shared-system-prompt",
+                                 "mid-fp16-tp1-shared-system-prompt-pc"}
+    ngram = next(c for c in REPORT["comparisons"]
+                 if c["variant"] == "mid-fp16-tp1-short-sd-ngram" and c["concurrency"] == 1)
+    assert ngram["tokens_per_s_ratio"] == 4.6215 and "decode ITL at c1" in ngram["note"]
+
+
+def test_the_write_up_records_the_owners_d9_answer_and_the_itl_note():
+    text = (ROOT / "specs" / "N3.1-full-vllm-sweep" / "RUN-STATE.md").read_text()
+    section = text.split("## Results (published as preregistered, pass and fail)")[1].split("\n## ")[0]
+    assert "engineering-manager" not in section
+    assert "D-17" in section and "No reopen, disclose it (Recommended)" in section
+    assert "24.0" in section and "flattered" in section
+    decisions = (ROOT / "docs" / "decisions.md").read_text()
+    d17 = decisions.split("## D-17")[1].split("\n## ")[0]
+    assert '"No reopen, disclose it (Recommended)"' in d17 and "Decided by:** the owner" in d17
+
+
+def test_every_n31_compute_log_row_names_the_deviations_d13_and_d14():
+    log = (ROOT / "docs" / "compute-log.md").read_text()
+    rows = [ln for ln in log.splitlines() if "N3.1 sweep session s" in ln]
+    assert len(rows) == 5 and all("D-13" in r and "D-14" in r for r in rows)

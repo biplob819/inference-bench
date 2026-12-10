@@ -1,8 +1,9 @@
 # N3.1 run state
 
-**Now:** all five sessions are landed (results/n31-s1 to n31-s5) and the report is built (results/n31-report/).
-The results below are published as preregistered, pass and fail. IB-03's proof cell names three tests that run on
-the committed results; the row stays building until a fresh verifier passes it. Earlier: the pre-run re-check of
+**Now:** IB-03 is green (2026-12-10): all five sessions are landed (results/n31-s1 to n31-s5), the report is built
+(results/n31-report/), and a fresh verifier passed N3.1 with no blockers. The results below are published as
+preregistered, pass and fail. The verifier's minors are closed (history, 2026-12-10, last entry) and the owner's
+answer on D-9's reopen condition is D-17. Earlier: the pre-run re-check of
 v0.3.0 at ace837e came back READY, and main and tag v0.3.0 were pushed (2026-12-09 16:34Z) under the owner's standing
 go (D-12). The prereg is unchanged (sha256 2b73b880…a910).
 
@@ -28,8 +29,9 @@ the 16 TTFT-only cells the TTFT spread is 5.03% to 22.11% and the tokens/s sprea
   2 FAIL cells. Every cell of the two long-cell blocks passes.
 - Repeats: in one block, small-fp16-tp1-medium, the same repeat (r2) is farthest from the level's TTFT median at all
   four levels; its TTFT spread at c1 and c64 is 1.00% and 0.70% (PASS). D-9 names this shape as a reason to reopen
-  ("r0 consistently off at every level"); whether it does is the engineering-manager's call, not made here. In no
-  other block is one repeat farthest at every level.
+  ("r0 consistently off at every level"). The owner's answer: "No reopen, disclose it (Recommended)" (D-17). It is
+  disclosed here and in report.md ("Repeat patterns (D-9)"); no cell is re-run and no status changes. In no other
+  block is one repeat farthest at every level, for TTFT or tokens/s.
 - The data does not say why these cells spread; nothing here explains it.
 
 **Levers** (variant over baseline, ratios of the cells' medians, at c1, c4, c16, c64; report "Levers").
@@ -42,7 +44,13 @@ the 16 TTFT-only cells the TTFT spread is 5.03% to 22.11% and the tokens/s sprea
   0.7571, 0.5024, 1.0167; draft model (0.5B) tokens/s 2.3687, 1.3234, 1.0353, 0.7773, TTFT 2.0832, 1.4399, 1.0427,
   1.5995. The draft block's c16 cell FAILs (TTFT 11.65%). The baseline mid-fp16-tp1-short c1 runs at 41.258 tokens/s,
   below the same model's medium-cell c1 (56.946) and long-cell c1 (46.411); every c1 ratio against it (speculative,
-  the 1.5B precisions, the 1.5B cells) uses that cell.
+  the 1.5B precisions, the 1.5B cells) uses that cell. Its decode ITL at c1 is about 24.0-24.2 ms (23.918 to 24.178
+  over its three repeats), above its own c4 (16.49-16.56 ms) and above the 17.10-17.90 ms of the same model's four
+  other blocks at c1 (report "Decode ITL across levels"), so the c1 tokens/s ratios over it, the ngram 4.6215 among
+  them, are likely flattered. The same check lists two more c1 cells: large-fp16-tp2-short c1 (61.01-61.59 ms against
+  35.54-35.73 ms at its own c4; no other 7B fp16 block), the baseline of the 7B TP 2 precision ratio 4.7627 at c1;
+  and small-fp16-tp1-short c1 (6.00-6.04 ms against 5.96-5.98 ms at its own c4, under 1% apart, and below the
+  6.26-6.95 ms of the 0.5B's other blocks). Every lever ratio over these three cells carries a note in the report.
 - Precision against fp16 at the same model, cell and TP. 0.5B, short (all in s1): awq-int4 tokens/s 1.5087, 1.4615,
   1.3447, 1.1029; gptq-int4 1.515, 1.4671, 1.3408, 1.1121; gptq-int8 1.321, 1.2734, 1.2322, 1.0533; TTFT ratios 1.0784
   to 1.2295. 1.5B, short (quantised in s1, fp16 in s3, so across sessions): awq-int4 2.9517, 1.9522, 1.6298, 1.2301;
@@ -209,3 +217,16 @@ Answered 2026-12-09: D-10 (the owner's words) and spec.md, "Owner decisions" (th
 - 2026-12-10: session s4 (kernel biplob819/inference-bench-n31-s4 version 1, pushed 11:07Z, queued at Kaggle for a while, COMPLETE by 13:27Z; session_hours 1.236). Saved output (L-16): only n31_s4_results.zip. `ibench land-sweep --session s4`: session s4, 24 run(s) and 8 warm-up pass(es) landed in results/n31-s4/. Every planned block ran. Spread FAIL in 0, published as FAIL with no re-run (OD-6 a).
 - 2026-12-10: s5 pushed at 14:10Z, after the D-14 check (`kaggle quota` 17.28 h left; s5's worst case 5.32 h and voice-rag-reference N2.1's 8.1 h, both started now, plus 0.5 h, fit).
 - 2026-12-10: session s5 (kernel biplob819/inference-bench-n31-s5 version 1, pushed 14:10Z, COMPLETE 15:01Z; session_hours 0.82). Saved output (L-16): only n31_s5_results.zip. `ibench land-sweep --session s5`: PASS, 24 runs and 8 warm-up passes in results/n31-s5/; large-awq-int4-tp1-short spread PASS, large-awq-int4-tp2-short spread FAIL (TTFT 14.98%), published as FAIL with no re-run (OD-6 a). All five sessions are landed. Next: the write-up and a fresh verifier; IB-03 stays building.
+- 2026-12-10: a fresh verifier passed N3.1 (no blockers). The owner answered D-9's reopen condition for
+  small-fp16-tp1-medium's r2: "No reopen, disclose it (Recommended)" (D-17). The verifier's minors, closed tests
+  first: (1) each cell now carries its decode ITL, and a "Decode ITL across levels" check lists a cell whose ITL is
+  above its own block's at the next level on every repeat (mid-fp16-tp1-short c1, large-fp16-tp2-short c1,
+  small-fp16-tp1-short c1), with a note on every lever ratio over it (the Results "Levers" bullet says the ngram
+  4.6215 at c1 is likely flattered); (2) the five N3.1 compute-log rows name D-13 and D-14; (3) report.md is pinned to
+  report.json by a test that renders the markdown from report.json alone (the markdown now orders counts and the
+  concurrency table itself, so JSON's text key order changes nothing). The report also lists the repeat pattern D-9
+  names ("Repeat patterns (D-9)"). Counts unchanged (PASS 67, FAIL 17). IB-03 flipped to green; converge below.
+- 2026-12-10: gates after the flip: full suite `1256 passed` (exit 0), `ruff check .` (exit 0, after one style fix:
+  itertools.pairwise), `node_converge.py N3.1` RESULT: PASS, 0 failing gates (exit 0): proofs PASS (1 green row,
+  every dimension proven), proofs-run PASS (3 proof tests ran and passed, each checked by name). Tests first: the 11
+  new cases failed before the code (log: the builder's scratch folder, n31close-red.txt).

@@ -280,3 +280,49 @@ The owner writes these entries, in the owner's own words, once the evidence exis
 **Why it loses:** No measured run can happen before the owner answers, and an explicit backend is what L-9 asks for; if the owner picks another, the constant becomes a recorded setting before the plan is built.
 **Reopen if:** The owner answers OD-5 other than (a), or OD-2's start check shows triton attention does not start on the T4.
 
+
+## D-16: The N4.1 setup: every recommended option of OD-1 to OD-12, and the start check this week (N4.1)
+
+**Date:** 2026-12-10 · **Decided by:** the owner, in the orchestrating session's question widget at about 16:00Z, two
+answers quoted as given. N4.1 setup (OD-1 to OD-12, every recommended option): "Accept all (Recommended)". Start
+check timing: "This week, when a slot frees (Recommended)".
+**Context:** specs/N4.1-sglang-comparison/spec.md lists OD-1 to OD-12 with a recommendation each (D-15). OD-2 (a) is
+a start check before amendment 3 is final; OD-6's recommendation is "decided by OD-2's check". `kaggle quota` refreshes
+at 2026-12-12T00:00Z.
+**Decision:**
+1. The owner's words: "Accept all (Recommended)" and "This week, when a slot frees (Recommended)".
+2. Orchestrator's reading, not the owner's words: Kaggle's 2x T4 only, fp16 and AWQ, no GPTQ (OD-1 a); OD-2's start
+   check first (OD-2 a); SGLang 1.0.0, commit 168f85b3 (OD-3 a); 15 blocks, 60 cells (OD-4 a); triton attention
+   (OD-5 a); speculative decoding decided by the start check: NGRAM and STANDALONE if both start, none if neither does
+   (OD-6); 5% spread everywhere (OD-7 a); no re-run (OD-8 a); concurrency, repeats, cells and the vLLM side as N3.1
+   (OD-9 a); TP and prefix-cache comparisons as N3.1 (OD-10 a); up to 20.07 Kaggle GPU hours for the sweep (OD-11 a);
+   no paid L4 (OD-12: nothing planned or spent).
+3. Orchestrator's reading of the timing answer: the start check runs this week, as soon as one of Kaggle's two
+   session slots is free and `kaggle quota` covers its worst case plus 0.5 h; the sweep runs next week, after the
+   quota resets at 2026-12-12T00:00Z.
+4. Amendment 3 stays a draft (docs/prereg-n41-draft.md) until the start check lands: OD-2 says the plan and
+   amendment 3 are set to what started. docs/prereg.md is unchanged.
+**Strongest argument against:** OD-6 is left to a check whose result nobody has seen, so part of the prereg is
+decided by a run.
+**Why it loses:** The check scores nothing and publishes no timing; it only says which configurations start on a T4,
+and amendment 3 is written from it before any measured run.
+**Reopen if:** The start check shows fp16 or AWQ cannot start on the T4 (then OD-1 b or c, and OD-12, go back to the
+owner), or the quota cannot cover the sweep next week.
+
+## D-17: small-fp16-tp1-medium's repeat r2: no reopen, disclosed (N3.1; answers D-9's reopen condition)
+
+**Date:** 2026-12-10 · **Decided by:** the owner, in the orchestrating session's question widget at about 16:00Z,
+quoted as given: "No reopen, disclose it (Recommended)".
+**Context:** D-9's "Reopen if" names "a landed session shows drift within a block (for example r0 consistently off
+at every level)". In small-fp16-tp1-medium (session s1) the same repeat, r2, is farthest from the level's TTFT median
+at all four levels; that block's TTFT spread is 1.00% at c1 and 0.70% at c64 (PASS) and FAILs at c4 and c16. In no
+other block is one repeat farthest at every level, for TTFT or tokens/s (report "Repeat patterns (D-9)").
+**Decision:**
+1. The owner's words: "No reopen, disclose it (Recommended)".
+2. D-9 stands: one engine start per block, warm-up pass per level, no restart per level. The pattern is published in
+   results/n31-report/report.md ("Repeat patterns (D-9)") and in N3.1's RUN-STATE results; no cell is re-run and no
+   status changes.
+**Strongest argument against:** A repeat consistently off is the drift D-9 said would reopen it, and a restart per
+level would remove it.
+**Why it loses:** It is one block of 21, two of its four levels pass, and the shape is disclosed with the data, so a
+reader can weigh it; a reopen would change the run design after the results.

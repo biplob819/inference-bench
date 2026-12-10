@@ -6,6 +6,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 6.0,
+      "itl_ms_repeat_range": [
+        5.998,
+        6.036
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -30,6 +35,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 5.972,
+      "itl_ms_repeat_range": [
+        5.96,
+        5.975
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -54,6 +64,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 8.086,
+      "itl_ms_repeat_range": [
+        8.032,
+        8.2
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -78,6 +93,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 14.97,
+      "itl_ms_repeat_range": [
+        14.93,
+        15.022
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -102,6 +122,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 3.873,
+      "itl_ms_repeat_range": [
+        3.871,
+        3.875
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -126,6 +151,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 3.894,
+      "itl_ms_repeat_range": [
+        3.893,
+        3.903
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -150,6 +180,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 5.515,
+      "itl_ms_repeat_range": [
+        5.508,
+        5.602
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -174,6 +209,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 12.932,
+      "itl_ms_repeat_range": [
+        12.845,
+        12.944
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -198,6 +238,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 3.866,
+      "itl_ms_repeat_range": [
+        3.853,
+        3.868
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -222,6 +267,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 3.886,
+      "itl_ms_repeat_range": [
+        3.885,
+        3.888
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -246,6 +296,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 5.57,
+      "itl_ms_repeat_range": [
+        5.545,
+        5.577
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -270,6 +325,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 12.908,
+      "itl_ms_repeat_range": [
+        12.855,
+        12.915
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -294,6 +354,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 4.48,
+      "itl_ms_repeat_range": [
+        4.467,
+        4.487
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -318,6 +383,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 4.537,
+      "itl_ms_repeat_range": [
+        4.529,
+        4.571
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -342,6 +412,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 6.101,
+      "itl_ms_repeat_range": [
+        6.069,
+        6.156
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -366,6 +441,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 13.585,
+      "itl_ms_repeat_range": [
+        13.532,
+        13.654
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -390,6 +470,11 @@
       "cell": "medium",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 6.283,
+      "itl_ms_repeat_range": [
+        6.262,
+        6.287
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -414,6 +499,11 @@
       "cell": "medium",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 6.673,
+      "itl_ms_repeat_range": [
+        6.666,
+        6.829
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -438,6 +528,11 @@
       "cell": "medium",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 11.037,
+      "itl_ms_repeat_range": [
+        10.913,
+        11.306
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -462,6 +557,11 @@
       "cell": "medium",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 26.703,
+      "itl_ms_repeat_range": [
+        26.657,
+        26.79
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -486,6 +586,11 @@
       "cell": "long",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 6.942,
+      "itl_ms_repeat_range": [
+        6.94,
+        6.952
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -510,6 +615,11 @@
       "cell": "long",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 10.403,
+      "itl_ms_repeat_range": [
+        10.393,
+        10.417
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -534,6 +644,11 @@
       "cell": "long",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 35.263,
+      "itl_ms_repeat_range": [
+        35.241,
+        35.345
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -558,6 +673,11 @@
       "cell": "long",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 94.637,
+      "itl_ms_repeat_range": [
+        94.566,
+        94.795
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-0.5B-Instruct",
       "precision": "fp16",
@@ -582,6 +702,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 7.991,
+      "itl_ms_repeat_range": [
+        7.981,
+        8.007
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -606,6 +731,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 8.089,
+      "itl_ms_repeat_range": [
+        8.06,
+        8.09
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -630,6 +760,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 11.373,
+      "itl_ms_repeat_range": [
+        11.297,
+        11.388
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -654,6 +789,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 30.267,
+      "itl_ms_repeat_range": [
+        30.227,
+        30.343
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -678,6 +818,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 7.872,
+      "itl_ms_repeat_range": [
+        7.852,
+        7.876
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -702,6 +847,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 7.984,
+      "itl_ms_repeat_range": [
+        7.963,
+        8.151
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -726,6 +876,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 11.232,
+      "itl_ms_repeat_range": [
+        11.215,
+        11.436
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -750,6 +905,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 30.171,
+      "itl_ms_repeat_range": [
+        30.147,
+        30.205
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -774,6 +934,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 10.035,
+      "itl_ms_repeat_range": [
+        10.028,
+        10.044
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -798,6 +963,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 10.245,
+      "itl_ms_repeat_range": [
+        10.243,
+        10.248
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -822,6 +992,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 13.412,
+      "itl_ms_repeat_range": [
+        13.347,
+        13.439
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -846,6 +1021,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 32.932,
+      "itl_ms_repeat_range": [
+        32.865,
+        33.031
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -870,6 +1050,11 @@
       "cell": "medium",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 17.111,
+      "itl_ms_repeat_range": [
+        17.103,
+        17.166
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -894,6 +1079,11 @@
       "cell": "medium",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 17.815,
+      "itl_ms_repeat_range": [
+        17.811,
+        18.23
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -918,6 +1108,11 @@
       "cell": "medium",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 27.525,
+      "itl_ms_repeat_range": [
+        26.799,
+        27.541
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -942,6 +1137,11 @@
       "cell": "medium",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 65.285,
+      "itl_ms_repeat_range": [
+        65.215,
+        65.36
+      ],
       "landed_in": "n31-s1",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -966,6 +1166,11 @@
       "cell": "long",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 17.891,
+      "itl_ms_repeat_range": [
+        17.883,
+        17.898
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -990,6 +1195,11 @@
       "cell": "long",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 26.728,
+      "itl_ms_repeat_range": [
+        26.725,
+        26.775
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1014,6 +1224,11 @@
       "cell": "long",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 84.265,
+      "itl_ms_repeat_range": [
+        84.244,
+        84.283
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1038,6 +1253,11 @@
       "cell": "long",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 224.045,
+      "itl_ms_repeat_range": [
+        223.427,
+        224.087
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1062,6 +1282,11 @@
       "cell": "shared-system-prompt",
       "concurrency": 1,
       "group": "mid-pc",
+      "itl_ms_median": 17.48,
+      "itl_ms_repeat_range": [
+        17.401,
+        17.517
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1086,6 +1311,11 @@
       "cell": "shared-system-prompt",
       "concurrency": 4,
       "group": "mid-pc",
+      "itl_ms_median": 23.184,
+      "itl_ms_repeat_range": [
+        23.169,
+        23.197
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1110,6 +1340,11 @@
       "cell": "shared-system-prompt",
       "concurrency": 16,
       "group": "mid-pc",
+      "itl_ms_median": 57.798,
+      "itl_ms_repeat_range": [
+        57.796,
+        58.016
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1134,6 +1369,11 @@
       "cell": "shared-system-prompt",
       "concurrency": 64,
       "group": "mid-pc",
+      "itl_ms_median": 158.186,
+      "itl_ms_repeat_range": [
+        157.798,
+        158.325
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1158,6 +1398,11 @@
       "cell": "shared-system-prompt",
       "concurrency": 1,
       "group": "mid-pc",
+      "itl_ms_median": 17.567,
+      "itl_ms_repeat_range": [
+        17.458,
+        17.57
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1182,6 +1427,11 @@
       "cell": "shared-system-prompt",
       "concurrency": 4,
       "group": "mid-pc",
+      "itl_ms_median": 19.933,
+      "itl_ms_repeat_range": [
+        19.899,
+        20.111
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1206,6 +1456,11 @@
       "cell": "shared-system-prompt",
       "concurrency": 16,
       "group": "mid-pc",
+      "itl_ms_median": 30.671,
+      "itl_ms_repeat_range": [
+        30.307,
+        30.8
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1230,6 +1485,11 @@
       "cell": "shared-system-prompt",
       "concurrency": 64,
       "group": "mid-pc",
+      "itl_ms_median": 78.256,
+      "itl_ms_repeat_range": [
+        76.693,
+        78.378
+      ],
       "landed_in": "n31-s2",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1254,6 +1514,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": "mid-sd",
+      "itl_ms_median": 24.096,
+      "itl_ms_repeat_range": [
+        23.918,
+        24.178
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1278,6 +1543,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": "mid-sd",
+      "itl_ms_median": 16.503,
+      "itl_ms_repeat_range": [
+        16.49,
+        16.56
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1302,6 +1572,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": "mid-sd",
+      "itl_ms_median": 19.942,
+      "itl_ms_repeat_range": [
+        19.834,
+        19.966
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1326,6 +1601,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": "mid-sd",
+      "itl_ms_median": 38.626,
+      "itl_ms_repeat_range": [
+        38.542,
+        38.671
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1350,6 +1630,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": "mid-sd",
+      "itl_ms_median": 16.355,
+      "itl_ms_repeat_range": [
+        16.184,
+        16.418
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1374,6 +1659,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": "mid-sd",
+      "itl_ms_median": 24.012,
+      "itl_ms_repeat_range": [
+        23.987,
+        24.142
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1398,6 +1688,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": "mid-sd",
+      "itl_ms_median": 39.225,
+      "itl_ms_repeat_range": [
+        39.086,
+        39.794
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1422,6 +1717,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": "mid-sd",
+      "itl_ms_median": 94.221,
+      "itl_ms_repeat_range": [
+        93.656,
+        94.228
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1446,6 +1746,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": "mid-sd",
+      "itl_ms_median": 42.105,
+      "itl_ms_repeat_range": [
+        42.018,
+        42.421
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1470,6 +1775,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": "mid-sd",
+      "itl_ms_median": 51.429,
+      "itl_ms_repeat_range": [
+        51.373,
+        51.6
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1494,6 +1804,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": "mid-sd",
+      "itl_ms_median": 78.621,
+      "itl_ms_repeat_range": [
+        77.378,
+        78.715
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1518,6 +1833,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": "mid-sd",
+      "itl_ms_median": 182.87,
+      "itl_ms_repeat_range": [
+        182.131,
+        184.391
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-1.5B-Instruct",
       "precision": "fp16",
@@ -1542,6 +1862,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 61.52,
+      "itl_ms_repeat_range": [
+        61.013,
+        61.594
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-7B-Instruct",
       "precision": "fp16",
@@ -1566,6 +1891,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 35.626,
+      "itl_ms_repeat_range": [
+        35.538,
+        35.734
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-7B-Instruct",
       "precision": "fp16",
@@ -1590,6 +1920,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 42.022,
+      "itl_ms_repeat_range": [
+        41.592,
+        42.21
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-7B-Instruct",
       "precision": "fp16",
@@ -1614,6 +1949,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 75.791,
+      "itl_ms_repeat_range": [
+        75.459,
+        77.672
+      ],
       "landed_in": "n31-s3",
       "model": "Qwen/Qwen2.5-7B-Instruct",
       "precision": "fp16",
@@ -1638,6 +1978,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 25.303,
+      "itl_ms_repeat_range": [
+        25.276,
+        25.432
+      ],
       "landed_in": "n31-s4",
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -1662,6 +2007,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 26.015,
+      "itl_ms_repeat_range": [
+        25.896,
+        26.016
+      ],
       "landed_in": "n31-s4",
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -1686,6 +2036,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 35.094,
+      "itl_ms_repeat_range": [
+        35.023,
+        35.164
+      ],
       "landed_in": "n31-s4",
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -1710,6 +2065,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 90.135,
+      "itl_ms_repeat_range": [
+        89.977,
+        90.157
+      ],
       "landed_in": "n31-s4",
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
@@ -1734,6 +2094,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
+      "itl_ms_median": 37.634,
+      "itl_ms_repeat_range": [
+        37.324,
+        37.679
+      ],
       "landed_in": "n31-s4",
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -1758,6 +2123,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": null,
+      "itl_ms_median": 37.18,
+      "itl_ms_repeat_range": [
+        37.012,
+        37.483
+      ],
       "landed_in": "n31-s4",
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -1782,6 +2152,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": null,
+      "itl_ms_median": 45.609,
+      "itl_ms_repeat_range": [
+        45.535,
+        45.635
+      ],
       "landed_in": "n31-s4",
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -1806,6 +2181,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": null,
+      "itl_ms_median": 102.376,
+      "itl_ms_repeat_range": [
+        102.258,
+        102.727
+      ],
       "landed_in": "n31-s4",
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
@@ -1830,6 +2210,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": "large-tp",
+      "itl_ms_median": 23.387,
+      "itl_ms_repeat_range": [
+        23.381,
+        23.393
+      ],
       "landed_in": "n31-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -1854,6 +2239,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": "large-tp",
+      "itl_ms_median": 24.585,
+      "itl_ms_repeat_range": [
+        24.553,
+        24.591
+      ],
       "landed_in": "n31-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -1878,6 +2268,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": "large-tp",
+      "itl_ms_median": 32.628,
+      "itl_ms_repeat_range": [
+        32.502,
+        32.637
+      ],
       "landed_in": "n31-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -1902,6 +2297,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": "large-tp",
+      "itl_ms_median": 82.219,
+      "itl_ms_repeat_range": [
+        82.181,
+        82.256
+      ],
       "landed_in": "n31-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -1926,6 +2326,11 @@
       "cell": "short",
       "concurrency": 1,
       "group": "large-tp",
+      "itl_ms_median": 13.068,
+      "itl_ms_repeat_range": [
+        12.963,
+        13.081
+      ],
       "landed_in": "n31-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -1950,6 +2355,11 @@
       "cell": "short",
       "concurrency": 4,
       "group": "large-tp",
+      "itl_ms_median": 14.158,
+      "itl_ms_repeat_range": [
+        14.099,
+        14.177
+      ],
       "landed_in": "n31-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -1974,6 +2384,11 @@
       "cell": "short",
       "concurrency": 16,
       "group": "large-tp",
+      "itl_ms_median": 19.931,
+      "itl_ms_repeat_range": [
+        19.902,
+        20.821
+      ],
       "landed_in": "n31-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -1998,6 +2413,11 @@
       "cell": "short",
       "concurrency": 64,
       "group": "large-tp",
+      "itl_ms_median": 54.081,
+      "itl_ms_repeat_range": [
+        52.169,
+        54.088
+      ],
       "landed_in": "n31-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
@@ -2082,7 +2502,7 @@
       "group": "mid-sd",
       "ideal_tokens_per_s_ratio": null,
       "lever": "sd",
-      "note": null,
+      "note": "baseline decode ITL at c1 (23.918-24.178 ms) is above its own at c4 (16.49-16.56 ms) (the same model's other blocks at c1: 17.103-17.898 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": true,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 4.6215,
@@ -2138,7 +2558,7 @@
       "group": "mid-sd",
       "ideal_tokens_per_s_ratio": null,
       "lever": "sd",
-      "note": null,
+      "note": "baseline decode ITL at c1 (23.918-24.178 ms) is above its own at c4 (16.49-16.56 ms) (the same model's other blocks at c1: 17.103-17.898 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": true,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 2.3687,
@@ -2250,7 +2670,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "precision",
-      "note": null,
+      "note": "baseline decode ITL at c1 (5.998-6.036 ms) is above its own at c4 (5.96-5.975 ms) (the same model's other blocks at c1: 6.262-6.952 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": true,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 1.5087,
@@ -2306,7 +2726,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "precision",
-      "note": null,
+      "note": "baseline decode ITL at c1 (5.998-6.036 ms) is above its own at c4 (5.96-5.975 ms) (the same model's other blocks at c1: 6.262-6.952 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": true,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 1.515,
@@ -2362,7 +2782,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "precision",
-      "note": null,
+      "note": "baseline decode ITL at c1 (5.998-6.036 ms) is above its own at c4 (5.96-5.975 ms) (the same model's other blocks at c1: 6.262-6.952 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": true,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 1.321,
@@ -2418,7 +2838,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "precision",
-      "note": null,
+      "note": "baseline decode ITL at c1 (23.918-24.178 ms) is above its own at c4 (16.49-16.56 ms) (the same model's other blocks at c1: 17.103-17.898 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": false,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 2.9517,
@@ -2474,7 +2894,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "precision",
-      "note": null,
+      "note": "baseline decode ITL at c1 (23.918-24.178 ms) is above its own at c4 (16.49-16.56 ms) (the same model's other blocks at c1: 17.103-17.898 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": false,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 2.9956,
@@ -2530,7 +2950,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "precision",
-      "note": null,
+      "note": "baseline decode ITL at c1 (23.918-24.178 ms) is above its own at c4 (16.49-16.56 ms) (the same model's other blocks at c1: 17.103-17.898 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": false,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 2.3627,
@@ -2754,7 +3174,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "precision",
-      "note": null,
+      "note": "baseline decode ITL at c1 (61.013-61.594 ms) is above its own at c4 (35.538-35.734 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": false,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 4.7627,
@@ -2810,7 +3230,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "cell",
-      "note": null,
+      "note": "baseline decode ITL at c1 (5.998-6.036 ms) is above its own at c4 (5.96-5.975 ms) (the same model's other blocks at c1: 6.262-6.952 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": true,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 0.9488,
@@ -2866,7 +3286,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "cell",
-      "note": null,
+      "note": "baseline decode ITL at c1 (5.998-6.036 ms) is above its own at c4 (5.96-5.975 ms) (the same model's other blocks at c1: 6.262-6.952 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": true,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 0.7254,
@@ -2922,7 +3342,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "cell",
-      "note": null,
+      "note": "baseline decode ITL at c1 (23.918-24.178 ms) is above its own at c4 (16.49-16.56 ms) (the same model's other blocks at c1: 17.103-17.898 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": false,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 1.3802,
@@ -2978,7 +3398,7 @@
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "cell",
-      "note": null,
+      "note": "baseline decode ITL at c1 (23.918-24.178 ms) is above its own at c4 (16.49-16.56 ms) (the same model's other blocks at c1: 17.103-17.898 ms); a slow baseline cell raises the tokens/s ratios over it",
       "same_session": false,
       "scaling_efficiency": null,
       "tokens_per_s_ratio": 1.1249,
@@ -3035,6 +3455,67 @@
     "PASS": 67,
     "UNJUDGED": 0
   },
+  "decode_itl_checks": [
+    {
+      "block": "small-fp16-tp1-short",
+      "concurrency": 1,
+      "itl_ms_repeat_range": [
+        5.998,
+        6.036
+      ],
+      "next_concurrency": 4,
+      "next_itl_ms_repeat_range": [
+        5.96,
+        5.975
+      ],
+      "peer_itl_ms_range": [
+        6.262,
+        6.952
+      ],
+      "peers": [
+        "small-fp16-tp1-medium",
+        "small-fp16-tp1-long"
+      ]
+    },
+    {
+      "block": "mid-fp16-tp1-short",
+      "concurrency": 1,
+      "itl_ms_repeat_range": [
+        23.918,
+        24.178
+      ],
+      "next_concurrency": 4,
+      "next_itl_ms_repeat_range": [
+        16.49,
+        16.56
+      ],
+      "peer_itl_ms_range": [
+        17.103,
+        17.898
+      ],
+      "peers": [
+        "mid-fp16-tp1-medium",
+        "mid-fp16-tp1-long",
+        "mid-fp16-tp1-shared-system-prompt",
+        "mid-fp16-tp1-shared-system-prompt-pc"
+      ]
+    },
+    {
+      "block": "large-fp16-tp2-short",
+      "concurrency": 1,
+      "itl_ms_repeat_range": [
+        61.013,
+        61.594
+      ],
+      "next_concurrency": 4,
+      "next_itl_ms_repeat_range": [
+        35.538,
+        35.734
+      ],
+      "peer_itl_ms_range": null,
+      "peers": []
+    }
+  ],
   "fail_summary": {
     "blocks_with_fail": [
       "small-gptq-int4-tp1-short",
@@ -3119,6 +3600,19 @@
     ]
   },
   "planned_cells": 84,
+  "repeat_patterns": [
+    {
+      "block": "small-fp16-tp1-medium",
+      "levels": [
+        1,
+        4,
+        16,
+        64
+      ],
+      "metric": "ttft",
+      "repeat": 2
+    }
+  ],
   "source": "owner decisions",
   "spread_rule": {
     "base_pct": 5.0,

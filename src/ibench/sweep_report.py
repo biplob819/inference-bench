@@ -9,9 +9,16 @@ decoding on vs off, each quantised precision against fp16 at the same model, cel
 the grid cell) are ratios of the cells' medians; each says whether its two blocks ran in the same session. The FAIL
 summary counts failed cells by the metric that failed, by level, by cell and by session. Simulated runs are labelled
 simulated.
+
+Two checks travel with the tables (N3.1 close). Each cell carries its decode ITL (per repeat, the median over ok
+requests of each request's mean inter-token latency): a cell whose ITL is above its own block's at the next level on
+every repeat is listed, with the same model's other blocks at that level for context, and each lever ratio over it as
+a baseline carries a note. And a block whose same repeat is farthest from the level's median at every level, for TTFT
+or tokens/s, is listed: D-9 names that shape as a reason to reopen. report.md is rendered from report.json alone.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import statistics
 from pathlib import Path
@@ -64,6 +71,28 @@ def _p95_ttft(folder: Path, run_ids: list[str]) -> float | None:
     return round(float(ok.quantile(0.95)), 3) if len(ok) else None
 
 
+def _itl_repeats(folder: Path, run_ids: list[str]) -> list[float] | None:
+    """Per repeat, the median over its ok requests of the per-request mean ITL; None without an ITL column."""
+    path = folder / "tidy" / "requests.parquet"
+    if not path.is_file() or not run_ids:
+        return None
+    reqs = pd.read_parquet(path)
+    if "itl_ms_mean" not in reqs.columns:
+        return None
+    meds = [reqs[(reqs["run_id"] == rid) & reqs["ok"]]["itl_ms_mean"].dropna() for rid in run_ids]
+    return [float(m.median()) for m in meds] if all(len(m) for m in meds) else None
+
+
+def _farthest(values: list[float | None]) -> int | None:
+    """The one repeat farthest from the median of the values; None on a tie or with fewer than three values."""
+    vals = [(i, v) for i, v in enumerate(values) if v is not None]
+    if len(vals) < 3:
+        return None
+    m = statistics.median(v for _, v in vals)
+    dist = sorted(((abs(v - m), i) for i, v in vals), reverse=True)
+    return dist[0][1] if dist[0][0] > dist[1][0] else None
+
+
 def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
     dec = plan.decisions(proposal=proposal)
     rule = dec["spread_rule"]
@@ -71,6 +100,7 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
     where = {b.id: s.id for s in ss for b in s.blocks}
     landed = _landed(repo)
     rows: list[dict] = []
+    far: dict[tuple[str, str], list[tuple[int, int | None]]] = {}
     for b in blocks:
         sess, folder, state = landed.get(b.id, (None, None, None))
         spread = json.loads((folder / "spread.json").read_text()) if folder else None
@@ -81,6 +111,7 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
                    "precision": b.precision, "tp": b.tp, "prefix_cache": b.prefix_cache, "spec_decode": b.spec_decode,
                    "cell": b.cell, "concurrency": conc, "group": b.group, "simulated": None,
                    "tokens_per_s_median": None, "ttft_ms_median": None, "ttft_ms_p95": None,
+                   "itl_ms_median": None, "itl_ms_repeat_range": None,
                    "spread_tokens_per_s_pct": None, "spread_ttft_pct": None, "valid_repeats": 0,
                    "ttft_limit_pct": ttft_limit(rule, conc), "status": "MISSING", "reason": None}
             c = by_level.get(conc)
@@ -97,6 +128,13 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
                            tokens_per_s_median=round(statistics.median(tps), 3) if tps else None,
                            ttft_ms_median=round(statistics.median(ttft), 3) if ttft else None,
                            ttft_ms_p95=_p95_ttft(folder, [c["run_ids"][i] for i in valid]))
+                itl = _itl_repeats(folder, [c["run_ids"][i] for i in valid])
+                if itl:
+                    row.update(itl_ms_median=round(statistics.median(itl), 3),
+                               itl_ms_repeat_range=[round(min(itl), 3), round(max(itl), 3)])
+                for metric, key in (("ttft", "median_ttft_ms"), ("tokens_per_s", "tokens_per_s")):
+                    far.setdefault((b.id, metric), []).append(
+                        (conc, _farthest([c[key][i] if c["valid"][i] else None for i in range(len(c[key]))])))
                 if c["pass"] is None:
                     why = [r for r in c.get("invalid_reasons") or [] if r]
                     row["status"] = "PARTIAL" if partial else "UNJUDGED"
@@ -109,9 +147,14 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
                                          f"TTFT {c['spread_ttft_pct']}% (limit {row['ttft_limit_pct']}%)")
             rows.append(row)
     counts = {s: sum(r["status"] == s for r in rows) for s in STATUSES}
+    checks = decode_itl_checks(rows, blocks)
+    patterns = [{"block": bid, "metric": metric, "repeat": got[0][1], "levels": [c for c, _ in got]}
+                for (bid, metric), got in far.items()
+                if len(got) > 1 and got[0][1] is not None and all(i == got[0][1] for _, i in got)]
     return {"sweep_id": plan.sweep_id, "source": "proposal" if proposal else "owner decisions", "spread_rule": rule,
             "planned_cells": sum(len(b.concurrency) for b in blocks), "cells": rows, "counts": counts,
-            "comparisons": _comparisons(rows, blocks, list(dec["cells"]["grid"])),
+            "comparisons": _comparisons(rows, blocks, list(dec["cells"]["grid"]), checks),
+            "decode_itl_checks": checks, "repeat_patterns": patterns,
             "fail_summary": fail_summary(rows, rule), "all_pass": counts["PASS"] == len(rows) and bool(rows)}
 
 
@@ -148,15 +191,51 @@ def fail_summary(rows: list[dict], rule: dict) -> dict:
                 if ttft_only else None}
 
 
+def _span(r: list[float]) -> str:
+    return f"{r[0]:g}-{r[1]:g}"
+
+
+def decode_itl_checks(rows: list[dict], blocks: list[sweep.Block]) -> list[dict]:
+    """Cells whose decode ITL is above their own block's at the next concurrency level on every repeat (the lowest
+    repeat above the highest one there), with the ITL range of the same model's other blocks at the same precision,
+    TP and level without speculative decoding (peers), for context."""
+    cell = {(r["block"], r["concurrency"]): r for r in rows}
+    out = []
+    for b in blocks:
+        levels = sorted(b.concurrency)
+        for conc, nxt in itertools.pairwise(levels):
+            here, there = cell[(b.id, conc)]["itl_ms_repeat_range"], cell[(b.id, nxt)]["itl_ms_repeat_range"]
+            if not here or not there or here[0] <= there[1]:
+                continue
+            peers = [x.id for x in blocks if x.id != b.id and (x.role, x.precision, x.tp) == (b.role, b.precision, b.tp)
+                     and x.spec_decode == "off" and (x.id, conc) in cell and cell[(x.id, conc)]["itl_ms_repeat_range"]]
+            spans = [cell[(p, conc)]["itl_ms_repeat_range"] for p in peers]
+            out.append({"block": b.id, "concurrency": conc, "itl_ms_repeat_range": here, "next_concurrency": nxt,
+                        "next_itl_ms_repeat_range": there, "peers": peers,
+                        "peer_itl_ms_range": [min(s[0] for s in spans), max(s[1] for s in spans)] if spans else None})
+    return out
+
+
+def _itl_note(check: dict) -> str:
+    peers = (f" (the same model's other blocks at c{check['concurrency']}: {_span(check['peer_itl_ms_range'])} ms)"
+             if check["peer_itl_ms_range"] else "")
+    return (f"baseline decode ITL at c{check['concurrency']} ({_span(check['itl_ms_repeat_range'])} ms) is above its "
+            f"own at c{check['next_concurrency']} ({_span(check['next_itl_ms_repeat_range'])} ms){peers}; a slow "
+            "baseline cell raises the tokens/s ratios over it")
+
+
 def _plain(b: sweep.Block) -> bool:
     return not b.prefix_cache and b.spec_decode == "off"
 
 
-def _comparisons(rows: list[dict], blocks: list[sweep.Block], grid: list[str]) -> list[dict]:
+def _comparisons(rows: list[dict], blocks: list[sweep.Block], grid: list[str],
+                 checks: list[dict] | None = None) -> list[dict]:
     """Lever effects as ratios of medians per concurrency level: within each comparison group (TP, prefix cache,
     speculative decoding), each quantised precision against fp16 at the same model, cell and TP, and each cell
-    outside the grid against the first grid cell. A variant with no baseline block is listed with a note."""
+    outside the grid against the first grid cell. A variant with no baseline block is listed with a note, and so is
+    a ratio over a baseline cell the decode ITL check lists."""
     cell = {(r["block"], r["concurrency"]): r for r in rows}
+    flagged = {(c["block"], c["concurrency"]): _itl_note(c) for c in checks or []}
     pairs: list[tuple[str, sweep.Block | None, sweep.Block, str | None]] = []
     groups: dict[str, list[sweep.Block]] = {}
     for b in blocks:
@@ -192,7 +271,9 @@ def _comparisons(rows: list[dict], blocks: list[sweep.Block], grid: list[str]) -
                         "tokens_per_s_ratio": ratio, "ttft_ratio": ttft, "ideal_tokens_per_s_ratio": ideal,
                         "scaling_efficiency": round(ratio / ideal, 4) if ideal and ratio is not None else None,
                         "same_session": (a["session"] == z["session"]) if a else None,
-                        "both_pass": bool(a) and a["status"] == "PASS" and z["status"] == "PASS", "note": note})
+                        "both_pass": bool(a) and a["status"] == "PASS" and z["status"] == "PASS",
+                        "note": "; ".join(n for n in (note, flagged.get((base.id, conc)) if base else None) if n)
+                        or None})
     return out
 
 
@@ -206,7 +287,7 @@ def markdown(rep: dict) -> str:
              f"Spread rule: tokens/s and TTFT within {rule['base_pct']}%"
              + (f", TTFT within {rule['ttft_pct_high']}% at concurrency {rule['high_from_concurrency']} and above"
                 if rule.get("ttft_pct_high") is not None else "") + " (D-4, D-6). Every planned cell is listed.", "",
-             f"Cells: {rep['planned_cells']} planned; " + ", ".join(f"{k} {v}" for k, v in rep["counts"].items()), ""]
+             f"Cells: {rep['planned_cells']} planned; " + ", ".join(f"{k} {rep['counts'][k]}" for k in STATUSES), ""]
     keys = []
     for r in rep["cells"]:
         k = (r["model"], r["precision"])
@@ -215,12 +296,13 @@ def markdown(rep: dict) -> str:
     for model, prec in keys:
         lines += [f"## {model}, {prec}", "",
                   ("| Block | TP | Prefix cache | Speculative | Cell | Concurrency | Tokens/s (median) | TTFT p50 ms | "
-                  "TTFT p95 ms | Spread tokens/s % | Spread TTFT % | Valid repeats | Status | Simulated |"),
-                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+                  "TTFT p95 ms | Decode ITL ms | Spread tokens/s % | Spread TTFT % | Valid repeats | Status | "
+                  "Simulated |"),
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
         for r in (x for x in rep["cells"] if (x["model"], x["precision"]) == (model, prec)):
             lines.append("| " + " | ".join(_fmt(r[k]) for k in (
                 "block", "tp", "prefix_cache", "spec_decode", "cell", "concurrency", "tokens_per_s_median",
-                "ttft_ms_median", "ttft_ms_p95", "spread_tokens_per_s_pct", "spread_ttft_pct", "valid_repeats",
+                "ttft_ms_median", "ttft_ms_p95", "itl_ms_median", "spread_tokens_per_s_pct", "spread_ttft_pct", "valid_repeats",
                 "status", "simulated")) + " |")
         lines.append("")
     lines += ["## Levers", "",
@@ -233,6 +315,26 @@ def markdown(rep: dict) -> str:
                                                    "ideal_tokens_per_s_ratio", "scaling_efficiency", "ttft_ratio",
                                                    "both_pass", "same_session", "note")) + " |"
               for c in rep["comparisons"]]
+    lines += ["", "## Decode ITL across levels", "",
+              ("A cell whose decode ITL (per repeat, the median over ok requests of each request's mean inter-token "
+               "latency) is above its own block's at the next level on every repeat. Peers: the same model's other "
+               "blocks at the same precision, TP and level, without speculative decoding. Each lever ratio over such "
+               "a baseline cell carries a note."), "",
+              "| Block | Concurrency | ITL ms (repeats) | Next level | ITL ms (repeats) | Peers' ITL ms | Peers |",
+              "| --- | --- | --- | --- | --- | --- | --- |"]
+    lines += [f"| {c['block']} | {c['concurrency']} | {_span(c['itl_ms_repeat_range'])} | {c['next_concurrency']} | "
+              f"{_span(c['next_itl_ms_repeat_range'])} | "
+              f"{_span(c['peer_itl_ms_range']) if c['peer_itl_ms_range'] else '-'} | {', '.join(c['peers']) or '-'} |"
+              for c in rep["decode_itl_checks"]] or ["| none | | | | | | |"]
+    lines += ["", "## Repeat patterns (D-9)", "",
+              ("Blocks where the same repeat is farthest from the level's median at every level (a tie names no "
+               "repeat)."), ""]
+    label = {"ttft": "TTFT", "tokens_per_s": "tokens/s"}
+    lines += [f"- {p['block']}: r{p['repeat']} is farthest from the level's {label[p['metric']]} median at every level "
+              f"({', '.join(f'c{c}' for c in p['levels'])})" for p in rep["repeat_patterns"]] or ["- none"]
+    if rep["repeat_patterns"]:
+        lines += ["", ("D-9 names this shape as a reason to reopen (\"r0 consistently off at every level\"). The "
+                       "owner's answer: not reopened, disclosed here (D-17).")]
     fs = rep["fail_summary"]
     lines += ["", "## Failed cells by metric, level, cell and session", "",
               f"{fs['fail_cells']} failed cells in {len(fs['blocks_with_fail'])} blocks.", "",
@@ -246,7 +348,8 @@ def markdown(rep: dict) -> str:
                  " to ".join(f"{v:g}%" for v in fs["ttft_spread_pct_range_in_ttft_only_fails"])) + "."]
     for title, key in (("Concurrency", "by_concurrency"), ("Cell", "by_cell"), ("Session", "by_session")):
         lines += ["", f"| {title} | Judged cells | Failed |", "| --- | --- | --- |"]
-        lines += [f"| {k} | {v['judged']} | {v['FAIL']} |" for k, v in fs[key].items()]
+        keys = sorted(fs[key], key=lambda k: (not k.isdigit(), int(k) if k.isdigit() else 0, k))
+        lines += [f"| {k} | {fs[key][k]['judged']} | {fs[key][k]['FAIL']} |" for k in keys]
     bad = [r for r in rep["cells"] if r["status"] != "PASS"]
     lines += ["", "## Failed, unjudged, partial and missing cells (published, never dropped)", ""]
     lines += [f"- {r['block']} c{r['concurrency']}: {r['status']}" + (f" ({r['reason']})" if r["reason"] else "")
