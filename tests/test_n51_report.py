@@ -160,6 +160,7 @@ def test_a_partial_or_missing_configuration_and_its_quantised_rows_are_unjudged(
     for cid in ("mid-awq-int4-tp1", "mid-gptq-int4-tp1", "mid-gptq-int8-tp1"):
         assert rep[cid]["verdict"] == "unjudged", cid
     assert rep["small-gptq-int4-tp1"]["verdict"] == "unjudged" and "stopped" in rep["small-gptq-int4-tp1"]["verdict_reason"]
+    assert rep["small-gptq-int4-tp1"]["score"] is None, "a run that stopped early is not scored"
 
 
 # ---------------------------------------------------------------- the contract: the real sessions, once they land
@@ -176,3 +177,36 @@ def test_the_sessions_are_committed_with_the_report_and_compute_log_rows():
     log = (ROOT / "docs/compute-log.md").read_text()
     for s in d["kaggle"]["order"]:
         assert f"N5.1 quality session {s}:" in log
+
+
+
+def test_a_failed_request_in_the_fp16_leaves_its_quantised_rows_unjudged(landed, tmp_path):
+    repo, plan, _, _ = landed
+    work = tmp_path / "repo"
+    shutil.copytree(repo, work)
+    path = work / "results/n51-s1/small-fp16-tp1/records-p0.jsonl"
+    rows = [json.loads(x) for x in path.read_text().splitlines()]
+    rows[0].update(raw_text="", label=None, citations=None, error="transport", error_detail="stand-in")
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    rep = {r["config"]: r for r in n51_report.build(work, plan)["configs"]}
+    for cid in ("small-awq-int4-tp1", "small-gptq-int4-tp1", "small-gptq-int8-tp1"):
+        assert rep[cid]["verdict"] == "unjudged" and "its fp16" in rep[cid]["verdict_reason"], cid
+
+
+def test_a_configuration_landed_in_two_sessions_is_refused(landed, tmp_path):
+    repo, plan, _, _ = landed
+    work = tmp_path / "repo"
+    shutil.copytree(repo, work)
+    (work / "results/n51-s2").mkdir()
+    shutil.copy(work / "results/n51-s1/landing.json", work / "results/n51-s2/landing.json")
+    with pytest.raises(SystemExit, match="landed in two sessions"):
+        n51_report.build(work, plan)
+
+
+def test_the_quality_table_refuses_a_row_the_schema_does_not_allow(landed):
+    repo, plan, _, _ = landed
+    rep = n51_report.build(repo, plan)
+    row = next(r for r in rep["configs"] if r["score"])
+    row["score"] = {**row["score"], "ci_low": row["score"]["score"] + 1}
+    with pytest.raises(Exception, match="ci_low above score"):
+        n51_report.quality_table(rep)

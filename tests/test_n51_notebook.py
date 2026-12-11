@@ -162,3 +162,22 @@ def test_the_session_clock_skips_a_configuration_it_cannot_finish(tmp_path):
         assert not [n for n in zf.namelist() if n.endswith("/run.json")]
     assert all("not enough session time" in (c["skipped"] or "") for c in sess["configs"].values())
     assert all(not c["exit"] for c in sess["configs"].values()), "a skipped configuration runs no step"
+
+
+
+def test_a_configuration_with_a_failed_step_runs_no_later_step():
+    ns = _consts((ROOT / n51_notebook.NOTEBOOK_DIR / "n51_s1.ipynb").read_text())
+    ns["CONFIGS"]["x"] = {"failed_step": "fetch:x", "error": "e", "error_tail": [], "skipped": None}
+    ns["BUDGET_MIN"]["run:x"] = 1
+    assert ns["config_step"]("x", "run:x", "true") is False
+    assert "run:x" not in ns["EXIT"]
+
+
+def test_the_libcuda_link_reaches_every_run(tmp_path):
+    plan_path, plan, d, origin, _ = _setup(tmp_path, questions=12)
+    log = tmp_path / "env.log"
+    ses.run_session(tmp_path, _render(plan, d), plan_path, origin,
+                    env={"IBENCH_TEST_N51_QUESTIONS": "12", "IBENCH_TEST_LIBCUDA_PATH": "/standin/iblibcuda",
+                         "IBENCH_TEST_ENV_LOG": str(log)})
+    lines = log.read_text().splitlines()
+    assert len(lines) == 8 and set(lines) == {"/standin/iblibcuda"}

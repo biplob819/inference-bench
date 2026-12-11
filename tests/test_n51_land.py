@@ -73,7 +73,9 @@ def _edit(ctx, tmp_path, member, change, *, drop=None, add=None):
                 data = change(data.decode()).encode()
             zo.writestr(info, data)
         for name, data in (add or {}).items():
-            zo.writestr(name, data)
+            info = zipfile.ZipInfo(name)
+            info.external_attr = 0o100644 << 16      # a regular file, so only its path can be what is refused
+            zo.writestr(info, data)
     return out
 
 
@@ -180,6 +182,7 @@ def test_each_engine_command_flag_that_is_not_the_plans_is_refused(flag, new, ct
         if flag.startswith("--no-"):
             cmd[i] = new
         else:
+            cmd.append(cmd[i + 1])        # the right value still somewhere on the line: the flag's own value counts
             cmd[i + 1] = new
     z = _edit(ctx, tmp_path, f"{TOP}/small-awq-int4-tp1/run.json", _json_edit(bad))
     assert any("engine_command" in p for p in _land(ctx, z).problems)
@@ -282,3 +285,19 @@ def test_an_unfilled_plan_lands_nothing(ctx):
     res = n51_land.land(ctx[0], ctx[3], SESSION, plan=plan, apply=False, sha=ctx[2])
     assert any("unfilled owner decisions" in p for p in res.problems)
     assert shutil.which("git")
+
+
+def test_a_run_record_that_lists_fewer_passes_than_planned_is_refused(ctx, tmp_path):
+    z = _edit(ctx, tmp_path, f"{TOP}/small-fp16-tp1/run.json", _json_edit(lambda r: r["pass_records"].pop()))
+    assert any("pass records, want 2" in p for p in _land(ctx, z).problems)
+
+
+def test_a_record_of_another_pass_is_refused(ctx, tmp_path):
+    z = _edit(ctx, tmp_path, f"{TOP}/small-fp16-tp1/records-p0.jsonl",
+              _records_edit(lambda rows: rows[0].__setitem__("pass", 1)))
+    assert any("record fields of pass 0" in p for p in _land(ctx, z).problems)
+
+
+@pytest.mark.parametrize("sha", ["not-a-sha", "ABC", "1" * 39])
+def test_a_commit_that_is_not_40_hex_is_refused(sha, ctx):
+    assert any("40 hex" in p for p in _land(ctx, sha=sha).problems)

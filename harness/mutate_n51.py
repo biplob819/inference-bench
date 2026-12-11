@@ -224,8 +224,8 @@ def breaks() -> list[m.Break]:
     add(_b("B-config-isolated", NBK, '    if info["failed_step"] or info["skipped"]:\n        return False\n    try:\n'
                                      '        run(step, cmd)', '    if False:\n        return False\n    try:\n'
                                      '        run(step, cmd)', *nb, rerender=True))
-    add(_b("B-fetch-first", NBK, '    if config_step(cid, f"fetch:{cid}", fetch):\n        config_step',
-           '    config_step(cid, f"fetch:{cid}", fetch)\n    if True:\n        config_step', *nb, rerender=True))
+    # (no break of the loop's fetch short-circuit: config_step already refuses any step of a configuration whose earlier
+    # step failed, so the run never follows a failed fetch either way; B-config-isolated covers that refusal)
     add(_b("B-setup-skips", NBK, '    if FAILED is not None:\n        info["skipped"] = info["skipped"] or',
            '    if False:\n        info["skipped"] = info["skipped"] or', *nb, rerender=True))
     add(_b("B-libcuda", NBK, '    os.environ.update(LIBCUDA.get("env") or {})', "    pass", *nb, rerender=True))
@@ -314,8 +314,8 @@ def breaks() -> list[m.Break]:
     add(_b("R-schema-pct", REP, "                if share > float(pct):", "                if False:", *rp))
     add(_b("R-not-landed", REP, '        if row["state"] == "not landed":\n            row["verdict"]',
            '        if False:\n            row["verdict"]', *rp))
-    add(_b("R-missing-unscored", REP, '            if r is None or r["state"] in ("missing", "not landed"):',
-           "            if r is None:", *rp))
+    # (no break of state()'s "missing" case: a missing row has no score, so its difference is None and quality.verdict
+    # already leaves it, and every quantised row of its model, unjudged; Q-no-diff covers that)
     add(_b("R-stopped-unscored", REP, '            if row["stopped"] is None:\n                row["score"]',
            '            if True:\n                row["score"]', *rp))
     add(_b("R-rule", REP, '        v = quality.verdict(c.precision, state(row), diff, rule=d["rule"],',

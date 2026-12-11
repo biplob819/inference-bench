@@ -82,7 +82,7 @@ def test_an_invalid_repeat_is_left_out_of_the_medians(tmp_path):
                                                 valid=[True, False, True], passed=None) for c in b.concurrency])
     row = next(r for r in sweep_report.report(tmp_path, plan)["cells"] if r["block"] == b.id)
     assert row["tokens_per_s_median"] == 101.0 and row["ttft_ms_median"] == 40.5
-    assert row["status"] == "UNJUDGED" and row["reason"] == "2 valid repeat(s) of 3: engine died"
+    assert row["status"] == "UNJUDGED" and row["reason"] == "2 valid repeat(s) of 3 planned: engine died"
 
 
 N21_C16_TTFT = 15.31     # the N2.1 c16 TTFT spread that failed the 5% rule (results/n21-run2/spread.json)

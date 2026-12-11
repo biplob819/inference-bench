@@ -272,3 +272,59 @@ def test_the_committed_plan_refuses_every_configuration_now():
     for sid in d["kaggle"]["order"]:
         for c in n51.session_configs(PLAN, d, sid):
             assert any("unfilled owner decisions" in x for x in n51.refusal(PLAN, ROOT, sid, c.id))
+
+
+
+def test_a_base_prereg_placeholder_refuses_a_measured_run_even_with_the_amendment_filled(tmp_path):
+    _plan_path, repo = sup.filled_plan(tmp_path)
+    p = repo / "docs" / "prereg.md"
+    p.write_text(p.read_text().replace("within 2 points (0-100 EvalKit score)", "within [X] points (0-100 EvalKit score)"))
+    out = prereg.n51_prereg_unfilled(repo)
+    assert out and set(out) == {"[X]"}
+
+
+@pytest.mark.parametrize("where", ["dict", "list", "key"])
+def test_a_placeholder_nested_in_an_owner_slot_refuses_a_measured_run(where, tmp_path):
+    def change(raw):
+        if where == "dict":
+            raw["owner"]["decoding"]["sampling"]["seed"] = "TBD"
+        elif where == "list":
+            raw["owner"]["configs"]["precisions"].append("TODO")
+        else:
+            raw["owner"]["unjudged"]["OWNER TO SET"] = 1
+    plan_path, _repo = sup.filled_plan(tmp_path, change=change)
+    assert n51.unfilled(n51.load_plan(plan_path)), where
+
+
+def test_an_unknown_role_is_refused_even_when_a_session_places_it():
+    def change(p):
+        p["configs"]["roles"] = ["tiny"]
+        p["kaggle"]["sessions"] = {"s1": ["tiny"]}
+        p["kaggle"]["order"] = ["s1"]
+    _bad(change)
+
+
+def test_a_session_id_that_is_not_sN_is_refused():
+    def change(p):
+        p["kaggle"]["sessions"] = {"x1": ["small", "mid", "large"]}
+        p["kaggle"]["order"] = ["x1"]
+    _bad(change)
+
+
+def test_a_session_worst_case_is_capped_at_kaggles_limit():
+    raw = json.loads(json.dumps(PLAN.raw))
+    raw["proposal"]["kaggle"].update(sessions={"s1": ["small", "mid", "large"]}, order=["s1"])
+    plan = n51.Plan(raw, PLAN.path)
+    e = n51.estimate(plan, n51.decisions(plan, "proposal"), ROOT, "s1")
+    assert e["worst_case_uncapped_h"] > 9 and e["worst_case_h"] == 9
+
+
+def test_a_block_n31_has_no_speed_for_is_not_guessed(tmp_path):
+    report = json.loads((ROOT / "results/n31-report/report.json").read_text())
+    report["cells"] = [c for c in report["cells"] if c["block"] != "small-awq-int4-tp1-short"]
+    (tmp_path / "report.json").write_text(json.dumps(report))
+    raw = json.loads(json.dumps(PLAN.raw))
+    raw["estimate"]["source"] = str(tmp_path / "report.json")
+    plan = n51.Plan(raw, PLAN.path)
+    with pytest.raises(n51.PlanError, match="no tokens/s for small-awq-int4-tp1-short"):
+        n51.estimate(plan, n51.decisions(plan, "proposal"), ROOT, "s1")

@@ -327,3 +327,49 @@ def test_over_http_every_sampling_field_reaches_the_server_and_replies_are_score
     assert sum(r["error"] == "schema" for r in records) == 2           # requests 5 and 10
     s = quality.score(records, cases)
     assert s["n"] == 12 and s["schema_errors"] == 2 and s["failed_requests"] == 0
+
+
+
+def test_evalkits_dataset_pin_must_be_the_one_ibench_records(monkeypatch):
+    from evalkit.datasets import pubmedqa
+
+    monkeypatch.setattr(pubmedqa, "EXPECTED_SHA256", "0" * 64)
+    with pytest.raises(quality.QualityError, match="checksum is not the one"):
+        quality.load_cases()
+
+
+@pytest.mark.parametrize("value", ["0", None, True, [0]])
+def test_a_sampling_value_that_is_not_a_number_is_refused(value):
+    with pytest.raises(quality.QualityError, match="must be a number"):
+        _settings(sampling={**SAMPLING, "top_p": value})
+
+
+def test_a_record_whose_citations_are_not_its_replys_is_refused():
+    cases = _cases("y")
+    rec = _rec(cases[0], "yes", cites=(1,))
+    rec["citations"] = [2]
+    with pytest.raises(quality.QualityError, match="citations"):
+        quality.score([rec], cases)
+
+
+def test_the_bootstrap_is_evalkits_with_seed_7_and_10000_resamples(monkeypatch):
+    import evalkit.stats as st
+
+    seen = []
+    real = st.Resamples
+
+    def spy(n, n_resamples=10_000, seed=0):
+        seen.append((n, n_resamples, seed))
+        return real(n, n_resamples, seed=seed)
+
+    monkeypatch.setattr(st, "Resamples", spy)
+    cases = _cases("yyn")
+    recs = [_rec(c, "yes") for c in cases]
+    quality.score(recs, cases)
+    quality.paired_difference(recs, recs, cases)
+    assert seen == [(3, 10_000, 7), (3, 10_000, 7)]
+
+
+def test_a_configuration_with_no_state_is_unjudged():
+    v = quality.verdict("awq-int4", None, _diff(0, -1, 1), rule="point", threshold_points=2.0, label_int8=True)
+    assert v == {"verdict": "unjudged", "reason": "this configuration has no score"}

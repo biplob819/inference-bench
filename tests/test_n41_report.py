@@ -21,27 +21,54 @@ LIMIT = 5.0
 
 
 def _landed() -> dict[str, Path]:
-    """block id -> its folder in results/n41-<session>/, for every landed N4.1 block."""
-    return {b.name: b for s in sorted(RESULTS.glob("n41-s*")) for b in s.iterdir() if (b / "spread.json").is_file()}
+    """block id -> its folder in results/n41-<session>/, for every landed N4.1 block (complete or partial)."""
+    return {b.name: b for s in sorted(RESULTS.glob("n41-s*")) for b in s.iterdir() if (b / "raw").is_dir()}
 
 
-def _cells(folder: Path, engine: str) -> dict[int, dict]:
+def _partial() -> set[str]:
+    out = set()
+    for marker in RESULTS.glob("n41-s*/partial.json"):
+        out |= {b for b, state in json.loads(marker.read_text())["blocks"].items() if state == "partial"}
+    return out
+
+
+def _tables(folder: Path, tmp: Path) -> Path:
+    """The block's tidy tables: committed, or built here from its raw runs (a partial block's build never ran)."""
+    if (folder / "tidy" / "runs.parquet").is_file():
+        return folder
+    import shutil
+
+    from ibench.results import build
+    dest = tmp / folder.name
+    shutil.copytree(folder / "raw", dest / "raw")
+    if (folder / "warmup").is_dir():
+        shutil.copytree(folder / "warmup", dest / "warmup")
+    build(dest)
+    return dest
+
+
+def _cells(folder: Path, engine: str, partial: bool = False) -> dict[int, dict]:
+    """Per level: medians over the valid repeats (every request ok, all 64 sent), spreads, and the status: judged
+    with 3 valid repeats, else PARTIAL in a partial block."""
     runs = pd.read_parquet(folder / "tidy" / "runs.parquet")
     reqs = pd.read_parquet(folder / "tidy" / "requests.parquet")
     assert not runs["simulated"].any() and (runs["engine"] == engine).all()
     out = {}
     for conc, level in runs.groupby("concurrency"):
         tps, ttft = [], []
-        for rid in level.sort_values("repeat")["run_id"]:
-            r = reqs[reqs["run_id"] == rid]
-            assert r["ok"].all(), rid
+        for _, run in level.sort_values("repeat").iterrows():
+            r = reqs[reqs["run_id"] == run["run_id"]]
+            if len(r) != int(run["requests"]) or not r["ok"].all():
+                continue                                   # a run cut short or with a failed request: not valid
             wall = (r["start_s"] + r["e2e_ms"] / 1000).max() - r["start_s"].min()
             tps.append(float(r["output_tokens"].sum()) / wall)
             ttft.append(float(r["ttft_ms"].median()))
         s_tps = (max(tps) - min(tps)) / statistics.median(tps) * 100
         s_ttft = (max(ttft) - min(ttft)) / statistics.median(ttft) * 100
+        status = ("PASS" if s_tps <= LIMIT and s_ttft <= LIMIT else "FAIL") if len(tps) >= 3 else \
+            ("PARTIAL" if partial else "UNJUDGED")
         out[int(conc)] = {"tps": statistics.median(tps), "ttft": statistics.median(ttft), "s_tps": s_tps,
-                          "s_ttft": s_ttft, "status": "PASS" if s_tps <= LIMIT and s_ttft <= LIMIT else "FAIL"}
+                          "s_ttft": s_ttft, "status": status, "valid": len(tps)}
     return out
 
 
@@ -59,30 +86,32 @@ def test_every_planned_sglang_cell_is_listed_landed_or_missing():
     landed = _landed()
     for row in REPORT["cells"]:
         if row["block"] in landed:
-            assert row["status"] in ("PASS", "FAIL") and row["landed_in"].startswith("n41-s"), row
+            assert row["status"] in ("PASS", "FAIL", "PARTIAL", "UNJUDGED") and row["landed_in"].startswith("n41-s"), row
         else:
             assert (row["status"], row["reason"]) == ("MISSING", "not landed"), row
     assert {r["block"] for r in REPORT["cells"]} == {b.id for b in blocks}
     assert REPORT["sweep_id"] == "n41" and REPORT["counts"]["MISSING"] == 60 - 4 * len(landed)
 
 
-def test_each_landed_sglang_cell_recomputes_from_its_tidy_tables():
+def test_each_landed_sglang_cell_recomputes_from_its_tidy_tables(tmp_path):
     rows = {(r["block"], r["concurrency"]): r for r in REPORT["cells"]}
     for block, folder in _landed().items():
-        for conc, want in _cells(folder, "sglang").items():
+        for conc, want in _cells(_tables(folder, tmp_path), "sglang", block in _partial()).items():
             got = rows[(block, conc)]
-            assert got["status"] == want["status"], (block, conc)
+            assert (got["status"], got["valid_repeats"]) == (want["status"], want["valid"]), (block, conc)
             assert got["tokens_per_s_median"] == pytest.approx(want["tps"], rel=1e-3), (block, conc)
             assert got["ttft_ms_median"] == pytest.approx(want["ttft"], rel=1e-3), (block, conc)
-            assert got["spread_tokens_per_s_pct"] == pytest.approx(want["s_tps"], abs=0.01), (block, conc)
-            assert got["spread_ttft_pct"] == pytest.approx(want["s_ttft"], abs=0.01), (block, conc)
+            if want["valid"] >= 3:                         # below 3 valid repeats no spread is computed
+                assert got["spread_tokens_per_s_pct"] == pytest.approx(want["s_tps"], abs=0.01), (block, conc)
+                assert got["spread_ttft_pct"] == pytest.approx(want["s_ttft"], abs=0.01), (block, conc)
 
 
-def test_each_landed_sglang_cell_is_set_against_the_same_vllm_cell():
+def test_each_landed_sglang_cell_is_set_against_the_same_vllm_cell(tmp_path):
     comp = {(c["block"], c["concurrency"]): c for c in REPORT["engine_comparison"]}
     assert len(comp) == 4 * len(_landed())
     for block, folder in _landed().items():
-        sg, vl = _cells(folder, "sglang"), _cells(_n31_folder(block), "vllm")
+        sg = _cells(_tables(folder, tmp_path), "sglang", block in _partial())
+        vl = _cells(_n31_folder(block), "vllm")
         for conc in sg:
             c = comp[(block, conc)]
             assert c["tokens_per_s_ratio"] == pytest.approx(sg[conc]["tps"] / vl[conc]["tps"], rel=1e-3), (block, conc)
@@ -115,3 +144,19 @@ def test_the_n31_report_still_has_no_engine_table():
     n31 = json.loads((RESULTS / "n31-report" / "report.json").read_text())
     assert "engine_comparison" not in n31
     assert "## SGLang against vLLM" not in (RESULTS / "n31-report" / "report.md").read_text()
+
+
+def test_a_partial_block_without_tables_is_reported_partial_from_its_raw_runs_not_missing():
+    """Session s2: large-awq-int4-tp1-short reached its bench deadline in c1's third repeat; its build and spread steps
+    never ran, so its folder holds raw runs only. The report builds them in a scratch folder (the repo is unchanged)
+    and lists each level PARTIAL with its valid repeats, never "not landed"."""
+    block = "large-awq-int4-tp1-short"
+    folder = RESULTS / "n41-s2" / block
+    assert not (folder / "spread.json").exists() and not (folder / "tidy").exists() and block in _partial()
+    rows = [r for r in REPORT["cells"] if r["block"] == block]
+    assert [r["status"] for r in rows] == ["PARTIAL"] * 4 and all(r["landed_in"] == "n41-s2" for r in rows)
+    assert {r["concurrency"]: r["valid_repeats"] for r in rows} == {1: 2, 4: 2, 16: 2, 64: 2}
+    assert all("2 valid repeat(s) of 3 planned" in r["reason"] for r in rows)
+    assert all(r["spread_tokens_per_s_pct"] is None and r["tokens_per_s_median"] for r in rows)
+    comp = [c for c in REPORT["engine_comparison"] if c["block"] == block]
+    assert len(comp) == 4 and all(c["sglang_status"] == "PARTIAL" for c in comp)

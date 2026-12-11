@@ -39,6 +39,17 @@ quality.load_cases = lambda path=None: CASES
 gpu.detect_gpu = sup.t4s
 quality_cli.EngineServer = sup.standin_class(fail_every=int(os.environ.get("IBENCH_TEST_N51_FAIL_EVERY", "0")))
 argv = sys.argv[1:]
+if argv[:2] == ["start-check", "--link-libcuda"] and os.environ.get("IBENCH_TEST_LIBCUDA_PATH"):
+    import json
+    record = argv[argv.index("--record") + 1]
+    os.makedirs(os.path.dirname(record), exist_ok=True)
+    with open(record, "w") as f:
+        json.dump({{"found": "/standin/libcuda.so.1", "link": argv[2] + "/libcuda.so", "checked": [],
+                   "env": {{"LIBRARY_PATH": os.environ["IBENCH_TEST_LIBCUDA_PATH"]}}}}, f)
+    sys.exit(0)
+if argv[:2] == ["quality", "run"] and os.environ.get("IBENCH_TEST_ENV_LOG"):
+    with open(os.environ["IBENCH_TEST_ENV_LOG"], "a") as f:
+        f.write(str(os.environ.get("LIBRARY_PATH")) + "\\n")
 if argv[:2] == ["quality", "run"] and argv[argv.index("--config") + 1] == os.environ.get("IBENCH_TEST_FAIL_CONFIG"):
     print("stand-in: the engine would not start on this GPU", flush=True)
     sys.exit(3)
