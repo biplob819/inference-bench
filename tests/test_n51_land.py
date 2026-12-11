@@ -204,8 +204,10 @@ def test_a_record_whose_label_is_not_its_reply_is_refused(ctx, tmp_path):
 
 
 def test_records_that_do_not_score_as_the_zip_says_are_refused(ctx, tmp_path):
-    def bad(rows):
-        r = next(r for r in rows if r["label"])
+    truth = {f"pqa-{r['pubid']}": r["final_decision"] for r in sup.synthetic_rows(Q)}
+
+    def bad(rows):                    # a right answer made wrong, consistently: the score must move
+        r = next(r for r in rows if r["label"] and r["label"] == truth[r["case_id"]])
         new = {"yes": "no", "no": "maybe", "maybe": "yes"}[r["label"]]
         r["raw_text"] = r["raw_text"].replace(f'"label": "{r["label"]}"', f'"label": "{new}"')
         r["label"] = new
