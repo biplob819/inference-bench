@@ -369,3 +369,52 @@ reader can weigh it; a reopen would change the run design after the results.
    - Amendment 3 is rewritten before any N4.1 measured run; its prereg sha256 is now 83a6412c....
 
 **Reopen if:** A session's measured hours show the 2.0x engine factor is far off (the plan is resized before the next session), or landed hours approach 20.07 h.
+
+## D-20: How N5.1 scores quality with EvalKit before the owner's answers (N5.1; builder calls)
+
+**Date:** 2026-12-11 · **Decided by:** the builder (engineering calls within the PRD's goal 3, Tech Spec sections 2 and
+3, and D-4 to D-19). What N5.1 measures and how it is judged (task, questions, score, configurations, decoding, how
+"within 2 points" is applied, 8-bit, when a score is unjudged, passes, re-runs, Kaggle hours) is the owner's: OD-1 to
+OD-11 in specs/N5.1-quality-next-to-speed/spec.md, all `OWNER TO SET`. The 2-point threshold is the base prereg's.
+**Context:** EvalKit is a separate repo (github.com/biplob819/evalkit, MIT), released on PyPI as `evalkit-harness`;
+0.4.1 is git tag v0.4.1 at commit b4be5a5. Its `evalkit run` needs a claim extractor and at least one judge, which
+are paid Claude or OpenAI calls, and its adapters send no sampling fields (its own D-22).
+**Decision:**
+1. **The pin.** `evalkit-harness[openai]==0.4.1`, exact, in ibench's optional extra `quality` and the dev group, never
+   in ibench's core dependencies (the three repos that pin ibench do not inherit it); uv.lock holds the wheel's hash.
+   The workspace's git-tag rule is for ibench itself; EvalKit is a released package. ibench uses EvalKit's public
+   names and four internal ones (the PQA-L loader, the stratified sampler, the answer schema and parser, the
+   OpenAI-compatible adapter), held by the exact pin; tests/test_n51_quality.py imports each one and checks the
+   installed version.
+2. **No `evalkit run`.** ibench calls EvalKit's task, loader, adapter, `label_correct`, `citation_valid` and bootstrap
+   itself, so the free path needs no API key and no judge. EvalKit's headline (groundedness) is OD-3 b, paid.
+3. **Sampling and attempts.** An adapter subclass sends every sampling field the plan sets in every request (vLLM's
+   own fields through `extra_body`), as every ibench request does (L-14), and makes one attempt per question (D-6.6);
+   a failed request is a record with its error.
+4. **Records.** One JSONL line per question, written as it completes, so a run cut short keeps what it had; a run
+   record with the provenance landing checks; the engine log; never written over.
+5. **The draft amendment** is docs/prereg-n51-draft.md, outside docs/prereg.md (as D-9.7 and D-15.1), so the file N3.1
+   and N4.1 pin keeps its bytes. It is headed "Amendment 4"; if another amendment is written first, the number moves.
+   The plan pins the prereg through its own amendment (`prereg_through`, D-19.3).
+6. **Estimate and sessions (the proposal).** Per configuration, N3.1's measured fetch minutes, engine start and
+   tokens/s at c16 on the short cell for the same block, with the assumptions named in the plan (530 prompt tokens,
+   150 output tokens expected, the 512 cap for the worst case, 0.1 prefill weight, 1.2 for structured output, 1.5
+   safety). Two sessions split by model (s1: 0.5B and 1.5B; s2: 7B), worst cases 6.40 h and 7.11 h, under Kaggle's
+   9 h. OD-11 (a)'s hours are those worst cases summed, 13.51 h; expected 3.28 h.
+7. **libcuda.** Setup reuses D-18's link (`ibench start-check --link-libcuda`, unchanged) and exports it; none found is
+   recorded and the session goes on, since vLLM ran N3.1 without it.
+8. **Version and tag.** The plan names tag v0.6.0. ibench stays 0.5.0 in this build: N4.1's committed notebooks embed
+   `__version__` (their `IBENCH_VERSION` and the start check's `TAG`), so a bump now would make them differ from what
+   ibench renders while N4.1's sessions run from v0.5.0. The bump to 0.6.0 comes with the owner's answers, the
+   amendment and the re-rendered N5.1 notebooks, after N4.1's notebooks are re-rendered by its own build or N4.1 has
+   closed. A notebook rendered from the owner's answers refuses to render unless the plan's tag is `v{__version__}`;
+   the committed notebooks are drafts from the proposal and say so, and `ibench quality run` refuses them anyway.
+9. **Landing and report.** As D-5 and D-9.8: the zip is untrusted, every record is re-scored at landing and the zip's
+   scores must match, a failed or skipped configuration lands as missing and one stopped early as partial, and the
+   report recomputes every number from the landed records next to N3.1's speed for the same block.
+**Strongest argument against:** Calling EvalKit's internal names ties ibench to EvalKit's internals, and a pinned
+release cannot pick up EvalKit's fixes.
+**Why it loses:** The exact pin makes an internal name as stable as a public one for this repo, the import test fails
+first on any upgrade, and a fix is taken by a deliberate pin change with its tests, not silently.
+**Reopen if:** The owner chooses OD-3 b (judges), EvalKit releases a public API for these names, or the first session
+shows structured output does not run on sm75.
