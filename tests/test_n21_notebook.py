@@ -233,15 +233,46 @@ def test_the_markdown_says_how_to_run_and_where_the_zip_is():
     assert "SIGTERM" in md and "SIGKILL" in md
 
 
+class _TimerAfterReady:
+    """threading.Timer for the notebook's step helper whose countdown starts only once `ready` exists: the child
+    writes it right after installing its TERM trap. On a loaded host `sh` can take longer than the 1 s budget to
+    reach its `trap`, and a SIGTERM before it kills the shell outright (the flake this replaces). The helper's own
+    code, budget, SIGTERM, grace and SIGKILL are unchanged; only the moment its clock starts is."""
+
+    def __init__(self, ready: Path):
+        self.ready = ready
+
+    def __call__(self, interval, function):
+        import threading
+
+        ready, cancelled = self.ready, threading.Event()
+
+        def countdown():
+            end = time.monotonic() + 120                        # the child must get to its trap in 2 min
+            while not ready.exists() and not cancelled.is_set() and time.monotonic() < end:
+                time.sleep(0.01)
+            if not cancelled.wait(interval):
+                function()
+
+        t = threading.Thread(target=countdown, daemon=True)
+        t.cancel = cancelled.set
+        return t
+
+
 def test_a_budget_kill_sends_sigterm_first(tmp_path):
     """bench stops its engine on SIGTERM; the helper gives it KILL_GRACE_S before SIGKILL."""
     ns = _ns(tmp_path)
     ns["BUDGET_MIN"]["bench"] = 1 / 60
     ns["KILL_GRACE_S"] = 5
+    ready = tmp_path / "trap-installed"
+    ns["threading"] = SimpleNamespace(Timer=_TimerAfterReady(ready))
     # The handler takes a second, as bench does to stop its engine: it finishes only if SIGKILL waits for it.
-    assert ns["measured"]("bench", "trap 'sleep 1; echo got-term; exit 7' TERM; sleep 30 & wait",
-                          cwd=str(tmp_path)) is False
-    assert "got-term" in ns["FAILED"]["tail"] and ns["EXIT"]["bench"] == 7
+    start = time.monotonic()
+    assert ns["measured"]("bench", f"trap 'sleep 1; echo got-term; exit 7' TERM; touch {shlex.quote(str(ready))}; "
+                          "sleep 30 & wait", cwd=str(tmp_path)) is False
+    assert ready.exists()                                  # the trap was in place before the budget ran out
+    assert "got-term" in ns["FAILED"]["tail"] and ns["EXIT"]["bench"] == 7      # SIGTERM came first, and was waited for
+    assert time.monotonic() - start < 25, "the step ran until its sleep ended by itself"
 
 
 def test_a_budget_kill_reaches_an_engine_group_that_bench_left_running(tmp_path):

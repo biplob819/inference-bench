@@ -56,6 +56,7 @@
 - 2026-12-09 [N2.1]: `ibench land` lands only this session's runs (bebcf57, L-15): run folders the checkout already held must be byte-identical to the committed ones and are set aside; tables, manifest and spread are rebuilt from this session alone; the zip's mixed spread is kept as kaggle-spread-mixed-sessions.json, never the result. The notebook now empties results/ after the clone.
 - 2026-12-09 [N2.1]: rerun with warm-up landed (Kaggle free tier, T4, tag v0.2.2, 0.158 h, $0; 9 timed runs, 3 untimed warm-up passes, every request ok): spread FAIL at the prereg's 5% (c1 tokens/s 0.69% / TTFT 1.00% PASS, c4 0.09% / 1.01% PASS, c16 0.10% / 16.31% FAIL), published as preregistered. N2.1 closes on this run (D-8.6).
 - 2026-12-09 [N2.1]: IB-02 green after a fresh verifier PASS. N2.1 closes on the rerun (D-8.6), published as a spread FAIL at c16 TTFT 16.31%.
+- 2026-12-11 [N2.1] test fix: `test_a_budget_kill_sends_sigterm_first` flaked under load (two pre-push runs at load 6-15): the helper's 1 s budget timer could send SIGTERM before `sh` had installed its trap. The child now writes a ready file right after `trap`, and the test's timer starts its countdown only then; the helper's code, budget, SIGTERM, grace and SIGKILL are unchanged, and the assertion still requires the TERM handler to finish (exit 7). 20 of 20 runs passed at load average up to 29; with the grace set to 0 the test fails, as it should
 
 ## [N3.1] Full vLLM sweep (ibench 0.3.0)
 
