@@ -1,0 +1,164 @@
+"""N5.1: the session notebooks, rendered from the plan and run on the CPU against stand-ins (tests/n51_session.py)."""
+from __future__ import annotations
+
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from ibench import __version__, n51, n51_notebook, quality_cli
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+import n51_session as ses
+import n51_support as sup
+
+PLAN = n51.load_plan()
+
+
+def test_the_committed_draft_notebooks_are_exactly_what_the_plan_renders():
+    assert quality_cli.main(["notebooks", "--source", "proposal", "--check", "--repo-root", str(ROOT)]) == 0
+    d = n51.decisions(PLAN, "proposal")
+    for sid in d["kaggle"]["order"]:
+        man = json.loads((ROOT / n51_notebook.NOTEBOOK_DIR / f"n51_{sid}.manifest.json").read_text())
+        assert man == n51.manifest(PLAN, d, ROOT, sid, "proposal")
+        assert man["source"] == "proposal" and man["label"].startswith("DRAFT")
+        nb = (ROOT / n51_notebook.NOTEBOOK_DIR / f"n51_{sid}.ipynb").read_text()
+        assert "**DRAFT, rendered from the builder's proposal." in nb
+
+
+def _consts(nb_text: str) -> dict:
+    ns: dict = {}
+    exec(ses.cells(nb_text)[0], ns)       # noqa: S102 - our own rendered notebook
+    return ns
+
+
+def test_the_clone_venv_weights_and_data_live_outside_the_folder_kaggle_saves():
+    nb = (ROOT / n51_notebook.NOTEBOOK_DIR / "n51_s1.ipynb").read_text()
+    ns = _consts(nb)
+    assert ns["WORK"] == "/kaggle/working"
+    for key in ("REPO", "VENV", "HF_HOME", "EVALKIT_CACHE", "LIBCUDA_DIR"):
+        assert ns[key].startswith("/tmp/"), key
+    assert ns["TAG"] == PLAN.tag and ns["SESSION"] == "s1" and ns["OUT"] == "results/n51-s1"
+    assert ns["VLLM_SPEC"] == "vllm==0.34.0" and ns["EVALKIT_SPEC"] == "evalkit-harness[openai]==0.4.1"
+    setup = ses.cell(ses.cells(nb), "git clone")
+    clone, wipe = setup.index("git clone -q --depth 1 --branch {TAG}"), setup.index('"rm -rf results && mkdir results"')
+    assert clone < wipe, "results/ is emptied right after the clone (L-15)"
+    assert '-e "{REPO}[quality]"' in setup and "--link-libcuda {LIBCUDA_DIR}" in setup
+    assert "quality.load_cases()" in setup
+    loop = ses.cell(ses.cells(nb), 'for c in MANIFEST["configs"]')
+    assert "{VENV}/bin/ibench quality run" in loop and "CUDA_VISIBLE_DEVICES={c['cuda_visible_devices']}" in loop
+    assert ns["os"].environ["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID"
+
+
+def test_an_owner_notebook_needs_the_plans_tag_to_be_this_ibench():
+    d = n51.decisions(PLAN, "proposal")
+    man = n51.manifest(PLAN, d, ROOT, "s1", "owner")
+    if man["tag"] != f"v{__version__}":
+        with pytest.raises(ValueError, match="bump the version"):
+            n51_notebook.render(man)
+    man["tag"] = f"v{__version__}"
+    assert n51_notebook.render(man)
+
+
+# ---------------------------------------------------------------- a session on the CPU
+
+def _setup(tmp: Path, questions: int = 30):
+    def before(raw):
+        raw["owner"]["questions"]["n"] = questions
+        raw["tag"] = f"v{__version__}"
+
+    plan_path, repo = sup.filled_plan(tmp, before=before)
+    plan = n51.load_plan(plan_path)
+    d = n51.decisions(plan, "owner")
+    origin, sha = ses.origin(tmp, repo, plan.tag)
+    return plan_path, plan, d, origin, sha
+
+
+def _render(plan, d, sid="s1"):
+    return n51_notebook.render(n51.manifest(plan, d, ROOT, sid, "owner"))
+
+
+@pytest.fixture(scope="module")
+def session(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("n51s1")
+    plan_path, plan, d, origin, sha = _setup(tmp)
+    zp, ns = ses.run_session(tmp, _render(plan, d), plan_path, origin)
+    return zp, ns, plan, d, sha
+
+
+def test_a_session_leaves_only_its_zip_in_the_saved_folder(session):
+    zp, ns, *_ = session
+    assert ses.saved_output(ns) == [zp.name]
+
+
+def test_a_session_runs_and_scores_every_configuration_and_records_itself(session):
+    zp, _ns, plan, d, sha = session
+    with zipfile.ZipFile(zp) as zf:
+        names = zf.namelist()
+        assert all(n.startswith("results/n51-s1/") or n in ("results/",) for n in names), names
+        assert "results/carried.txt" not in names, "the checkout's committed results are not carried (L-15)"
+        sess = json.loads(zf.read("results/n51-s1/session.json"))
+        scores = json.loads(zf.read("results/n51-s1/scores.json"))
+        for c in n51.session_configs(plan, d, "s1"):
+            rec = json.loads(zf.read(f"results/n51-s1/{c.id}/run.json"))
+            assert rec["stop_reason"] == "completed", c.id
+            assert len(rec["pass_records"]) == c.passes
+            assert scores["configs"][c.id]["passes"][0]["score"]["n"] == 30
+            assert sess["configs"][c.id]["failed_step"] is None and sess["configs"][c.id]["skipped"] is None
+    assert sess["commit"] == sha and sess["tag"] == plan.tag and sess["failed_step"] is None
+    assert sess["source"] == "owner" and sess["eval_id"] == "n51" and sess["session_id"] == "s1"
+    assert sess["prereg_sha256"] == plan.raw["prereg_sha256"]
+    assert sess["vllm"] == "0.34.0-standin" and sess["evalkit"] == "0.4.1"
+    assert sess["libcuda"] is not None and "found" in sess["libcuda"]
+    assert set(sess["diagnostics"]) >= {"nvcc", "cuda_home", "ldconfig_libcuda"}
+    assert isinstance(sess["session_hours"], float)
+
+
+def test_a_failed_configuration_is_recorded_and_the_next_one_still_runs(tmp_path, capsys):
+    plan_path, plan, d, origin, _ = _setup(tmp_path, questions=12)
+    zp, ns = ses.run_session(tmp_path, _render(plan, d), plan_path, origin,
+                             env={"IBENCH_TEST_FAIL_CONFIG": "small-awq-int4-tp1", "IBENCH_TEST_N51_QUESTIONS": "12"})
+    assert ses.saved_output(ns) == [zp.name]
+    with zipfile.ZipFile(zp) as zf:
+        sess = json.loads(zf.read("results/n51-s1/session.json"))
+        assert json.loads(zf.read("results/n51-s1/small-gptq-int4-tp1/run.json"))["stop_reason"] == "completed"
+    assert sess["configs"]["small-awq-int4-tp1"]["failed_step"] == "run:small-awq-int4-tp1"
+    assert sess["configs"]["small-gptq-int4-tp1"]["failed_step"] is None
+    assert "!! FAILED 1 configuration(s)" in capsys.readouterr().out
+
+
+def test_a_failed_fetch_skips_that_configurations_run(tmp_path):
+    plan_path, plan, d, origin, _ = _setup(tmp_path, questions=12)
+    zp, _ns = ses.run_session(tmp_path, _render(plan, d), plan_path, origin,
+                              env={"IBENCH_TEST_FAIL_FETCH": "Qwen2.5-1.5B-Instruct-AWQ",
+                                   "IBENCH_TEST_N51_QUESTIONS": "12"})
+    with zipfile.ZipFile(zp) as zf:
+        sess = json.loads(zf.read("results/n51-s1/session.json"))
+        assert "results/n51-s1/mid-awq-int4-tp1/run.json" not in zf.namelist()
+    assert sess["configs"]["mid-awq-int4-tp1"]["failed_step"] == "fetch:mid-awq-int4-tp1"
+    assert "run" not in sess["configs"]["mid-awq-int4-tp1"]["exit"]
+
+
+def test_a_failed_setup_still_leaves_the_record_and_only_the_zip(tmp_path):
+    plan_path, plan, d, origin, _ = _setup(tmp_path, questions=12)
+    zp, ns = ses.run_session(tmp_path, _render(plan, d), plan_path, origin, setup_fails=True)
+    assert ses.saved_output(ns) == [zp.name]
+    with zipfile.ZipFile(zp) as zf:
+        sess = json.loads(zf.read("results/n51-s1/session.json"))
+    assert sess["failed_step"] == "setup"
+    assert all(c["skipped"] for c in sess["configs"].values())
+
+
+def test_the_session_clock_skips_a_configuration_it_cannot_finish(tmp_path):
+    plan_path, plan, d, origin, _ = _setup(tmp_path, questions=12)
+    zp, _ns = ses.run_session(tmp_path, _render(plan, d), plan_path, origin, env={"IBENCH_TEST_N51_QUESTIONS": "12"},
+                              overrides={"SESSION_MAX_S": 900 + 20 * 60})   # 20 min left; each needs about 25
+    with zipfile.ZipFile(zp) as zf:
+        sess = json.loads(zf.read("results/n51-s1/session.json"))
+        assert not [n for n in zf.namelist() if n.endswith("/run.json")]
+    assert all("not enough session time" in (c["skipped"] or "") for c in sess["configs"].values())
+    assert all(not c["exit"] for c in sess["configs"].values()), "a skipped configuration runs no step"

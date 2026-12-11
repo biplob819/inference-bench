@@ -1,0 +1,262 @@
+{
+  "budget_min": {
+    "package": 5,
+    "score": 5,
+    "setup": 30
+  },
+  "configs": [
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s1",
+        "--config",
+        "small-fp16-tp1",
+        "--results",
+        "results/n51-s1",
+        "--deadline-s",
+        "2056"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-0.5B-Instruct",
+          "7ae557604adf67be50417f59c2c2f167def9a775"
+        ]
+      ],
+      "fetch_budget_min": 4.8,
+      "id": "small-fp16-tp1",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "passes": 2,
+      "precision": "fp16",
+      "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+      "role": "small",
+      "run_budget_min": 40,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s1",
+        "--config",
+        "small-awq-int4-tp1",
+        "--results",
+        "results/n51-s1",
+        "--deadline-s",
+        "1330"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
+          "db09cd27ead7fee40cdee309693cf83601b9c899"
+        ]
+      ],
+      "fetch_budget_min": 4.4,
+      "id": "small-awq-int4-tp1",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
+      "passes": 1,
+      "precision": "awq-int4",
+      "revision": "db09cd27ead7fee40cdee309693cf83601b9c899",
+      "role": "small",
+      "run_budget_min": 28,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s1",
+        "--config",
+        "small-gptq-int4-tp1",
+        "--results",
+        "results/n51-s1",
+        "--deadline-s",
+        "1331"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4",
+          "c34a4a91629f09f73a285f32dbd26106b033c654"
+        ]
+      ],
+      "fetch_budget_min": 4.2,
+      "id": "small-gptq-int4-tp1",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4",
+      "passes": 1,
+      "precision": "gptq-int4",
+      "revision": "c34a4a91629f09f73a285f32dbd26106b033c654",
+      "role": "small",
+      "run_budget_min": 28,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s1",
+        "--config",
+        "small-gptq-int8-tp1",
+        "--results",
+        "results/n51-s1",
+        "--deadline-s",
+        "1369"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
+          "c68601e5424e69cdaa6e073673e3c94db27b4397"
+        ]
+      ],
+      "fetch_budget_min": 5.9,
+      "id": "small-gptq-int8-tp1",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
+      "passes": 1,
+      "precision": "gptq-int8",
+      "revision": "c68601e5424e69cdaa6e073673e3c94db27b4397",
+      "role": "small",
+      "run_budget_min": 28,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s1",
+        "--config",
+        "mid-fp16-tp1",
+        "--results",
+        "results/n51-s1",
+        "--deadline-s",
+        "3811"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-1.5B-Instruct",
+          "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
+        ]
+      ],
+      "fetch_budget_min": 7.6,
+      "id": "mid-fp16-tp1",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "passes": 2,
+      "precision": "fp16",
+      "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+      "role": "mid",
+      "run_budget_min": 69,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s1",
+        "--config",
+        "mid-awq-int4-tp1",
+        "--results",
+        "results/n51-s1",
+        "--deadline-s",
+        "1793"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
+          "3ecffa0ceb27851800f45519bab9c457a04405e1"
+        ]
+      ],
+      "fetch_budget_min": 5.5,
+      "id": "mid-awq-int4-tp1",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
+      "passes": 1,
+      "precision": "awq-int4",
+      "revision": "3ecffa0ceb27851800f45519bab9c457a04405e1",
+      "role": "mid",
+      "run_budget_min": 35,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s1",
+        "--config",
+        "mid-gptq-int4-tp1",
+        "--results",
+        "results/n51-s1",
+        "--deadline-s",
+        "1789"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4",
+          "4f5a0e31008e2966e8f787964bcc4e1105e03dc3"
+        ]
+      ],
+      "fetch_budget_min": 4.9,
+      "id": "mid-gptq-int4-tp1",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4",
+      "passes": 1,
+      "precision": "gptq-int4",
+      "revision": "4f5a0e31008e2966e8f787964bcc4e1105e03dc3",
+      "role": "mid",
+      "run_budget_min": 35,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s1",
+        "--config",
+        "mid-gptq-int8-tp1",
+        "--results",
+        "results/n51-s1",
+        "--deadline-s",
+        "1945"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8",
+          "a4d4d713148f198ad81770c44a6fb14426ce7479"
+        ]
+      ],
+      "fetch_budget_min": 5.7,
+      "id": "mid-gptq-int8-tp1",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8",
+      "passes": 1,
+      "precision": "gptq-int8",
+      "revision": "a4d4d713148f198ad81770c44a6fb14426ce7479",
+      "role": "mid",
+      "run_budget_min": 38,
+      "tp": 1
+    }
+  ],
+  "engine_spec": "vllm==0.34.0",
+  "eval_id": "n51",
+  "evalkit_spec": "evalkit-harness[openai]==0.4.1",
+  "expected_h": 1.31,
+  "label": "DRAFT from the builder's proposal: refused until the owner answers OD-1 to OD-11",
+  "libcuda_dir": "/tmp/iblibcuda",
+  "prereg_sha256": null,
+  "results": "results/n51-s1",
+  "session_id": "s1",
+  "session_max_h": 9,
+  "source": "proposal",
+  "tag": "v0.6.0",
+  "worst_case_h": 6.4
+}
