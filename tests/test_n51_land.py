@@ -143,7 +143,20 @@ def test_each_session_field_that_is_not_the_plans_is_refused(key, ctx, tmp_path)
     assert any(f"session.json {key}" in p for p in _land(ctx, z).problems)
 
 
-@pytest.mark.parametrize("key", n51_land.SESSION_KEYS)
+# The landing contract's keys, listed here (not read from ibench), so a key dropped there still has its case (L-11).
+SESSION_KEYS = ("provider", "eval_id", "session_id", "source", "tag", "commit", "vllm_spec", "evalkit_spec",
+                "prereg_sha256", "gpus", "cuda_device_order", "kernel_python", "steps_min", "step_exit", "failed_step",
+                "error", "error_tail", "score_error", "libcuda", "configs", "started_at", "session_hours",
+                "diagnostics", "finished_at")
+RECORD_KEYS = ("case_id", "pass", "raw_text", "label", "citations", "error", "error_detail", "tokens_in", "tokens_out",
+               "latency_ms", "finish_reason")
+
+
+def test_the_contract_keys_are_the_ones_listed_here():
+    assert n51_land.SESSION_KEYS == SESSION_KEYS and n51_land.RECORD_KEYS == RECORD_KEYS
+
+
+@pytest.mark.parametrize("key", SESSION_KEYS)
 def test_each_missing_session_field_is_refused(key, ctx, tmp_path):
     z = _edit(ctx, tmp_path, f"{TOP}/session.json", _json_edit(lambda s: s.pop(key)))
     assert any("session.json has no" in p and key in p for p in _land(ctx, z).problems)
@@ -215,7 +228,7 @@ def test_records_that_do_not_score_as_the_zip_says_are_refused(ctx, tmp_path):
     assert any("scores.json is not what its records score" in p for p in _land(ctx, z).problems)
 
 
-@pytest.mark.parametrize("key", n51_land.RECORD_KEYS)
+@pytest.mark.parametrize("key", RECORD_KEYS)
 def test_a_record_without_each_field_is_refused(key, ctx, tmp_path):
     z = _edit(ctx, tmp_path, f"{TOP}/small-fp16-tp1/records-p0.jsonl", _records_edit(lambda rows: rows[0].pop(key)))
     assert any("record fields" in p for p in _land(ctx, z).problems)

@@ -249,7 +249,7 @@ def budget(args: argparse.Namespace) -> int:
     limit = float(d["kaggle"]["max_h"])
     print(f"landed {used:.2f} h + running worst {running:.2f} h + {args.session} worst {worst[args.session]:.2f} h "
           f"against {limit:.2f} h (OD-11); check `kaggle quota` covers {worst[args.session] + 0.5:.2f} h")
-    if used + running + worst[args.session] > limit:
+    if round(used + running + worst[args.session], 3) > limit:      # hours to the plan's precision, not float noise
         print("REFUSE: stop and ask the owner before running")
         return 1
     return 0

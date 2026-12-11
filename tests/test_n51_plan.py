@@ -168,7 +168,18 @@ def test_a_filled_plan_under_its_amendment_may_run_every_planned_configuration(t
             assert n51.refusal(plan, repo, sid, c.id) == [], c.id
 
 
-@pytest.mark.parametrize("key", sorted(n51.OD))
+OD = {"task": "OD-1", "questions": "OD-2", "score": "OD-3", "configs": "OD-4", "decoding": "OD-5", "rule": "OD-6",
+      "int8": "OD-7", "unjudged": "OD-8", "passes": "OD-9", "rerun": "OD-10", "kaggle": "OD-11"}
+SLOTS = {"Task and eval set": "OD-1", "Questions": "OD-2", "Score": "OD-3", "Configurations": "OD-4", "Engine": "OD-4",
+         "Decoding": "OD-5", "Two-point rule": "OD-6", "8-bit": "OD-7", "Unjudged": "OD-8", "Passes": "OD-9",
+         "Re-run rule": "OD-10", "Kaggle hours": "OD-11"}
+
+
+def test_the_owner_slots_and_amendment_slots_are_the_ones_listed_here():
+    assert n51.OD == OD and prereg.N51_SLOTS == SLOTS     # listed here, so a key dropped there keeps its case
+
+
+@pytest.mark.parametrize("key", sorted(OD))
 def test_each_open_owner_slot_refuses_a_measured_run(key, tmp_path):
     plan_path, repo = sup.filled_plan(tmp_path, change=lambda raw: raw["owner"].__setitem__(key, "OWNER TO SET"))
     assert any(key in p for p in n51.refusal(n51.load_plan(plan_path), repo, "s1", "small-fp16-tp1"))
@@ -186,7 +197,7 @@ def test_no_amendment_refuses_a_measured_run(tmp_path):
     assert any("has no 'Amendment 4" in p for p in n51.refusal(n51.load_plan(plan_path), repo, "s1", "small-fp16-tp1"))
 
 
-@pytest.mark.parametrize("label", sorted(prereg.N51_SLOTS))
+@pytest.mark.parametrize("label", sorted(SLOTS))
 def test_each_missing_amendment_slot_refuses_a_measured_run(label, tmp_path):
     plan_path, repo = sup.filled_plan(tmp_path)
     p = repo / "docs" / "prereg.md"
@@ -195,7 +206,7 @@ def test_each_missing_amendment_slot_refuses_a_measured_run(label, tmp_path):
     assert n51.refusal(n51.load_plan(plan_path), repo, "s1", "small-fp16-tp1")
 
 
-@pytest.mark.parametrize("label", sorted(prereg.N51_SLOTS))
+@pytest.mark.parametrize("label", sorted(SLOTS))
 def test_each_empty_amendment_slot_refuses_a_measured_run(label, tmp_path):
     _plan_path, repo = sup.filled_plan(tmp_path)
     p = repo / "docs" / "prereg.md"
@@ -211,7 +222,7 @@ def test_each_placeholder_kind_in_the_amendment_refuses_a_measured_run(kind, tmp
     assert n51.refusal(n51.load_plan(plan_path), repo, "s1", "small-fp16-tp1")
 
 
-@pytest.mark.parametrize("label", sorted(prereg.N51_SLOTS))
+@pytest.mark.parametrize("label", sorted(SLOTS))
 def test_an_amendment_slot_that_is_not_the_plans_refuses_a_measured_run(label, tmp_path):
     plan_path, repo = sup.filled_plan(tmp_path)
     plan = n51.load_plan(plan_path)
