@@ -253,11 +253,15 @@ def test_amendment_3_is_in_the_prereg_and_says_exactly_what_the_plan_says():
 
 
 def test_the_n41_plan_pins_the_prereg_through_amendment_3_and_the_n31_plan_through_amendment_2():
-    full = (ROOT / "docs" / "prereg.md").read_bytes()
+    # Each plan pins the prereg through its own amendment (D-19.3): an amendment appended later (N5.1's amendment 4)
+    # changes neither pin.
+    whole = (ROOT / "docs" / "prereg.md").read_bytes()
+    full = prereg_through(PREREG, N41_AMENDMENT).encode()
     assert sweep.load_plan("n41").raw["prereg_sha256"] == hashlib.sha256(full).hexdigest()
     two = prereg_through(PREREG, N31_AMENDMENT).encode()
     assert sweep.load_plan("n31").raw["prereg_sha256"] == hashlib.sha256(two).hexdigest()
     assert full.startswith(two) and full[len(two):].startswith(b"\n" + N41_AMENDMENT.encode())
+    assert whole.startswith(full) and (whole == full or whole[len(full):].startswith(b"\n## Amendment "))
 
 
 def test_prereg_through_cuts_at_the_next_amendment_only():
@@ -460,7 +464,7 @@ def _cells(sid):
 
 def test_each_n41_notebook_installs_sglang_links_libcuda_and_pins_tag_and_prereg():
     _, _, _, ss, _ = _plan()
-    full = hashlib.sha256((ROOT / "docs" / "prereg.md").read_bytes()).hexdigest()
+    full = hashlib.sha256(prereg_through(PREREG, N41_AMENDMENT).encode()).hexdigest()    # through amendment 3 (D-19.3)
     for s in ss:
         cs = _cells(s.id)
         ns: dict = {}
@@ -553,6 +557,27 @@ def test_the_v050_session_notebooks_render_byte_for_byte_as_committed_at_the_tag
     for sid in PINNED_V050:
         for rel in (sweep_notebook.notebook_path(sid, plan), sweep_notebook.manifest_path(sid, plan)):
             assert hashlib.sha256(files[rel].encode()).hexdigest() == V050_SHA256[str(rel)], rel
+
+
+# sha256 of the s7 and s8 notebooks and manifests as committed at tag v0.5.1 (02434cb, `git show v0.5.1:<path>`), written
+# out so the check needs no git history (the v0.5.1 review): s7 and s8 run from that tag.
+V051_SHA256 = {
+    "notebooks/kaggle/n41/n41_s7.ipynb": "731cb931ecb600bf2fedf65392e9439bc3ba36d5d0b49c652c62d964fe41d277",
+    "notebooks/kaggle/n41/n41_s7.manifest.json": "c03ecf7575e83d1900f1cccec75701601e10d5517667bd2dc7fef1c820d04979",
+    "notebooks/kaggle/n41/n41_s8.ipynb": "9f1fa67d8c658bbdb91f37156efb029ef1bb436c050af81fa48c7327e189b629",
+    "notebooks/kaggle/n41/n41_s8.manifest.json": "0ce6cbd2bf86c14c1cb20a3dd29f002c210da2e36c510d752b1c1044bd9d3dab",
+}
+
+
+def test_the_v051_session_notebooks_render_byte_for_byte_as_committed_at_the_tag():
+    """s7 and s8 run from tag v0.5.1 (02434cb): no later commit may change one byte of what they render or of the
+    committed copies, or landing them would see another plan."""
+    plan = sweep.load_plan("n41")
+    files = sweep_notebook.render_all(plan, ROOT, False)
+    for sid in ("s7", "s8"):
+        for rel in (sweep_notebook.notebook_path(sid, plan), sweep_notebook.manifest_path(sid, plan)):
+            assert hashlib.sha256(files[rel].encode()).hexdigest() == V051_SHA256[str(rel)], rel
+            assert hashlib.sha256((ROOT / rel).read_bytes()).hexdigest() == V051_SHA256[str(rel)], rel
 
 
 def test_each_session_clones_its_own_tag_and_ibench_version():

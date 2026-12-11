@@ -374,6 +374,7 @@ reader can weigh it; a reopen would change the run design after the results.
    - **Sessions**: they are now pinned (`kaggle.sessions`). s1-s6 stay exactly as tagged in v0.5.0 and run from it. s7 is split into s7 (three small fp16 blocks) and s8 (the two AWQ blocks), both at v0.5.1 (not created by the builder). Each session's notebook and landing use its own tag.
    - **No re-run**: large-awq-int4-tp1-short stays PARTIAL, published as is (OD-8 a).
    - **Hours**: the projected worst case is 34.44 h, over OD-11's 20.07 h (landed 4.439 h + s3's 4.82 h + s4-s8's 25.18 h). The expected total is 16.33 h. Nothing else is changed for it; it is the owner's call, put to the owner by the orchestrator.
+   - **Hours after s3 landed (2026-12-11, from `ibench sweep budget --plan n41`; replaces the line above)**: landed 5.500 h (s1 1.001, s2 3.438, s3 1.061); worst case 5.500 + s4-s8's 25.18 h (4.67, 5.73, 5.68, 4.88, 4.22) = 30.68 h, over OD-11's 20.07 h; expected 5.500 + 10.08 h (1.86, 2.31, 2.38, 1.89, 1.64) = about 15.6 h. Updated in N5.1's sequence on the orchestrator's call, from the v0.5.1 review.
 
 **Reopen if:** A session's measured hours show a sizing factor is far off again, or landed hours approach 20.07 h.
 

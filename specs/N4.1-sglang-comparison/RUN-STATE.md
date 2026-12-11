@@ -352,3 +352,11 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   and its manifest are byte for byte `git show v0.4.1:...` (they had followed each bump to v0.5.1);
   tests/test_n41_start_check.py checks that against the tag. Done before N5.1's bump to 0.6.0, so the bump leaves
   `ibench n41 notebook --check` green.
+- 2026-12-11: N4.1 test fix made in N5.1's sequence on the orchestrator's call (with three items from the v0.5.1
+  review): tests/test_n41_plan.py hashes the prereg through amendment 3 (D-19.3), not the whole file, so N5.1's
+  amendment 4, appended after it, leaves the N4.1 tests green (the pins were never affected); s7's and s8's notebooks
+  and manifests are pinned by sha256 to their v0.5.1 copies (02434cb), as s1-s6 are to v0.5.0; D-19.9 gains the
+  post-s3 hours (5.500 h landed; worst case 30.68 h; expected about 15.6 h; reproduced with `ibench sweep budget
+  --plan n41`). The review's s8 intro wording ("x 2 engine factor" where s8 is sized at 5.0x) is not changed: s8
+  runs from v0.5.1, and changing the renderer would make HEAD's s8 differ from its pinned tagged copy and fail
+  `ibench sweep notebooks --plan n41 --check`; noted here instead.
