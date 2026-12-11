@@ -16,6 +16,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "evalkit-harness[openai]==0.4.1",
     "pytest>=8",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.6",
@@ -23,6 +24,11 @@ dev = [
 
 [project.scripts]
 ibench = "ibench.cli:main"
+
+[project.optional-dependencies]
+quality = [
+    "evalkit-harness[openai]==0.4.1",
+]
 
 [build-system]
 requires = ["hatchling"]
