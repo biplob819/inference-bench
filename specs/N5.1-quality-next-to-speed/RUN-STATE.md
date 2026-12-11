@@ -33,7 +33,7 @@ sessions. The builder recommends (a) for each and sets no threshold.
 harness/mutate_n51.py: one break per key of every refusal set and per guard (240 breaks): the amendment's slots, the
 plan's owner slots and decisions, the guard on a measured run, the wrapper's pin, sampling fields, scoring and verdict
 rules, the run command, the notebook template, landing's session, run-record, record, command and log keys, the
-budget and the report. Results below once the pass has run.
+budget and the report.
 
 ## Break check results
 - Pass 1 (240 breaks): 215 caught, 25 survived. Tests added for 23 (base-prereg placeholders under the amendment, a
@@ -46,7 +46,8 @@ budget and the report. Results below once the pass has run.
   short-circuit (config_step refuses a later step anyway) and state()'s "missing" case (no score means no
   difference, so the row is unjudged anyway).
 - Pass 2 (238 breaks): 237 caught; B-config-isolated survived because its test's step pointed at a folder that does
-  not exist off Kaggle; the test now points at a real folder. Pass 3 below.
+  not exist off Kaggle; the test now points at a real folder.
+- Pass 3 (238 breaks, at 81589a6): **238 caught**, 0 survived, 0 errors, 0 timeouts; baseline green (`python3 harness/mutate_n51.py --work <scratch>`).
 
 ## History
 - 2026-12-11: node started (`node_start.py N5.1 --mark-building`); spec, criteria, tasks.
