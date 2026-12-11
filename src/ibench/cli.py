@@ -190,7 +190,7 @@ def _parser() -> argparse.ArgumentParser:
                     help="use the builder's proposal for the open owner decisions (a draft; never a measured run)")
     sw.add_argument("--check", action="store_true", help="notebooks: fail if a committed notebook differs; write nothing")
     sw.add_argument("--repo-root", type=Path, default=Path("."))
-    sw.add_argument("--out", type=Path, default=Path("results") / "n31-report", help="report: where to write it")
+    sw.add_argument("--out", type=Path, default=None, help="report: where to write it (default: results/<sweep>-report)")
 
     ls = sub.add_parser("land-sweep", help="validate one N3.1 session's zip and copy it into results/n31-<session>/")
     ls.add_argument("zip", type=Path)
@@ -675,6 +675,7 @@ def _sweep(args: argparse.Namespace) -> int:
                 (args.repo_root / rel).write_text(text, encoding="utf-8")
             print(f"wrote {len(files)} files to {folder} ({len(files) // 2} sessions); removed {len(stale)}")
             return 0
+        args.out = args.out or Path("results") / f"{plan.sweep_id}-report"
         rep = sweep_report.write(args.repo_root, plan, args.repo_root / args.out, args.proposal)
     except (sweep.PlanError, ValueError) as exc:
         raise SystemExit(f"sweep {args.action}: {exc}") from None

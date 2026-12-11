@@ -15,6 +15,10 @@ requests of each request's mean inter-token latency): a cell whose ITL is above 
 every repeat is listed, with the same model's other blocks at that level for context, and each lever ratio over it as
 a baseline carries a note. And a block whose same repeat is farthest from the level's median at every level, for TTFT
 or tokens/s, is listed: D-9 names that shape as a reason to reopen. report.md is rendered from report.json alone.
+
+N4.1 (`--plan n41`, results/n41-report/) is the same report over results/n41-<session>/, plus the engine comparison:
+each landed SGLang cell against the same vLLM cell of N3.1 (results/n31-*), as ratios of the medians with both
+verdicts, always flagged as two different Kaggle sessions, and the engine differences amendment 3 states.
 """
 from __future__ import annotations
 
@@ -45,11 +49,11 @@ def judge(rule: dict, concurrency: int, tps_pct: float | None, ttft_pct: float |
     return "PASS" if ok else "FAIL"
 
 
-def _landed(repo: Path) -> dict[str, tuple[str, Path, str]]:
-    """block id -> (session folder, block folder, landed | partial) for every landed block."""
+def _landed(repo: Path, sweep_id: str = "n31") -> dict[str, tuple[str, Path, str]]:
+    """block id -> (session folder, block folder, landed | partial) for every landed block of the sweep."""
     out: dict[str, tuple[str, Path, str]] = {}
-    for sess in sorted((repo / "results").glob("n31-*")):
-        if not sess.is_dir() or sess.name == "n31-report":
+    for sess in sorted((repo / "results").glob(f"{sweep_id}-*")):
+        if not sess.is_dir() or sess.name == f"{sweep_id}-report":
             continue
         marker = sess / "partial.json"
         states = json.loads(marker.read_text()).get("blocks", {}) if marker.is_file() else {}
@@ -98,7 +102,7 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
     rule = dec["spread_rule"]
     _, blocks, ss, _ = sweep.plan_sessions(plan, repo, proposal)
     where = {b.id: s.id for s in ss for b in s.blocks}
-    landed = _landed(repo)
+    landed = _landed(repo, plan.sweep_id)
     rows: list[dict] = []
     far: dict[tuple[str, str], list[tuple[int, int | None]]] = {}
     for b in blocks:
@@ -151,11 +155,43 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
     patterns = [{"block": bid, "metric": metric, "repeat": got[0][1], "levels": [c for c, _ in got]}
                 for (bid, metric), got in far.items()
                 if len(got) > 1 and got[0][1] is not None and all(i == got[0][1] for _, i in got)]
-    return {"sweep_id": plan.sweep_id, "source": "proposal" if proposal else "owner decisions", "spread_rule": rule,
+    out = {"sweep_id": plan.sweep_id, "source": "proposal" if proposal else "owner decisions", "spread_rule": rule,
             "planned_cells": sum(len(b.concurrency) for b in blocks), "cells": rows, "counts": counts,
             "comparisons": _comparisons(rows, blocks, list(dec["cells"]["grid"]), checks),
             "decode_itl_checks": checks, "repeat_patterns": patterns,
             "fail_summary": fail_summary(rows, rule), "all_pass": counts["PASS"] == len(rows) and bool(rows)}
+    if plan.engine == "sglang":
+        out["engine_comparison"] = engine_comparison(repo, rows)
+    return out
+
+
+SGLANG_CAP = 48        # SGLang 1.0.0's max running requests with speculative decoding (amendment 3, D-19.8)
+
+
+def engine_comparison(repo: Path, rows: list[dict]) -> list[dict]:
+    """Each landed SGLang cell (a median exists) against the same block and level of N3.1's vLLM sweep: ratios of the
+    medians (SGLang over vLLM), both verdicts and both sessions. The two ran in different Kaggle sessions, so the
+    ratio may also compare two machines."""
+    vllm = {(r["block"], r["concurrency"]): r for r in report(repo, sweep.load_plan("n31"))["cells"]}
+    out = []
+    for r in rows:
+        if r["tokens_per_s_median"] is None and r["ttft_ms_median"] is None:
+            continue
+        v = vllm.get((r["block"], r["concurrency"]))
+        note = (f"SGLang ran at most {SGLANG_CAP} requests at once ({r['concurrency'] - SGLANG_CAP} of the "
+                f"{r['concurrency']} queued in the engine, amendment 3)"
+                if r["spec_decode"] != "off" and r["concurrency"] > SGLANG_CAP else None)
+        out.append({"block": r["block"], "concurrency": r["concurrency"], "cell": r["cell"],
+                    "sglang_tokens_per_s": r["tokens_per_s_median"], "vllm_tokens_per_s": v and v["tokens_per_s_median"],
+                    "tokens_per_s_ratio": round(r["tokens_per_s_median"] / v["tokens_per_s_median"], 4)
+                    if v and v["tokens_per_s_median"] and r["tokens_per_s_median"] else None,
+                    "sglang_ttft_ms": r["ttft_ms_median"], "vllm_ttft_ms": v and v["ttft_ms_median"],
+                    "ttft_ratio": round(r["ttft_ms_median"] / v["ttft_ms_median"], 4)
+                    if v and v["ttft_ms_median"] and r["ttft_ms_median"] else None,
+                    "sglang_status": r["status"], "vllm_status": v["status"] if v else "MISSING",
+                    "sglang_session": r["landed_in"], "vllm_session": v["landed_in"] if v else None,
+                    "same_session": False, "note": note})
+    return out
 
 
 def fail_summary(rows: list[dict], rule: dict) -> dict:
@@ -289,7 +325,8 @@ def _fmt(v: object) -> str:
 
 def markdown(rep: dict) -> str:
     rule = rep["spread_rule"]
-    lines = [f"# N3.1 sweep report ({rep['source']})", "",
+    label = {"n31": "N3.1", "n41": "N4.1"}.get(rep["sweep_id"], rep["sweep_id"])
+    lines = [f"# {label} sweep report ({rep['source']})", "",
              f"Spread rule: tokens/s and TTFT within {rule['base_pct']}%"
              + (f", TTFT within {rule['ttft_pct_high']}% at concurrency {rule['high_from_concurrency']} and above"
                 if rule.get("ttft_pct_high") is not None else "") + " (D-4, D-6). Every planned cell is listed.", "",
@@ -338,9 +375,27 @@ def markdown(rep: dict) -> str:
     label = {"ttft": "TTFT", "tokens_per_s": "tokens/s"}
     lines += [f"- {p['block']}: r{p['repeat']} is farthest from the level's {label[p['metric']]} median at every level "
               f"({', '.join(f'c{c}' for c in p['levels'])})" for p in rep["repeat_patterns"]] or ["- none"]
-    if rep["repeat_patterns"]:
+    if rep["repeat_patterns"] and rep["sweep_id"] == "n31":
         lines += ["", ("D-9 names this shape as a reason to reopen (\"r0 consistently off at every level\"). The "
                        "owner's answer: not reopened, disclosed here (D-17).")]
+    if "engine_comparison" in rep:
+        lines += ["", "## SGLang against vLLM (same cell)", "",
+                  ("Each landed SGLang 1.0.0 cell against the same block and level of N3.1's vLLM 0.34.0 sweep "
+                   "(results/n31-*): ratios of the medians, SGLang over vLLM. Every pair ran in different Kaggle "
+                   "sessions, so a ratio may also compare two machines. Amendment 3 states what the engines differ in "
+                   "on this T4: SGLang captures decode CUDA graphs only for batch sizes 1 to 8 (vLLM up to 512), so it "
+                   "decodes without them at c16 and c64; AWQ runs SGLang's dequantize path against vLLM's Marlin "
+                   "kernel; STANDALONE drafts 3 tokens per step against vLLM's 4; and the speculative blocks run at "
+                   "most 48 requests at once on SGLang, so at c64 16 of the 64 queue in the engine."), "",
+                  ("| Block | Concurrency | SGLang tokens/s | vLLM tokens/s | Tokens/s ratio | SGLang TTFT ms | "
+                   "vLLM TTFT ms | TTFT ratio | SGLang | vLLM | Sessions | Note |"),
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        lines += ["| " + " | ".join([_fmt(c["block"]), _fmt(c["concurrency"]), _fmt(c["sglang_tokens_per_s"]),
+                                     _fmt(c["vllm_tokens_per_s"]), _fmt(c["tokens_per_s_ratio"]),
+                                     _fmt(c["sglang_ttft_ms"]), _fmt(c["vllm_ttft_ms"]), _fmt(c["ttft_ratio"]),
+                                     c["sglang_status"], c["vllm_status"],
+                                     f"{c['sglang_session']} / {c['vllm_session']}", _fmt(c["note"])]) + " |"
+                  for c in rep["engine_comparison"]] or ["| none landed | | | | | | | | | | | |"]
     fs = rep["fail_summary"]
     lines += ["", "## Failed cells by metric, level, cell and session", "",
               f"{fs['fail_cells']} failed cells in {len(fs['blocks_with_fail'])} blocks.", "",

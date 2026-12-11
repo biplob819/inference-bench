@@ -181,9 +181,18 @@ def test_the_session_list_is_what_the_run_state_quotes():
         assert f"| {s.id} | {len(s.blocks)} | {s.estimate_h:.2f} | {worst:.2f} |" in text, s.id
 
 
+def _repo_without_n41(tmp_path) -> Path:
+    """A results tree as before any N4.1 session landed (N3.1's sessions, the start check), for the budget's arithmetic."""
+    import shutil
+    repo = tmp_path / "repo"
+    shutil.copytree(ROOT / "results", repo / "results", ignore=shutil.ignore_patterns("n41-s[0-9]*", "n41-report"))
+    return repo
+
+
 def test_the_budget_check_counts_landed_n41_hours_against_od11(tmp_path, capsys):
     _, _, _, ss, _ = _plan()
-    assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[0].id, "--repo-root", str(ROOT)]) == 0
+    clean = _repo_without_n41(tmp_path)
+    assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[0].id, "--repo-root", str(clean)]) == 0
     out = capsys.readouterr().out
     assert "0.00 h landed (none)" in out and "of 20.07 h (OD-11)" in out and "kaggle quota" in out
     assert f"estimate {ss[0].estimate_h:.2f} h (safety included), expected {ss[0].estimate_h / 1.5:.2f} h" in out
@@ -197,22 +206,33 @@ def test_the_budget_check_counts_landed_n41_hours_against_od11(tmp_path, capsys)
     assert "STOP: ask the owner" in capsys.readouterr().out
 
 
-def test_a_session_started_while_another_runs_counts_the_others_worst_case(capsys):
+def test_the_landed_s1_counts_its_hours_and_cannot_run_again(capsys):
+    hours = json.loads((ROOT / "results" / "n41-s1" / "session.json").read_text())["session_hours"]
+    assert cli.main(["sweep", "budget", "--plan", "n41", "--session", "s1", "--repo-root", str(ROOT)]) == 1
+    out = capsys.readouterr().out
+    assert f"{hours:.2f} h landed (s1)" in out and "s1 has already landed" in out
+    assert cli.main(["sweep", "budget", "--plan", "n41", "--session", "s3", "--running", "s1",
+                     "--repo-root", str(ROOT)]) == 1
+    assert "--running s1 has already landed" in capsys.readouterr().out
+
+
+def test_a_session_started_while_another_runs_counts_the_others_worst_case(tmp_path, capsys):
     """Two sessions at once: the 20.07 h check adds each running, unlanded session's worst case (review minor)."""
     plan, _, _, ss, _ = _plan()
     worst = {s.id: sweep_notebook.worst_case_h(plan, s) for s in ss}
+    ROOT_ = _repo_without_n41(tmp_path)
     assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[1].id, "--running", ss[0].id,
-                     "--repo-root", str(ROOT)]) == 0
+                     "--repo-root", str(ROOT_)]) == 0
     out = capsys.readouterr().out
     assert f"running {ss[0].id} worst case {worst[ss[0].id]:.2f} h" in out
     assert f"total {worst[ss[0].id] + worst[ss[1].id]:.2f} h of 20.07 h" in out
     many = [s.id for s in ss[1:5]]
     assert cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[0].id, "--running", ",".join(many),
-                     "--repo-root", str(ROOT)]) == 1        # four running worst cases pass 20.07 h with s1's
+                     "--repo-root", str(ROOT_)]) == 1        # four running worst cases pass 20.07 h with s1's
     assert "STOP: ask the owner" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="is not one of"):
         cli.main(["sweep", "budget", "--plan", "n41", "--session", ss[0].id, "--running", "s99",
-                  "--repo-root", str(ROOT)])
+                  "--repo-root", str(ROOT_)])
 
 
 # ---------------------------------------------------------------- prereg amendment 3

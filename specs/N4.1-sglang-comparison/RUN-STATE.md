@@ -11,6 +11,27 @@ of cebcda7 was NOT READY (B1: the speculative blocks' 48-request cap unstated); 
 (history, 2026-12-11), amendment 3 restated (prereg sha256 through it 83a6412c...). Next: the pre-run review
 and the tag (orchestrator), then the sessions, each after the quota check. IB-04 is building.
 
+## Results so far (published as preregistered, pass and fail; the sweep is running)
+Source: results/n41-report/report.md and report.json (`uv run ibench sweep report --plan n41`), recomputed from the
+tidy tables by tests/test_n41_report.py. Rule: 5% spread for tokens/s and TTFT at every level (amendment 3); no re-run.
+- **Session s1** (kernel biplob819/inference-bench-n41-s1 version 1, tag v0.5.0 at 14a43a9, 22:20:39Z to 23:20:44Z
+  on 2026-12-10, session_hours **1.001**, $0; sglang 1.0.0, sglang-kernel 0.4.11, flashinfer 0.7.4, torch
+  2.14.1+cu130; libcuda linked from /usr/local/nvidia/lib64). `kaggle kernels files` listed only n41_s1_results.zip
+  (L-16). `ibench land-sweep --plan n41 --session s1`: PASS, 12 runs and 4 warm-up passes, one block,
+  mid-fp16-tp1-medium. Its bench took 58.3 min; N3.1's vLLM block took 39.43 min in all (s1 estimate 2.35 h, worst
+  case 3.83 h).
+- **mid-fp16-tp1-medium**: c1 PASS (spread tokens/s 0.81%, TTFT 0.24%), c4 PASS (0.36%, 0.41%), **c16 FAIL** (tokens/s
+  1.27%, TTFT 15.25%), c64 PASS (0.26%, 1.05%). Counts over the plan: PASS 3, FAIL 1, MISSING 56 (not landed yet).
+- **SGLang against vLLM, same cell** (ratios SGLang over vLLM; n41-s1 against n31-s1, so two different Kaggle
+  sessions and possibly two machines): tokens/s 0.6404, 0.8678, 0.6447, 0.6588 at c1, c4, c16, c64 (36.471 against
+  56.946; 177.796 against 204.875; 326.159 against 505.932; 518.416 against 786.853); TTFT 2.1503, 2.3283, 2.5796,
+  2.2247. Verdicts SGLang / vLLM: c1 PASS / PASS, c4 PASS / FAIL, c16 FAIL / FAIL, c64 PASS / PASS. Amendment 3's
+  engine differences apply (decode CUDA graphs only to batch 8 on SGLang, so c16 and c64 decode without them).
+- **Decode ITL**: SGLang's c1 decode ITL (26.24-26.46 ms) is above its own c4 (18.41-18.52 ms) on every repeat, the
+  shape N3.1's report lists for vLLM's mid-fp16-tp1-short c1; the report lists it ("Decode ITL across levels"). No
+  repeat pattern (D-9).
+- The data does not say why SGLang is slower here or why c16 spreads; nothing here explains it.
+
 ## The N4.1 sweep plan (D-16, D-19)
 15 blocks, 60 cells (OD-4 a): N3.1's blocks without GPTQ, on SGLang 1.0.0 with triton attention, the same models,
 revisions, run shape, cells, TP and radix-cache comparisons, NGRAM and STANDALONE on the 1.5B fp16 short cell.
@@ -224,3 +245,18 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
 - 2026-12-11: gates after the review fixes: full suite `1387 passed` (no failures), `ruff check .` (exit 0), `ibench
   sweep notebooks --plan n41 --check` (exit 0), `--plan n31 --check` (exit 0), `ibench n41 notebook --check` (exit 0),
   `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0). Break checks: N4.1 86 of 86, N3.1 247 of 247.
+- 2026-12-11: session s1 (pushed 22:20:29Z on 2026-12-10, COMPLETE; session_hours 1.001) landed with `ibench
+  land-sweep --plan n41 --session s1` (PASS, results/n41-s1/); compute-log row pasted from the tool. s2 was pushed at
+  02:26:32Z on 2026-12-11 after `ibench sweep budget --plan n41 --session s2 --running s1` said OK (the orchestrator).
+- 2026-12-11: the N4.1 report and the engine comparison, tests first (tests/test_n41_report.py errored at collection
+  before the code: no results/n41-report; log: the builder's scratch folder, n41report-red.txt): `ibench sweep report
+  --plan n41` writes results/n41-report/ (every planned cell, landed ones judged, the rest MISSING), with the section
+  "SGLang against vLLM (same cell)": each landed SGLang cell against the same N3.1 vLLM cell, ratios, both verdicts,
+  both sessions, and the speculative blocks' request cap at c64. The report's default folder is
+  results/<sweep>-report; the N3.1 report is unchanged.
+- 2026-12-11: gates. The first full suite had 2 failures of 1393: the two budget tests assumed no n41 session had
+  landed (now they run on a results tree without n41-s*, and a new test checks the landed s1 counts its 1.001 h and
+  cannot run again). The first converge's own suite run had 3 failures (those two and one more; its summary names no
+  test, and the separate full run that preceded it had only the two). After the fix: `ruff check .` (exit 0), the
+  three notebook checks (exit 0 each), `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0; its tests gate
+  ran the full suite green).
