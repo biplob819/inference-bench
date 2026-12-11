@@ -35,6 +35,19 @@ plan's owner slots and decisions, the guard on a measured run, the wrapper's pin
 rules, the run command, the notebook template, landing's session, run-record, record, command and log keys, the
 budget and the report. Results below once the pass has run.
 
+## Break check results
+- Pass 1 (240 breaks): 215 caught, 25 survived. Tests added for 23 (base-prereg placeholders under the amendment, a
+  placeholder nested in an owner slot, an unknown role a session places, a session id that is not sN, the 9 h cap, a
+  block N3.1 never timed, EvalKit's dataset pin, non-number sampling values, record citations, the bootstrap's seed,
+  a missing state, an engine-command value elsewhere on the line, pass counts and record passes, a malformed commit,
+  zip members added as regular files so only their path is refused, a partial run left unscored, a failed fp16
+  request, a configuration landed twice, the QUALITY schema in the report, the libcuda environment reaching every
+  run). Two breaks were dropped as backstopped, with the reason in harness/mutate_n51.py: the loop's fetch
+  short-circuit (config_step refuses a later step anyway) and state()'s "missing" case (no score means no
+  difference, so the row is unjudged anyway).
+- Pass 2 (238 breaks): 237 caught; B-config-isolated survived because its test's step pointed at a folder that does
+  not exist off Kaggle; the test now points at a real folder. Pass 3 below.
+
 ## History
 - 2026-12-11: node started (`node_start.py N5.1 --mark-building`); spec, criteria, tasks.
 - 2026-12-11: EvalKit pinned; PubMedQA PQA-L licence (MIT) read at the Hugging Face dataset card and the GitHub repo
@@ -44,3 +57,9 @@ budget and the report. Results below once the pass has run.
   record, and records land in completion order, so a flip from wrong to wrong left the score unchanged). Found on the
   re-run before any review; fixed in 0a19e3f (it now flips a right answer). The test runs were piped through `tail`,
   which hid pytest's exit code; later runs print it.
+- 2026-12-11: commit 3aed7a5 staged the whole tests/ folder and took in two uncommitted N4.1 test edits
+  (tests/test_n31_report.py, tests/test_n41_report.py); left as it is, as the coordinator asked, and recorded in
+  N4.1's RUN-STATE. From then on only explicit N5.1 paths are staged, after `git status`.
+- 2026-12-11: N4.1's uncommitted work bumps ibench to 0.5.1. The draft notebooks now take `IBENCH_VERSION` from the
+  plan's tag (v0.6.0 -> 0.6.0), not from this checkout's version, so they do not drift with N4.1's bumps; a notebook
+  rendered from the owner's answers still refuses unless the tag is `v{__version__}` (D-20.8).

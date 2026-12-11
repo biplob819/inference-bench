@@ -43,6 +43,7 @@ def test_the_clone_venv_weights_and_data_live_outside_the_folder_kaggle_saves():
     for key in ("REPO", "VENV", "HF_HOME", "EVALKIT_CACHE", "LIBCUDA_DIR"):
         assert ns[key].startswith("/tmp/"), key
     assert ns["TAG"] == PLAN.tag and ns["SESSION"] == "s1" and ns["OUT"] == "results/n51-s1"
+    assert ns["IBENCH_VERSION"] == PLAN.tag.removeprefix("v"), "from the tag, not this checkout's version (D-20.8)"
     assert ns["VLLM_SPEC"] == "vllm==0.34.0" and ns["EVALKIT_SPEC"] == "evalkit-harness[openai]==0.4.1"
     setup = ses.cell(ses.cells(nb), "git clone")
     clone, wipe = setup.index("git clone -q --depth 1 --branch {TAG}"), setup.index('"rm -rf results && mkdir results"')
@@ -165,8 +166,9 @@ def test_the_session_clock_skips_a_configuration_it_cannot_finish(tmp_path):
 
 
 
-def test_a_configuration_with_a_failed_step_runs_no_later_step():
+def test_a_configuration_with_a_failed_step_runs_no_later_step(tmp_path):
     ns = _consts((ROOT / n51_notebook.NOTEBOOK_DIR / "n51_s1.ipynb").read_text())
+    ns["REPO"] = str(tmp_path)            # a folder that exists, so the step would really run if it were let through
     ns["CONFIGS"]["x"] = {"failed_step": "fetch:x", "error": "e", "error_tail": [], "skipped": None}
     ns["BUDGET_MIN"]["run:x"] = 1
     assert ns["config_step"]("x", "run:x", "true") is False

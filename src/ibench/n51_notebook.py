@@ -37,7 +37,7 @@ import threading
 import time
 
 TAG = "{tag}"            # the inference-bench tag this session clones (N5.1)
-IBENCH_VERSION = "{version}"  # the ibench version that tag carries; setup refuses any other
+IBENCH_VERSION = "{version}"  # the ibench version the tag carries (vX.Y.Z -> X.Y.Z); setup refuses any other
 VLLM_SPEC = "{vllm}"     # N3.1's engine (D-10)
 EVALKIT_SPEC = "{evalkit}"  # ibench's optional extra `quality` pins this (D-20)
 SESSION = "{sid}"
@@ -361,7 +361,7 @@ def render(man: dict) -> str:
     mtext = json.dumps(man, indent=1, sort_keys=True)
     if '"""' in mtext or "\\" in mtext.replace('\\"', ""):
         raise ValueError("the manifest cannot be embedded as a raw string")
-    helpers = _HELPERS.format(tag=man["tag"], version=__version__, vllm=man["engine_spec"], evalkit=man["evalkit_spec"],
+    helpers = _HELPERS.format(tag=man["tag"], version=man["tag"].removeprefix("v"), vllm=man["engine_spec"], evalkit=man["evalkit_spec"],
                               sid=man["session_id"], results=man["results"], libcuda_dir=man["libcuda_dir"],
                               session_max_s=int(float(man["session_max_h"]) * 3600), manifest=mtext)
     package = _PACKAGE.replace("{ZIP_NAME}", zip_name(man["session_id"]))
