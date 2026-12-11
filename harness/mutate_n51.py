@@ -330,8 +330,8 @@ def breaks() -> list[m.Break]:
 
 def _rerender(tree: Path) -> None:
     env = {**os.environ, "PYTHONPATH": str(tree / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
-    subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-m", "ibench.cli", "quality", "notebooks", "--source",
-                    "proposal", "--repo-root", str(tree)], cwd=tree, env=env, check=True, capture_output=True)
+    subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-m", "ibench.cli", "quality", "notebooks",
+                    "--repo-root", str(tree)], cwd=tree, env=env, check=True, capture_output=True)
 
 
 if __name__ == "__main__":

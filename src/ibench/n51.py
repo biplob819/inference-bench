@@ -373,7 +373,8 @@ def prereg_slots(plan: Plan, d: dict | None) -> dict[str, str]:
                         if d["rerun"] == "none" else "one re-run in a later session, both published"),
         "Kaggle hours": (f"up to {hours:.2f} Kaggle GPU hours (the sessions' worst cases: {sessions}); each session "
                          "starts only when `kaggle quota` covers its worst case plus 0.5 h after the worst-case "
-                         "remainder of every session still running"),
+                         "remainder of every session still running; sessions in the order "
+                         f"{', '.join(d['kaggle']['order'])} (smallest first), after N4.1's sessions still running"),
     }
 
 

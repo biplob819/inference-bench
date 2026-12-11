@@ -281,10 +281,12 @@ def test_members_outside_the_layout_are_refused(name, ctx, tmp_path):
 
 
 def test_an_unfilled_plan_lands_nothing(ctx):
-    plan = n51.load_plan()
+    raw = json.loads(json.dumps(ctx[1].raw))
+    raw["owner"]["rerun"] = "OWNER TO SET"
+    plan = n51.Plan(raw, ctx[1].path)
     res = n51_land.land(ctx[0], ctx[3], SESSION, plan=plan, apply=False, sha=ctx[2])
     assert any("unfilled owner decisions" in p for p in res.problems)
-    assert shutil.which("git")
+    assert not res.states and shutil.which("git")
 
 
 def test_a_run_record_that_lists_fewer_passes_than_planned_is_refused(ctx, tmp_path):

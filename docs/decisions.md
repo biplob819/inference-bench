@@ -426,3 +426,34 @@ release cannot pick up EvalKit's fixes.
 first on any upgrade, and a fix is taken by a deliberate pin change with its tests, not silently.
 **Reopen if:** The owner chooses OD-3 b (judges), EvalKit releases a public API for these names, or the first session
 shows structured output does not run on sm75.
+
+## D-21: N5.1's quality check: every recommended option of OD-1 to OD-11 (N5.1)
+
+**Date:** 2026-12-11 · **Decided by:** the owner, in the orchestrating session's question widget at about 08:00Z,
+quoted as given: "Accept all (Recommended)". The answer reached this build session through the orchestrating session.
+**Context:** specs/N5.1-quality-next-to-speed/spec.md lists OD-1 to OD-11, each with options and a recommendation
+(D-20). The base prereg's threshold, 4-bit within 2 points (0-100 EvalKit score) of FP16, was already the owner's.
+**Decision:**
+1. The owner's words: "Accept all (Recommended)".
+2. Orchestrator's reading, not the owner's words: OD-1 a (PubMedQA PQA-L via EvalKit 0.4.1); OD-2 a (all 1,000
+   questions); OD-3 a (label accuracy x 100, no judges, $0); OD-4 a (the 12 configurations N3.1 timed); OD-5 a (greedy,
+   structured output, at most 512 output tokens, 16 requests in flight); OD-6 a (on the point estimate, the paired
+   interval shown); OD-7 a (the 2-point rule applied to GPTQ int8, labelled as an extension of the prereg's wording);
+   OD-8 a (a failed request or an early stop leaves a configuration unjudged; schema errors count as wrong); OD-9 a (a
+   second fp16 pass as the noise floor); OD-10 a (no re-run); OD-11 a (two sessions, D-14's quota rule, smallest
+   first, after N4.1's sessions still running; up to 13.51 Kaggle GPU hours, the sessions' worst cases summed).
+3. Builder, transcribing: src/ibench/evals/n51.yaml `owner:` holds these answers (equal to its `proposal:`); amendment
+   4 is written into docs/prereg.md by `ibench quality prereg --append`, appended after amendment 3, so N3.1's and
+   N4.1's pins through their own amendments are unchanged (D-19.3); the plan pins the prereg through amendment 4
+   (sha256 541a6a31a4bf852debb63839cb54f77844731549e09a995b04c599dffbdf76e3); docs/prereg-n51-draft.md is removed;
+   ibench goes to 0.6.0 and the two session notebooks are rendered from the owner's answers, pinned to tag v0.6.0
+   (named, not created). The Kaggle-hours slot also states the session order and the wait for N4.1's sessions, which
+   OD-11 (a) says and the draft slot text had left out.
+4. Before the bump, on the orchestrator's call: N4.1's finished start check was pinned to tag v0.4.1 (commit 6753c78,
+   an N4.1 record fix), so the bump leaves `ibench n41 notebook --check` green.
+**Strongest argument against:** The builder recommended every option the owner accepted, so N5.1's design is the
+builder's proposal.
+**Why it loses:** Each OD showed its options, their cost and the reason for the recommendation, the threshold was
+already the owner's, and the one judgement call, OD-6, keeps the prereg sentence as written with the interval shown.
+**Reopen if:** The owner changes any answer before a session runs: that is a new amendment, re-rendered notebooks and
+a new tag, recorded before the run.

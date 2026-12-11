@@ -19,15 +19,17 @@ import n51_support as sup
 PLAN = n51.load_plan()
 
 
-def test_the_committed_draft_notebooks_are_exactly_what_the_plan_renders():
-    assert quality_cli.main(["notebooks", "--source", "proposal", "--check", "--repo-root", str(ROOT)]) == 0
-    d = n51.decisions(PLAN, "proposal")
+def test_the_committed_notebooks_are_exactly_what_the_plan_renders_from_the_owners_answers():
+    assert quality_cli.main(["notebooks", "--check", "--repo-root", str(ROOT)]) == 0
+    d = n51.decisions(PLAN, "owner")
     for sid in d["kaggle"]["order"]:
         man = json.loads((ROOT / n51_notebook.NOTEBOOK_DIR / f"n51_{sid}.manifest.json").read_text())
-        assert man == n51.manifest(PLAN, d, ROOT, sid, "proposal")
-        assert man["source"] == "proposal" and man["label"].startswith("DRAFT")
+        assert man == n51.manifest(PLAN, d, ROOT, sid, "owner")
+        assert man["source"] == "owner" and man["label"] == "owner's decisions"
+        assert man["tag"] == f"v{__version__}" == "v0.6.0"
+        assert man["prereg_sha256"] == PLAN.raw["prereg_sha256"]
         nb = (ROOT / n51_notebook.NOTEBOOK_DIR / f"n51_{sid}.ipynb").read_text()
-        assert "**DRAFT, rendered from the builder's proposal." in nb
+        assert "DRAFT" not in nb
 
 
 def _consts(nb_text: str) -> dict:

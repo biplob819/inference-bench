@@ -19,7 +19,8 @@ Delivers now (CPU, this build):
   `OWNER TO SET`), the builder's proposal, the estimate and the sessions.
 - **Owner decisions** OD-1 to OD-11 (below), each `OWNER TO SET`, with options and a recommendation.
 - **A draft prereg amendment** for N5.1 (`docs/prereg-n51-draft.md`), every slot `OWNER TO SET`, outside
-  docs/prereg.md, so the file N3.1 and N4.1 pin keeps its bytes (as D-9.7 and D-15.1).
+  docs/prereg.md, so the file N3.1 and N4.1 pin keeps its bytes (as D-9.7 and D-15.1). Replaced by amendment 4 in
+  docs/prereg.md once the owner answered (D-21).
 - **Refusal first.** A measured quality run is refused while the amendment is missing from docs/prereg.md, while any
   of its slots or any owner slot is unfilled, while the prereg through the amendment does not hash to the plan's
   pin, and for any configuration the plan's session does not list.
@@ -120,8 +121,11 @@ only); cost (N5.2).
 - How long replies are (the estimate assumes 150 output tokens; the cap is the owner's, OD-5).
 - Whether greedy decoding repeats exactly across two passes at the same concurrency (OD-9 measures it).
 
-## Owner decisions (all OWNER TO SET)
-Each is a slot in docs/prereg-n51-draft.md or a process call. The recommendation is (a) unless marked. The base
+## Owner decisions (answered 2026-12-11: option (a) for each, D-21)
+Answered 2026-12-11 at about 08:00Z: "Accept all (Recommended)", every recommended option below (D-21, the owner's
+words and the orchestrator's reading). Amendment 4 in docs/prereg.md holds them; the draft is gone.
+
+Each is a slot in amendment 4 (drafted in docs/prereg-n51-draft.md, now removed) or a process call. The recommendation is (a) unless marked. The base
 prereg's threshold, "within 2 points (0-100 EvalKit score) of FP16" for 4-bit, is the owner's already and is not an
 open slot; OD-6 and OD-7 ask only how it is applied.
 

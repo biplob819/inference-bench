@@ -93,6 +93,18 @@ if __name__ == "__main__":
 
 # ---------------------------------------------------------------- a filled plan and its prereg (for guard tests)
 
+def base_prereg() -> str:
+    """The committed docs/prereg.md without the N5.1 amendment (and anything after it): what the amendment is
+    appended to."""
+    from pathlib import Path
+
+    from ibench import prereg
+
+    text = (Path(__file__).resolve().parents[1] / "docs" / "prereg.md").read_text()
+    i = text.find("\n" + prereg.N51_AMENDMENT + "\n")
+    return text if i < 0 else text[:i].rstrip("\n") + "\n"
+
+
 def filled_plan(tmp, *, prereg_base: str | None = None, change=None, sessions=None, before=None):
     """A copy of the built-in N5.1 plan with `owner:` set to the proposal, a repo whose docs/prereg.md is the
     committed prereg plus the amendment written from it, and the plan pinned to that file; `change(raw)` is applied
@@ -104,7 +116,6 @@ def filled_plan(tmp, *, prereg_base: str | None = None, change=None, sessions=No
 
     from ibench import n51, prereg
 
-    root = Path(__file__).resolve().parents[1]
     raw = yaml.safe_load((n51.PLAN_DIR / "n51.yaml").read_text())
     raw["owner"] = json.loads(json.dumps(raw["proposal"]))
     if sessions is not None:
@@ -118,7 +129,7 @@ def filled_plan(tmp, *, prereg_base: str | None = None, change=None, sessions=No
     d = n51.decisions(plan, "owner")
     repo = Path(tmp) / "repo"
     (repo / "docs").mkdir(parents=True, exist_ok=True)
-    base = prereg_base if prereg_base is not None else (root / "docs" / "prereg.md").read_text()
+    base = prereg_base if prereg_base is not None else base_prereg()
     text = base.rstrip("\n") + "\n\n" + n51.amendment_text(plan, d)
     (repo / "docs" / "prereg.md").write_text(text)
     raw["prereg_sha256"] = hashlib.sha256(prereg.prereg_through(text, prereg.N51_AMENDMENT).encode()).hexdigest()

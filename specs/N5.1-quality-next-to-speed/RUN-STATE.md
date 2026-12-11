@@ -1,16 +1,19 @@
 # N5.1 run state
 
-**Now:** the CPU build is done up to the owner's answers (2026-12-11). EvalKit is pinned (`evalkit-harness[openai]
-==0.4.1`, D-20.1); `ibench.quality` scores with EvalKit; `ibench quality run|score|budget|prereg|notebooks|land|report`
-are built, tests first; the plan (src/ibench/evals/n51.yaml) has every owner slot `OWNER TO SET` and the builder's
-proposal; the draft amendment is docs/prereg-n51-draft.md (docs/prereg.md unchanged); two draft session notebooks
-(notebooks/kaggle/n51/n51_s1, n51_s2) are rendered from the proposal and refused by `ibench quality run` until the
-owner answers. Next: the owner answers OD-1 to OD-11 (spec.md); then the amendment, the plan's pin, the version bump
-with N4.1 (D-20.8), the re-rendered notebooks, the pre-run review and tag v0.6.0. IB-05 is building; its contract proof
-skips until sessions land, so converge cannot pass before the GPU runs.
+**Now:** ready for the pre-run review (2026-12-11). The owner answered OD-1 to OD-11 "Accept all (Recommended)"
+(D-21). The plan's owner slots hold those answers; amendment 4 is in docs/prereg.md (sha256 through it
+541a6a31a4bf852debb63839cb54f77844731549e09a995b04c599dffbdf76e3, pinned in the plan; N3.1's and N4.1's pins through
+their own amendments unchanged); the draft is removed; ibench is 0.6.0 and the two session notebooks
+(notebooks/kaggle/n51/n51_s1, n51_s2) are rendered from the owner's answers and pinned to tag **v0.6.0** (not created
+here). Every committed configuration passes `ibench quality run`'s guard under the committed prereg. Before the bump,
+N4.1's finished start check was pinned to v0.4.1 (6753c78) and N4.1's plan tests were made to hash the prereg
+through amendment 3 (261ed93, with s7/s8 pinned to v0.5.1 and D-19.9's post-s3 hours), both on the orchestrator's
+call, so every notebook `--check` and the suite stay green; the N2.1 fixture zips are regenerated for 0.6.0. Next: the pre-run
+review (L-9), the tag, then the sessions as the quota allows (after N4.1's). IB-05 is building; its contract proof
+skips until sessions land.
 
-## The plan's sessions (proposal: OD-2 a, OD-4 a, OD-5 a, OD-9 a, OD-11 a)
-`uv run ibench quality budget --source proposal` (estimates from N3.1's measured minutes and tokens/s on the same T4s;
+## The sessions (the owner's answers, D-21: OD-2 a, OD-4 a, OD-5 a, OD-9 a, OD-11 a)
+`uv run ibench quality budget` (estimates from N3.1's measured minutes and tokens/s on the same T4s;
 expected = measured fetch, engine start and the eval at 150 output tokens, x 1.5; worst case = every step at its full
 budget, the eval at the 512-token cap, capped at Kaggle's 9 h).
 
@@ -24,10 +27,8 @@ Each session starts only when `kaggle quota` covers its worst case plus 0.5 h af
 session still running (D-14's rule; `ibench quality budget --session sN --running ...`), after N4.1's running sessions.
 Free tier; no paid GPU; no API key.
 
-## Owner decisions open (spec.md, "Owner decisions"; each a slot in docs/prereg-n51-draft.md)
-OD-1 task and eval set; OD-2 questions; OD-3 the score; OD-4 configurations; OD-5 decoding; OD-6 how "within 2
-points" is judged; OD-7 8-bit; OD-8 when a score is unjudged; OD-9 passes; OD-10 re-run rule; OD-11 Kaggle hours and
-sessions. The builder recommends (a) for each and sets no threshold.
+## Owner decisions (answered 2026-12-11, D-21)
+"Accept all (Recommended)": option (a) of OD-1 to OD-11 (spec.md). Amendment 4 in docs/prereg.md holds them.
 
 ## Break check (L-2, L-11)
 harness/mutate_n51.py: one break per key of every refusal set and per guard (240 breaks): the amendment's slots, the
@@ -64,3 +65,8 @@ budget and the report.
 - 2026-12-11: N4.1's uncommitted work bumps ibench to 0.5.1. The draft notebooks now take `IBENCH_VERSION` from the
   plan's tag (v0.6.0 -> 0.6.0), not from this checkout's version, so they do not drift with N4.1's bumps; a notebook
   rendered from the owner's answers still refuses unless the tag is `v{__version__}` (D-20.8).
+- 2026-12-11: the owner answered OD-1 to OD-11, "Accept all (Recommended)" (D-21). On the orchestrator's call, first an
+  N4.1 record fix (6753c78): the finished start check pinned to v0.4.1, its notebook byte for byte that tag's. Then the
+  plan's owner slots, amendment 4 (`ibench quality prereg --append`; the Kaggle-hours slot now also states the session
+  order and the wait for N4.1, as OD-11 a says), the pin, the draft removed, ibench 0.6.0, the notebooks re-rendered
+  from the owner's answers; the safety proof is now `test_a_filled_plan_is_refused_while_the_n51_prereg_is_unfilled`.

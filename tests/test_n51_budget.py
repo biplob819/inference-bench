@@ -68,20 +68,25 @@ def test_budget_refuses_a_landed_session_and_hours_that_are_not_hours(tmp_path):
 
 def test_prereg_draft_and_append(tmp_path, capsys):
     plan_path, repo = sup.filled_plan(tmp_path)
-    (repo / "docs" / "prereg.md").write_text((ROOT / "docs" / "prereg.md").read_text())
+    (repo / "docs" / "prereg.md").write_text(sup.base_prereg())
     assert quality_cli.main(["prereg", "--plan", str(plan_path), "--repo-root", str(repo)]) == 0
     assert prereg.N51_AMENDMENT not in (repo / "docs" / "prereg.md").read_text(), "without --append nothing is written"
     assert quality_cli.main(["prereg", "--plan", str(plan_path), "--append", "--repo-root", str(repo)]) == 0
     text = (repo / "docs" / "prereg.md").read_text()
     sha = hashlib.sha256(prereg.prereg_through(text, prereg.N51_AMENDMENT).encode()).hexdigest()
     assert sha in capsys.readouterr().out
-    assert text.startswith((ROOT / "docs" / "prereg.md").read_text().rstrip("\n")), "appended, nothing before changed"
+    assert text.startswith(sup.base_prereg().rstrip("\n")), "appended, nothing before changed"
+    assert text == (ROOT / "docs" / "prereg.md").read_text(), "the committed amendment is what --append writes"
     with pytest.raises(SystemExit, match="already has"):
         quality_cli.main(["prereg", "--plan", str(plan_path), "--append", "--repo-root", str(repo)])
     assert quality_cli.main(["prereg", "--plan", str(plan_path), "--draft", "--repo-root", str(repo)]) == 0
     assert (repo / prereg.N51_DRAFT).read_text() == n51.draft_text(n51.load_plan(plan_path))
 
 
-def test_prereg_append_needs_the_owners_answers():
+def test_prereg_append_needs_the_owners_answers(tmp_path):
+    raw = yaml.safe_load((n51.PLAN_DIR / "n51.yaml").read_text())
+    raw["owner"]["rule"] = "OWNER TO SET"
+    plan = tmp_path / "n51.yaml"
+    plan.write_text(yaml.safe_dump(raw, sort_keys=False))
     with pytest.raises(SystemExit, match="unfilled owner decisions"):
-        quality_cli.main(["prereg", "--append", "--repo-root", str(ROOT)])
+        quality_cli.main(["prereg", "--plan", str(plan), "--append", "--repo-root", str(ROOT)])

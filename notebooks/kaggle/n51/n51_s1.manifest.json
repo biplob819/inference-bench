@@ -250,13 +250,13 @@
   "eval_id": "n51",
   "evalkit_spec": "evalkit-harness[openai]==0.4.1",
   "expected_h": 1.31,
-  "label": "DRAFT from the builder's proposal: refused until the owner answers OD-1 to OD-11",
+  "label": "owner's decisions",
   "libcuda_dir": "/tmp/iblibcuda",
-  "prereg_sha256": null,
+  "prereg_sha256": "541a6a31a4bf852debb63839cb54f77844731549e09a995b04c599dffbdf76e3",
   "results": "results/n51-s1",
   "session_id": "s1",
   "session_max_h": 9,
-  "source": "proposal",
+  "source": "owner",
   "tag": "v0.6.0",
   "worst_case_h": 6.4
 }

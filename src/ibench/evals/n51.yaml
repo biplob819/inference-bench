@@ -1,13 +1,13 @@
 # N5.1 quality next to speed: the plan. Read specs/N5.1-quality-next-to-speed/spec.md first.
 #
-# `owner:` holds the owner's answers to OD-1 to OD-11, every one OWNER TO SET until answered. `proposal:` is the
-# builder's recommendation for each; it sizes the sessions and renders draft notebooks only. `ibench quality run`
+# `owner:` holds the owner's answers to OD-1 to OD-11 (2026-12-11, "Accept all (Recommended)", D-21): every
+# recommended option of `proposal:`, the builder's recommendation, which sized the sessions before the answers. `ibench quality run`
 # refuses a measured run while any owner slot is unfilled, while docs/prereg.md lacks the N5.1 amendment or any of
 # its slots, while the prereg through that amendment does not hash to prereg_sha256, and for any configuration the
 # session does not list.
 eval_id: n51
-tag: v0.6.0                       # the tag the session notebooks clone (named here; created by the owner)
-prereg_sha256: null               # sha256 of docs/prereg.md through the N5.1 amendment, once it is written
+tag: v0.6.0                       # the tag the session notebooks clone (ibench 0.6.0; created by the owner)
+prereg_sha256: 541a6a31a4bf852debb63839cb54f77844731549e09a995b04c599dffbdf76e3   # docs/prereg.md through amendment 4 (N5.1)
 
 engine:                           # N3.1's vLLM settings (D-10, D-7), not open here
   name: vllm
@@ -80,18 +80,26 @@ models:                           # copied from src/ibench/sweeps/n31.yaml (test
       gptq-int8: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8, revision: 6711f2b6fc95545efe6018c469eca6832e28cefd}
   tp2: [large/fp16]               # weights above 10 GB per GPU need tensor parallel 2 (D-9.5): Qwen2.5-7B fp16
 
-owner:                            # OD-1 .. OD-11 (spec, "Owner decisions"): the owner's answers
-  task: OWNER TO SET              # OD-1
-  questions: OWNER TO SET         # OD-2
-  score: OWNER TO SET             # OD-3
-  configs: OWNER TO SET           # OD-4
-  decoding: OWNER TO SET          # OD-5
-  rule: OWNER TO SET              # OD-6
-  int8: OWNER TO SET              # OD-7
-  unjudged: OWNER TO SET          # OD-8
-  passes: OWNER TO SET            # OD-9
-  rerun: OWNER TO SET             # OD-10
-  kaggle: OWNER TO SET            # OD-11
+owner:                            # OD-1 .. OD-11: the owner's answers of 2026-12-11 ("Accept all (Recommended)", D-21)
+  task: pubmedqa                                                       # OD-1 (a)
+  questions: {n: 1000, seed: 7}                                        # OD-2 (a)
+  score: {metric: label_accuracy, judges: none}                        # OD-3 (a)
+  configs:                                                             # OD-4 (a)
+    roles: [small, mid, large]
+    precisions: [fp16, awq-int4, gptq-int4, gptq-int8]
+    extra_tp2: []
+  decoding:                                                            # OD-5 (a)
+    sampling: {temperature: 0.0, top_p: 1.0, top_k: -1, min_p: 0.0, repetition_penalty: 1.0, presence_penalty: 0.0,
+               frequency_penalty: 0.0, seed: 0}
+    structured_output: true
+    max_tokens: 512
+    concurrency: 16
+  rule: point                                                          # OD-6 (a)
+  int8: labelled                                                       # OD-7 (a)
+  unjudged: {failed_requests: true, schema_error_pct: null}            # OD-8 (a)
+  passes: {fp16: 2, other: 1}                                          # OD-9 (a)
+  rerun: none                                                          # OD-10 (a)
+  kaggle: {sessions: {s1: [small, mid], s2: [large]}, order: [s1, s2], max_h: 13.51}   # OD-11 (a): max_h = the worst cases summed
 
 proposal:                         # the builder's recommendation for each OD; sizing and draft notebooks only
   task: pubmedqa                                                       # OD-1 (a)
