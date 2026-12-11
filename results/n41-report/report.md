@@ -116,10 +116,10 @@ Ratios are variant over baseline, of the cells' medians. A ratio across sessions
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 4 | 1.9514 | 2 | 0.9757 | 0.4551 | False | True | - |
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 16 | 1.9649 | 2 | 0.9825 | 0.4582 | False | True | - |
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 64 | 1.9773 | 2 | 0.9887 | 0.5505 | False | True | - |
-| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 1 | - | - | - | - | False | True | - |
-| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 4 | - | - | - | - | False | True | - |
-| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 16 | - | - | - | - | False | True | - |
-| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 64 | - | - | - | - | False | True | - |
+| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 1 | - | - | - | - | False | False | - |
+| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 4 | - | - | - | - | False | False | - |
+| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 16 | - | - | - | - | False | False | - |
+| precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 64 | - | - | - | - | False | False | - |
 | precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 1 | - | - | - | - | False | False | - |
 | precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 4 | - | - | - | - | False | False | - |
 | precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 16 | - | - | - | - | False | False | - |

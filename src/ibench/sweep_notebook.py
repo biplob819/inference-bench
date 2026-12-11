@@ -439,13 +439,15 @@ def render(plan: sweep.Plan, session: sweep.Session, proposal: bool) -> tuple[st
         raise ValueError("the manifest cannot be embedded as a raw string")
     k = plan.raw["kaggle"]
     prereg = plan.raw["prereg_sha256"] if not proposal else "OWNER TO SET"
-    helpers = _HELPERS.format(tag=plan.tag, session=session.id, prereg=prereg, manifest=mtext,
+    tag = sweep.session_tag(plan, session.id)
+    helpers = _HELPERS.format(tag=tag, session=session.id, prereg=prereg, manifest=mtext,
                               session_max_s=int(float(k["session_max_h"]) * 3600),
                               setup_min=k["setup_budget_min"], package_min=k["package_budget_min"],
                               build_min=k["build_budget_min"], spread_min=k["spread_budget_min"])
     if plan.engine == "sglang":
         dec = plan.decisions(proposal=proposal)
-        cells = [_sglang_intro(plan, session, manifest, proposal), *_sglang_cells(helpers, dec["engine_version"])]
+        cells = [_sglang_intro(plan, session, manifest, proposal),
+                 *_sglang_cells(helpers, dec["engine_version"], tag.lstrip("v"))]
     else:
         cells = [_intro(plan, manifest, proposal), helpers, "!nvidia-smi\n", _CUDA, _SETUP, _BLOCKS, _SESSION,
                  _PACKAGE]
@@ -487,14 +489,14 @@ print(f"driver supports CUDA {cuda} -> installing {ENGINE_SPEC}")
 '''
 
 
-def _sglang_cells(helpers: str, engine_spec: str) -> list[str]:
+def _sglang_cells(helpers: str, engine_spec: str, version: str = __version__) -> list[str]:
     """helpers, GPU print, driver probe, setup, blocks, session record, package: N3.1's cells with SGLang."""
     h = _swap(helpers, [
         ("# the inference-bench tag this session clones (N3.1)", "# the inference-bench tag this session clones (N4.1)"),
         ("# docs/prereg.md with amendment 2 (N3.1); setup refuses any other prereg",
          "# docs/prereg.md with amendment 3 (N4.1); setup refuses any other prereg"),
         ("VLLM_SPEC = None          # None = choose from the driver's CUDA version below",
-         (f'ENGINE_SPEC = "{engine_spec}"   # N4.1 OD-3 a\nIBENCH_VERSION = "{__version__}"  # the ibench the tag carries; '
+         (f'ENGINE_SPEC = "{engine_spec}"   # N4.1 OD-3 a\nIBENCH_VERSION = "{version}"  # the ibench the tag carries; '
          f'setup refuses any other\nLIBCUDA_DIR = "{LIBCUDA_DIR}"   # gets a libcuda.so link: the image has only '
          'libcuda.so.1 (L-18)\nLIBCUDA = None            # the link record, in session.json')),
     ])
@@ -544,7 +546,7 @@ def _sglang_intro(plan: sweep.Plan, session: sweep.Session, manifest: dict, prop
     how = (f"{est['measured_from']}'s measured minutes for the same blocks x {est['engine_factor']:g} engine factor x "
            f"{est['safety_factor']:g} safety" if est.get("measured_from") else "from the N2.1 baseline, safety included")
     return (f"# inference-bench N4.1 session {manifest['session_id']}: SGLang sweep, Kaggle 2x T4\n\n"
-            f"Session {manifest['session_id']} of the N4.1 sweep (plan `{plan.sweep_id}`, tag `{plan.tag}`): "
+            f"Session {manifest['session_id']} of the N4.1 sweep (plan `{plan.sweep_id}`, tag `{sweep.session_tag(plan, session.id)}`): "
             f"{len(manifest['blocks'])} blocks, estimated {manifest['estimate_h']:.2f} GPU hours ({how}), worst case "
             f"{worst_case_h(plan, session):.2f} "
             "h if every step uses its whole budget. Each block is one SGLang engine start, run on one workload cell "
@@ -558,7 +560,7 @@ def _sglang_intro(plan: sweep.Plan, session: sweep.Session, manifest: dict, prop
             "| Block | Model | Precision | TP | Radix cache | Speculative | Cell | Estimate (h) | Budget (min) |\n"
             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n" + rows + "\n\n"
             "What this does:\n"
-            f"- clones inference-bench at tag `{plan.tag}` into `/tmp/ibclone`, outside the saved output, stops if "
+            f"- clones inference-bench at tag `{sweep.session_tag(plan, session.id)}` into `/tmp/ibclone`, outside the saved output, stops if "
             "`docs/prereg.md` is not the one `PREREG_SHA256` pins, and empties the checkout's `results/` (L-15)\n"
             f"- installs `{dec['engine_version']}` and ibench into their own venv and stops unless ibench is the "
             "version the tag carries; weights go to `/tmp/hf` and are deleted after their last block\n"

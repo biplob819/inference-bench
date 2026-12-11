@@ -61,17 +61,27 @@ engine factor OD-11 a sizes the sweep at; not measured) x 1.5 safety, plus 15 mi
 and step budgets as N3.1 (deadline 1.5 x the block's estimate); the worst case is every step at its full budget.
 "Expected" is the estimate without the 1.5 safety (still at 2.0x); N3.1 used 8.16 h against its 16.39 h estimate.
 
-| Session | Blocks | Estimate (h) | Worst case (h) | Quota needed (h) | Expected (h) | Blocks in it |
-| --- | --- | --- | --- | --- | --- | --- |
-| s1 | 1 | 2.35 | 3.83 | 4.33 | 1.57 | mid-fp16-tp1-medium |
-| s2 | 2 | 2.64 | 4.50 | 5.00 | 1.76 | large-awq-int4-tp1-short, large-awq-int4-tp2-short |
-| s3 | 3 | 2.72 | 4.82 | 5.32 | 1.81 | mid-fp16-tp1-short, mid-fp16-tp1-short-sd-ngram, mid-fp16-tp1-short-sd-draft |
-| s4 | 2 | 2.79 | 4.67 | 5.17 | 1.86 | mid-fp16-tp1-shared-system-prompt, mid-fp16-tp1-shared-system-prompt-pc |
-| s5 | 1 | 3.47 | 5.73 | 6.23 | 2.31 | large-fp16-tp2-short |
-| s6 | 1 | 3.58 | 5.68 | 6.18 | 2.39 | mid-fp16-tp1-long |
-| s7 | 5 | 3.66 | 6.63 | 7.13 | 2.44 | small-fp16-tp1-short, small-awq-int4-tp1-short, small-fp16-tp1-medium, small-fp16-tp1-long, mid-awq-int4-tp1-short |
+| Session | Blocks | Estimate (h) | Worst case (h) | Quota needed (h) | Expected (h) | Tag | Blocks in it |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| s1 | 1 | 2.35 | 3.83 | 4.33 | 1.56 | v0.5.0 | mid-fp16-tp1-medium (landed: 1.001 h) |
+| s2 | 2 | 2.64 | 4.50 | 5.00 | 1.76 | v0.5.0 | large-awq-int4-tp1-short, large-awq-int4-tp2-short (landed: 3.438 h) |
+| s3 | 3 | 2.72 | 4.82 | 5.32 | 1.81 | v0.5.0 | mid-fp16-tp1-short, mid-fp16-tp1-short-sd-ngram, mid-fp16-tp1-short-sd-draft (running) |
+| s4 | 2 | 2.79 | 4.67 | 5.17 | 1.86 | v0.5.0 | mid-fp16-tp1-shared-system-prompt, mid-fp16-tp1-shared-system-prompt-pc |
+| s5 | 1 | 3.47 | 5.73 | 6.23 | 2.31 | v0.5.0 | large-fp16-tp2-short |
+| s6 | 1 | 3.58 | 5.68 | 6.18 | 2.38 | v0.5.0 | mid-fp16-tp1-long |
+| s7 | 3 | 2.83 | 4.88 | 5.38 | 1.89 | v0.5.1 | small-fp16-tp1-short, small-fp16-tp1-medium, small-fp16-tp1-long |
+| s8 | 2 | 2.46 | 4.22 | 4.72 | 1.64 | v0.5.1 | small-awq-int4-tp1-short, mid-awq-int4-tp1-short (AWQ at 5.0x, D-19.9) |
 
-Totals: estimate 21.20 h (safety included), expected about 14.1 h, worst cases 35.87 h. The estimate is 1.13 h over
+**After session s2 (D-19.9)**: s7 was split into s7 (the three small fp16 blocks) and s8 (the two AWQ blocks, sized
+at 5.0x N3.1's minutes, measured in s2), both at tag v0.5.1; s1-s6 are pinned exactly as tagged in v0.5.0 (their
+notebooks render byte for byte as at 14a43a9), so s3-s6 run as planned. s3-s6 are fp16 and keep their deadlines:
+they are sized at 2.0x x 1.5 safety x 1.5 deadline factor, 4.5x N3.1's minutes, against the 1.5x mid-fp16-tp1-medium
+measured. **Hours now** (2026-12-11): landed 4.439 h (s1, s2) + s3 running (worst case 4.82 h) + s4-s8 worst cases
+25.18 h = **34.44 h projected at worst case, over OD-11's 20.07 h**; expected 4.439 + 1.81 + 10.08 = **16.33 h**. Not
+changed here: the owner's call (the orchestrator asks). The per-session `ibench sweep budget` check refuses any
+session whose worst case, added to the landed hours and the running sessions' worst cases, passes 20.07 h.
+
+Plan totals before the split: estimate 21.20 h (safety included), expected about 14.1 h, worst cases 35.87 h. The estimate is 1.13 h over
 OD-11's 20.07 h (seven sessions carry seven setups; the four-session split behind 20.07 h carried four). The
 orchestrator's call after the pre-run review (2026-12-11, D-19.8): no merge, keep the 7 sessions. OD-11's 20.07 h is
 enforced on landed hours by `ibench sweep budget`, which refuses the next session if the landed hours plus the worst
@@ -299,3 +309,19 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   then-uncommitted files; neither is in N4.1's code. Re-run after the fix: `ruff check .` (exit 0), the three notebook
   checks (exit 0 each), `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0; its tests gate ran the full
   suite, N5.1's included, green).
+- 2026-12-11: D-19 reopened by the orchestrator after s2 (an engineering call: bench deadlines are step budgets, not
+  prereg thresholds), recorded as D-19.9, tests first (log: the builder's scratch folder, resize-red.txt). s2's
+  evidence: large-awq-int4-tp1-short's engine start, four warm-up passes and two repeats ran until r2's c1 began
+  (108.5 min), and one repeat took 34.5 min, so the whole block projects to about 143 min, 5.0x N3.1's 28.55;
+  large-awq-int4-tp2-short took 75.5 min, 4.5x N3.1's 16.72 (a test recomputes both from the landed records). The
+  plan now pins its sessions (`kaggle.sessions`) with a tag each and takes a per-block factor
+  (`estimate.block_factor`): the two AWQ blocks not yet run at 5.0x; s7 split into s7 and s8 at v0.5.1; s1-s6 as at
+  v0.5.0. Landing checks each session against its own tag. ibench 0.5.1; the start-check notebook re-pinned to it.
+  large-awq-int4-tp1-short stays PARTIAL, published as is (no re-run, OD-8 a). From now on only explicit paths are
+  staged (the N5.1 builder shares this checkout).
+- 2026-12-11: gates for the resize: full suite `1724 passed, 1 skipped` (exit 0; the skip is not in N4.1's tests),
+  `ruff check .` (exit 0), the three notebook checks (exit 0 each), `node_converge.py N4.1` RESULT: PASS (exit 0).
+  Break checks: harness/mutate_n31.py 247 of 247 (two breaks updated to the changed code); harness/mutate_n41.py's
+  counted pass 90 of 91 (the v0.5.0 byte check first needed git history in the scratch copy; it now compares
+  written-out sha256s). The survivor, SL41-session-tag, had no test with a session tag other than the plan's; a test
+  added (a pinned session lands against its own tag), and that break re-run alone is caught.

@@ -73,7 +73,7 @@ BLOCK_KEYS = ["failed_step", "error", "error_tail", "skipped", "engine_command",
 BLOCK_KEYS_TEXT = ('BLOCK_KEYS = ("failed_step", "error", "error_tail", "skipped", "engine_command", '
                    '"bench_stop_reason", "minutes",\n              "exit")')
 SESSION_EQ = ['("provider", "kaggle"), ', '("sweep_id", plan.sweep_id), ', '("session_id", manifest["session_id"]),',
-              '("tag", plan.tag), ', '("commit", sha), ', '("cuda_device_order", "PCI_BUS_ID"),',
+              '("tag", sweep.session_tag(plan, manifest["session_id"])),', '("commit", sha), ', '("cuda_device_order", "PCI_BUS_ID"),',
               '("prereg_sha256", plan.raw["prereg_sha256"])']
 
 
@@ -289,7 +289,8 @@ def breaks() -> list[Break]:
            "        if False:", SWEEP))
     add(_b("W-session-cap", SWP, "        if cur is None or used + sum(x.total_s for x in e.values()) > cap_s:",
            "        if cur is None:", SWEEP))
-    add(_b("W-download-once", SWP, "download=b.model not in seen", "download=True", SWEEP))
+    add(_b("W-download-once", SWP, "out_[b.id] = estimate(plan, base, b, download=b.model not in seen)",
+           "out_[b.id] = estimate(plan, base, b, download=True)", SWEEP))
     add(_b("W-over-cap", SWP, "    return [s.id for s in ss if s.estimate_h > cap]", "    return []", SWEEP))
     add(_b("W-estimate-floor", SWP, "factor = max(1.0, factor) * cell_factor", "factor = factor * cell_factor",
            SWEEP))

@@ -138,7 +138,7 @@ def _check_session(s: object, plan: sweep.Plan, manifest: dict, sha: str, res: S
         if key not in s:
             p.append(f"session.json: field {key} is missing (the notebook writes it, null when nothing failed)")
     for key, want in (("provider", "kaggle"), ("sweep_id", plan.sweep_id), ("session_id", manifest["session_id"]),
-                      ("tag", plan.tag), ("commit", sha), ("cuda_device_order", "PCI_BUS_ID"),
+                      ("tag", sweep.session_tag(plan, manifest["session_id"])), ("commit", sha), ("cuda_device_order", "PCI_BUS_ID"),
                       ("prereg_sha256", plan.raw["prereg_sha256"])):
         if isinstance(s.get(key), str) and s[key].strip() and s[key] != want:
             p.append(f"session.json: {key} is {s[key]!r}, want {want!r}")
@@ -259,7 +259,7 @@ def land_sweep(zip_path: Path, repo_root: Path, session_id: str, *, plan: sweep.
         res.problems.append(f"no such file: {zip_path}")
         return res
     resolved = LandResult()
-    base = land._resolve(repo, Contract(tag=plan.tag), tag, sha, resolved)
+    base = land._resolve(repo, Contract(tag=sweep.session_tag(plan, session_id)), tag, sha, resolved)
     res.problems += resolved.problems
     if res.problems:
         return res

@@ -86,8 +86,16 @@ def breaks() -> list[m.Break]:
            PLAN))
     add(_b("W41-gptq", SWP, "        if gptq:", "        if False:", PLAN))
     add(_b("W41-measured-missing", SWP, "        if block.id not in base.measured_min:", "        if False:", PLAN))
-    add(_b("W41-smallest-first", SWP, '    if plan.raw["kaggle"].get("session_order") == "smallest_first":',
-           "    if False:", PLAN))
+    add(_b("W41-pinned-used", SWP, '    if plan.raw["kaggle"].get("sessions"):\n        return _pinned(plan, base, blocks)',
+           '    if False:\n        return _pinned(plan, base, blocks)', PLAN))
+    add(_b("W41-pinned-twice", SWP, "    if twice:", "    if False:", PLAN))
+    add(_b("W41-pinned-missing", SWP, "    if missing:\n        raise PlanError(f\"pinned sessions miss",
+           "    if False:\n        raise PlanError(f\"pinned sessions miss", PLAN))
+    add(_b("W41-session-tag", SWP, '            return str(s.get("tag", plan.tag))', "            return plan.tag", PLAN))
+    add(_b("W41-block-factor", SWP, 'factor = float((est.get("block_factor") or {}).get(block.id, est["engine_factor"]))',
+           'factor = float(est["engine_factor"])', PLAN))
+    add(_b("SL41-session-tag", SLD, 'base = land._resolve(repo, Contract(tag=sweep.session_tag(plan, session_id)), tag',
+           "base = land._resolve(repo, Contract(tag=plan.tag), tag", PLAN, LAND))
     add(_b("W41-slots-dispatch", SWP, "    return _n41_slots(plan, dec, out) if plan.amendment == 3 else out",
            "    return out", PLAN))
     add(_b("W41-cap-stated", SWP, 'f"resets its max running requests to {cap} ', 'f"resets its max running requests ',

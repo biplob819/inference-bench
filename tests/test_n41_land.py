@@ -46,8 +46,9 @@ def _raw() -> dict:
                cells={"grid": ["short"], "extra": [], "extra_precision": "fp16", "extra_roles": []})
     raw["owner"] = dec
     raw["run_shape"].update(requests=2, warmup=1)
-    for key in ("measured_from", "engine_factor", "setup_min"):
-        raw["estimate"].pop(key)
+    for key in ("measured_from", "engine_factor", "setup_min", "block_factor"):
+        raw["estimate"].pop(key, None)
+    raw["kaggle"].pop("sessions", None)                 # the committed plan's pinned sessions name its own blocks
     raw["estimate"]["baseline"] = str(ROOT / raw["estimate"]["baseline"])
     raw["kaggle"]["session_cap_h"] = 9.0
     return raw
@@ -313,3 +314,19 @@ def test_an_sglang_command_with_a_flag_the_block_does_not_plan_is_refused(good, 
               and b["precision"] == "fp16")
     res, _ = _land(good, tmp_path, lambda e: _json_edit(e, _record(e, bid), lambda r: r["engine_command"].extend(add)))
     assert any(want in p for p in res.problems), res.problems
+
+
+def test_a_pinned_session_lands_against_its_own_tag_not_the_plans(good, tmp_path):
+    """D-19.9: s1-s6 run from v0.5.0 while the plan's tag moves on; landing resolves each session's own tag."""
+    raw = json.loads(json.dumps(good["plan"].raw))
+    raw["kaggle"]["sessions"] = [{"id": good["session"].id, "tag": raw["tag"],
+                                  "blocks": [b.id for b in good["session"].blocks]}]
+    raw["tag"] = "v9.9.9"                                         # the plan's newer tag; not in the origin repo
+    path = tmp_path / "pinned.yaml"
+    path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    plan = sweep.load_plan(path)
+    assert sweep.session_tag(plan, good["session"].id) == good["plan"].tag != plan.tag
+    repo = tmp_path / "land-repo"
+    ses.base.subprocess.run(["git", "clone", "-q", str(good["origin"]), str(repo)], check=True)
+    res = sweep_land.land_sweep(good["zip"], repo, good["session"].id, plan=plan)
+    assert res.problems == [] and res.landed, sweep_land.render(res)

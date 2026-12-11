@@ -48,7 +48,7 @@ def _plan():
 def test_the_plan_is_d16s_answers_with_od6_from_the_start_check():
     plan = sweep.load_plan("n41")
     dec = plan.decisions(proposal=False)
-    assert (plan.engine, plan.sweep_id, plan.tag) == ("sglang", "n41", "v0.5.0")
+    assert (plan.engine, plan.sweep_id, plan.tag) == ("sglang", "n41", "v0.5.1")      # s7 and s8's tag (D-19.9)
     assert dec["hardware"] == "kaggle-2xT4" and dec["engine_version"] == "sglang==1.0.0"          # OD-1 a, OD-3 a
     assert dec["attention_backend"] == "triton" == server.SGLANG_ATTENTION_BACKEND               # OD-5 a
     assert dec["precisions"] == ["fp16", "awq-int4"]                                              # OD-4 a
@@ -112,6 +112,7 @@ def test_a_block_n31_never_measured_is_refused_not_guessed():
     plan = sweep.load_plan("n41")
     raw = json.loads(json.dumps(plan.raw))
     raw["owner"]["tp_comparison"] = {"model": "mid", "precision": "awq-int4"}        # mid AWQ at TP 2: not in N3.1
+    raw["kaggle"].pop("sessions")                                                    # let the planner pack it
     bad = sweep.Plan(raw, plan.path, plan.models)
     with pytest.raises(sweep.PlanError, match="mid-awq-int4-tp2-short: no measured minutes"):
         sweep.plan_sessions(bad, ROOT, proposal=False)
@@ -148,11 +149,13 @@ def test_each_block_estimate_is_its_n31_measured_minutes_at_the_od11_engine_fact
     minutes = n41.measured_block_minutes(ROOT)
     est = plan.raw["estimate"]
     assert (est["engine_factor"], est["safety_factor"], est["setup_min"]) == (2.0, 1.5, 15)
+    factor = {b.id: est.get("block_factor", {}).get(b.id, 2.0) for b in blocks}
+    assert est["block_factor"] == {"small-awq-int4-tp1-short": 5.0, "mid-awq-int4-tp1-short": 5.0}   # D-19.9
     for s in ss:
         for b in s.blocks:
-            assert s.estimates[b.id].total_s == pytest.approx(minutes[b.id] * 60 * 2.0 * 1.5, abs=0.1), b.id
+            assert s.estimates[b.id].total_s == pytest.approx(minutes[b.id] * 60 * factor[b.id] * 1.5, abs=0.1), b.id
     blocks_h = sum(e.total_s for s in ss for e in s.estimates.values()) / 3600
-    assert blocks_h == pytest.approx(sum(minutes[b.id] for b in blocks) * 2.0 * 1.5 / 60, abs=0.01)
+    assert blocks_h == pytest.approx(sum(minutes[b.id] * factor[b.id] for b in blocks) * 1.5 / 60, abs=0.01)
     assert base.setup_s == 15 * 60
 
 
@@ -160,7 +163,7 @@ def test_the_sessions_fit_the_cap_and_their_worst_case_fits_kaggles_9_hours():
     plan, _, blocks, ss, _ = _plan()
     assert sweep.over_cap(plan, ss) == []
     assert sorted(b.id for s in ss for b in s.blocks) == sorted(b.id for b in blocks)
-    assert [s.estimate_h for s in ss] == sorted(s.estimate_h for s in ss)           # smallest first (D-19)
+    assert [s.estimate_h for s in ss[:6]] == sorted(s.estimate_h for s in ss[:6])  # s1-s6 smallest first (D-19)
     assert [s.id for s in ss] == [f"s{i}" for i in range(1, len(ss) + 1)]
     for s in ss:
         assert s.estimate_h <= float(plan.raw["kaggle"]["session_cap_h"]), s.id
@@ -462,12 +465,13 @@ def test_each_n41_notebook_installs_sglang_links_libcuda_and_pins_tag_and_prereg
         cs = _cells(s.id)
         ns: dict = {}
         exec(cs[0], ns)                                               # noqa: S102 - our own rendered notebook
-        assert (ns["TAG"], ns["PREREG_SHA256"], ns["ENGINE_SPEC"]) == ("v0.5.0", full, "sglang==1.0.0")
+        tag = sweep.session_tag(sweep.load_plan("n41"), s.id)
+        assert (ns["TAG"], ns["PREREG_SHA256"], ns["ENGINE_SPEC"]) == (tag, full, "sglang==1.0.0")
         assert ns["LIBCUDA_DIR"].startswith("/tmp/")
         setup = ses.cell(cs, "git clone")
         assert "docs/prereg.md" in setup and "{PREREG_SHA256}" in setup
         assert '"{ENGINE_SPEC}" -e {REPO}' in setup and "--link-libcuda {LIBCUDA_DIR}" in setup
-        assert "assert ibench.__version__ == '{IBENCH_VERSION}'" in setup and ns["IBENCH_VERSION"] == "0.5.0"
+        assert "assert ibench.__version__ == '{IBENCH_VERSION}'" in setup and ns["IBENCH_VERSION"] == tag[1:]
         assert setup.index("uv pip install") < setup.index("--link-libcuda") < setup.index("os.environ.update(")
         assert "vllm" not in "\n".join(cs).lower().replace("vllm 0.34", "")
         assert not any("wheels.vllm.ai" in c or "VLLM_SPEC" in c for c in cs)   # no vLLM wheel picker
@@ -503,3 +507,98 @@ def test_the_n41_session_record_names_sglang_and_the_libcuda_link():
     assert '"sglang_spec": ENGINE_SPEC' in record and '"sglang": versions.get("sglang")' in record
     assert '"libcuda": LIBCUDA' in record
     assert 'f"{WORK}/n41_{SESSION}_results.zip"' in ses.cell(cs, 'run("package"')
+
+
+
+# ---------------------------------------------------------------- the reopen after session s2 (D-19.9): s7 resized
+
+PINNED_V050 = {"s1": ["mid-fp16-tp1-medium"], "s2": ["large-awq-int4-tp1-short", "large-awq-int4-tp2-short"],
+               "s3": ["mid-fp16-tp1-short", "mid-fp16-tp1-short-sd-ngram", "mid-fp16-tp1-short-sd-draft"],
+               "s4": ["mid-fp16-tp1-shared-system-prompt", "mid-fp16-tp1-shared-system-prompt-pc"],
+               "s5": ["large-fp16-tp2-short"], "s6": ["mid-fp16-tp1-long"]}
+
+
+def test_sessions_s1_to_s6_stay_as_tagged_in_v050_and_s7_is_split():
+    _, _, _, ss, _ = _plan()
+    got = {s.id: [b.id for b in s.blocks] for s in ss}
+    assert {k: got[k] for k in PINNED_V050} == PINNED_V050
+    assert got["s7"] == ["small-fp16-tp1-short", "small-fp16-tp1-medium", "small-fp16-tp1-long"]
+    assert got["s8"] == ["small-awq-int4-tp1-short", "mid-awq-int4-tp1-short"]
+    assert len(ss) == 8
+
+
+# sha256 of each s1-s6 notebook and manifest as committed at tag v0.5.0 (14a43a9, `git show 14a43a9:<path>`), written
+# out so the check needs no git history.
+V050_SHA256 = {
+    "notebooks/kaggle/n41/n41_s1.ipynb": "587da61200884c2a86403c2c0ad07e681c1fe7b5a5b0384a22f90e3e3891bd5e",
+    "notebooks/kaggle/n41/n41_s1.manifest.json": "9b0284973b2fac17d72378acd183fa2ce897b1607ec53600da0459247dd376e6",
+    "notebooks/kaggle/n41/n41_s2.ipynb": "bc9e45971aaae98e6120e2f6f312eddd58e07cd52ee99197333879c8478e5c36",
+    "notebooks/kaggle/n41/n41_s2.manifest.json": "2ec56b82ca72c46261b5e8a5d401f47bb852cdd5e7911e34a963e879b4bcb18a",
+    "notebooks/kaggle/n41/n41_s3.ipynb": "c63f3d5b71f530627a0c975d00acca1e09d17e65abb2c8aa2c466ccda769a46b",
+    "notebooks/kaggle/n41/n41_s3.manifest.json": "1dc0cf31f84c3c2d647abd7c23e3bcb87dfaa8b9045e3c822431a0e46aa8dbb1",
+    "notebooks/kaggle/n41/n41_s4.ipynb": "4f84ed7ed5e4aaacc26009bc8e1cee51825a8baf62074bcc7ea98b7dbea4cc4b",
+    "notebooks/kaggle/n41/n41_s4.manifest.json": "9f9ddde627fcffd1250daa9f0fca94ea8ef6a6c1291d5c89726a4853df797554",
+    "notebooks/kaggle/n41/n41_s5.ipynb": "71181bd7f4b932425b45e07ddfdc9d164c93c129144aa1a350327b6858712f16",
+    "notebooks/kaggle/n41/n41_s5.manifest.json": "86dcfab34a15798309682d2797d2c5d4b9c4649016eb6a58ae667be4d149b273",
+    "notebooks/kaggle/n41/n41_s6.ipynb": "54f870bb8768e596da84f4fd8354712d730ffcde03574c929482ac1c096c6183",
+    "notebooks/kaggle/n41/n41_s6.manifest.json": "d930b5272c8e7b93b6c259f0bf5e3408e34471727b3341730abc1a05042066a5",
+}
+
+
+def test_the_v050_session_notebooks_render_byte_for_byte_as_committed_at_the_tag():
+    """s1-s6 ran or run from tag v0.5.0 (14a43a9): resizing s7 must not change one byte of them, or landing s3-s6 would
+    see another plan."""
+    plan = sweep.load_plan("n41")
+    files = sweep_notebook.render_all(plan, ROOT, False)
+    for sid in PINNED_V050:
+        for rel in (sweep_notebook.notebook_path(sid, plan), sweep_notebook.manifest_path(sid, plan)):
+            assert hashlib.sha256(files[rel].encode()).hexdigest() == V050_SHA256[str(rel)], rel
+
+
+def test_each_session_clones_its_own_tag_and_ibench_version():
+    plan, _, _, ss, _ = _plan()
+    for s in ss:
+        want = "v0.5.0" if s.id in PINNED_V050 else "v0.5.1"
+        assert sweep.session_tag(plan, s.id) == want
+        man = sweep_notebook.manifest_for(plan, s, False)
+        assert man["tag"] == want
+        cs = _cells(s.id)
+        ns: dict = {}
+        exec(cs[0], ns)                                               # noqa: S102
+        assert (ns["TAG"], ns["IBENCH_VERSION"]) == (want, want[1:]), s.id
+
+
+def test_the_awq_factor_is_derived_from_session_s2():
+    """The stopped 7B AWQ TP 1 block: engine start, four warm-up passes and two repeats took until r2's c1 started;
+    one more repeat (r1's length) completes it, about 5.0x N3.1's vLLM minutes. TP 2 completed at 4.5x."""
+    import datetime as dt
+    tp1 = ROOT / "results" / "n41-s2" / "large-awq-int4-tp1-short"
+    rec = json.loads(next((tp1 / "logs").glob("*.json")).read_text())
+    runs = {(r["concurrency"], r["repeat"]): dt.datetime.fromisoformat(r["started_at"])
+            for r in (json.loads(p.read_text()) for p in tp1.glob("raw/*/run.json"))}
+    start = dt.datetime.fromisoformat(rec["started_at"])
+    cycle = (runs[(1, 2)] - runs[(1, 1)]).total_seconds() / 60
+    projected = (runs[(1, 2)] - start).total_seconds() / 60 + cycle
+    vllm = n41.measured_block_minutes(ROOT)
+    assert projected / vllm["large-awq-int4-tp1-short"] == pytest.approx(5.0, abs=0.05)
+    tp2 = json.loads((ROOT / "results" / "n41-s2" / "session.json").read_text())["blocks"]["large-awq-int4-tp2-short"]
+    assert sum(tp2["minutes"].values()) / vllm["large-awq-int4-tp2-short"] == pytest.approx(4.5, abs=0.05)
+
+
+def test_a_pinned_session_list_must_hold_every_block_once():
+    plan = sweep.load_plan("n41")
+    raw = json.loads(json.dumps(plan.raw))
+    raw["kaggle"]["sessions"][-1]["blocks"].pop()
+    with pytest.raises(sweep.PlanError, match="pinned sessions miss"):
+        sweep.plan_sessions(sweep.Plan(raw, plan.path, plan.models), ROOT, proposal=False)
+    raw = json.loads(json.dumps(plan.raw))
+    raw["kaggle"]["sessions"][-1]["blocks"].append("mid-fp16-tp1-medium")
+    with pytest.raises(sweep.PlanError, match="more than once"):
+        sweep.plan_sessions(sweep.Plan(raw, plan.path, plan.models), ROOT, proposal=False)
+
+
+def test_landing_checks_each_session_against_its_own_tag():
+    from ibench import sweep_land
+    plan = sweep.load_plan("n41")
+    assert sweep_land._expected_manifest(plan, ROOT, "s3")["tag"] == "v0.5.0"
+    assert sweep_land._expected_manifest(plan, ROOT, "s8")["tag"] == "v0.5.1"

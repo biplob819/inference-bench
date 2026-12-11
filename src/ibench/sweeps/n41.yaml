@@ -7,7 +7,7 @@
 sweep_id: n41
 engine: sglang
 prereg_amendment: 3
-tag: v0.5.0                       # the tag the session notebooks clone (not created by the builder)
+tag: v0.5.1                       # the tag s7 and s8 clone (kaggle.sessions: s1-s6 clone v0.5.0); not created by the builder
 prereg_sha256: 83a6412c2007f3c7bcba7fd5fc415b2f6a0f2ea3d3444d55cdd3cbaec37d758a  # sha256 of docs/prereg.md through amendment 3
 
 kaggle:                           # free tier, 2x T4 (spec, "Kaggle limits", with sources)
@@ -17,7 +17,16 @@ kaggle:                           # free tier, 2x T4 (spec, "Kaggle limits", wit
   week_quota_h: 30                # about 30 GPU h a week (secondary sources); the owner's quota page is the truth
   quota_resets: "2026-12-12"            # then weekly
   session_cap_h: 4.5              # builder call (D-19): no block over it; with smallest_first the first session's worst case is 3.83 h
-  session_order: smallest_first   # first, so one can start while this week's spare hours last (D-19)
+  session_order: smallest_first   # how s1-s6 were packed (D-19); now pinned below
+  sessions:                       # pinned (D-19.9): s1-s6 exactly as tagged in v0.5.0; s7 split after session s2
+    - {id: s1, tag: v0.5.0, blocks: [mid-fp16-tp1-medium]}
+    - {id: s2, tag: v0.5.0, blocks: [large-awq-int4-tp1-short, large-awq-int4-tp2-short]}
+    - {id: s3, tag: v0.5.0, blocks: [mid-fp16-tp1-short, mid-fp16-tp1-short-sd-ngram, mid-fp16-tp1-short-sd-draft]}
+    - {id: s4, tag: v0.5.0, blocks: [mid-fp16-tp1-shared-system-prompt, mid-fp16-tp1-shared-system-prompt-pc]}
+    - {id: s5, tag: v0.5.0, blocks: [large-fp16-tp2-short]}
+    - {id: s6, tag: v0.5.0, blocks: [mid-fp16-tp1-long]}
+    - {id: s7, tag: v0.5.1, blocks: [small-fp16-tp1-short, small-fp16-tp1-medium, small-fp16-tp1-long]}
+    - {id: s8, tag: v0.5.1, blocks: [small-awq-int4-tp1-short, mid-awq-int4-tp1-short]}
   deadline_factor: 1.5            # each block's bench --deadline-s is its estimate (safety included) times this
   step_slack_min: 5               # a block's step budget is its deadline plus this
   build_budget_min: 3             # per block
@@ -40,6 +49,9 @@ estimate:                         # N4.1: from N3.1's measured block minutes (me
   measured_from: n31              # results/n31-s*/session.json: fetch, bench, build and spread minutes per block
   engine_factor: 2.0              # SGLang over vLLM, not measured: OD-11 (a) sizes the sweep at the 2.0x case
   setup_min: 15                   # assumed per session: SGLang install and first JIT compiles (N4.1 spec)
+  block_factor:                   # D-19.9: measured in session s2, the 7B AWQ blocks at 5.0x (TP 1, projected) and
+    small-awq-int4-tp1-short: 5.0  # 4.5x (TP 2) of N3.1's minutes; applied to the AWQ blocks not yet run. The 7B
+    mid-awq-int4-tp1-short: 5.0    # AWQ blocks keep 2.0x: s2 ran at it, and its notebook is as tagged
   baseline: results/n21-run2      # measured: run times per level, engine start, setup minutes
   baseline_model: qwen2.5-0.5b
   precision_time_factor: {fp16: 1.0, awq-int4: 0.7, gptq-int4: 0.7, gptq-int8: 0.85}   # assumed

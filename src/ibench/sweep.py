@@ -448,8 +448,10 @@ def estimate(plan: Plan, base: Baseline, block: Block, download: bool = True) ->
     if est.get("measured_from"):
         if block.id not in base.measured_min:
             raise PlanError(f"block {block.id}: no measured minutes in results/{est['measured_from']}-s*/session.json")
-        runs = base.measured_min[block.id] * 60 * float(est["engine_factor"])
-        return Estimate(0.0, round(runs, 1), round(runs * float(est["safety_factor"]), 1), float(est["engine_factor"]))
+        # A block's own factor where one was measured for it (N4.1, D-19.9), else the plan's engine factor.
+        factor = float((est.get("block_factor") or {}).get(block.id, est["engine_factor"]))
+        runs = base.measured_min[block.id] * 60 * factor
+        return Estimate(0.0, round(runs, 1), round(runs * float(est["safety_factor"]), 1), factor)
     factor = plan.models[block.model_key].params_b / base.params_b
     factor *= float(est["precision_time_factor"][block.precision])
     if block.tp > 1:
@@ -483,10 +485,46 @@ class Session:
         return round((self.setup_s + sum(e.total_s for e in self.estimates.values())) / 3600, 3)
 
 
+def session_tag(plan: Plan, session_id: str) -> str:
+    """The tag a session's notebook clones: its pinned session's own tag, else the plan's (N4.1, D-19.9)."""
+    for s in plan.raw["kaggle"].get("sessions") or []:
+        if s["id"] == session_id:
+            return str(s.get("tag", plan.tag))
+    return plan.tag
+
+
+def _pinned(plan: Plan, base: Baseline, blocks: list[Block]) -> list[Session]:
+    """The plan's own session list (kaggle.sessions): after sessions have run from a tag, later changes must not
+    repack them. Every block exactly once; estimates as `sessions` makes them."""
+    by_id = {b.id: b for b in blocks}
+    listed = [bid for s in plan.raw["kaggle"]["sessions"] for bid in s["blocks"]]
+    twice = sorted({b for b in listed if listed.count(b) > 1})
+    if twice:
+        raise PlanError(f"pinned sessions list {twice} more than once")
+    unknown = sorted(set(listed) - set(by_id))
+    if unknown:
+        raise PlanError(f"pinned sessions name {unknown}, not blocks of the plan")
+    missing = [b for b in by_id if b not in listed]
+    if missing:
+        raise PlanError(f"pinned sessions miss {missing}")
+    setup = base.setup_s * float(plan.raw["estimate"]["safety_factor"])
+    out = []
+    for spec in plan.raw["kaggle"]["sessions"]:
+        seen: set[str] = set()
+        s = Session(str(spec["id"]), [by_id[b] for b in spec["blocks"]], {}, setup)
+        for b in s.blocks:
+            s.estimates[b.id] = estimate(plan, base, b, download=b.model not in seen)
+            seen.add(b.model)
+        out.append(s)
+    return out
+
+
 def sessions(plan: Plan, base: Baseline, blocks: list[Block]) -> list[Session]:
     """Pack blocks, in order, into sessions whose estimate (safety included) stays at or under the session cap. A
     model is downloaded once per session (its first block there pays the download). A block that alone exceeds the
     cap gets a session of its own, and `over_cap` reports it."""
+    if plan.raw["kaggle"].get("sessions"):
+        return _pinned(plan, base, blocks)
     cap_s = float(plan.raw["kaggle"]["session_cap_h"]) * 3600
     setup = base.setup_s * float(plan.raw["estimate"]["safety_factor"])
     units: list[list[Block]] = []
@@ -549,7 +587,7 @@ def session_manifest(plan: Plan, session: Session, proposal: bool) -> dict:
             "step_budget_min": math.ceil(deadline / 60) + int(plan.raw["kaggle"]["step_slack_min"]),
             "bench_argv": b.bench_argv(sweep=plan.sweep_id, deadline_s=deadline, results=f"results/{b.id}"),
         })
-    return {"sweep_id": plan.sweep_id, "session_id": session.id, "tag": plan.tag,
+    return {"sweep_id": plan.sweep_id, "session_id": session.id, "tag": session_tag(plan, session.id),
             "prereg_sha256": plan.raw.get("prereg_sha256"),
             "source": "proposal (owner decisions open; never a measured run)" if proposal else "owner decisions",
             "estimate_h": session.estimate_h, "blocks": blocks}

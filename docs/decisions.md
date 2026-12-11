@@ -368,7 +368,14 @@ reader can weigh it; a reopen would change the run design after the results.
    - **Hours, the orchestrator's call, not the owner's words**: no merge; the 7 sessions stay. OD-11's 20.07 h is enforced on landed hours by `ibench sweep budget`, which adds the worst case of the session to start and of every running session. If that would pass 20.07 h, it refuses and the orchestrator asks the owner. The expected total is about 14.1 h.
    - Amendment 3 is rewritten before any N4.1 measured run; its prereg sha256 is now 83a6412c....
 
-**Reopen if:** A session's measured hours show the 2.0x engine factor is far off (the plan is resized before the next session), or landed hours approach 20.07 h.
+9. **Reopened after session s2 (2026-12-11; the orchestrator's engineering call, recorded by the builder).** Bench deadlines are step budgets, not prereg thresholds, so this needs no owner decision unless the hours cap is hit.
+   - **Evidence**: s2's 7B AWQ blocks ran far over the 2.0x engine factor. TP 1 was stopped by its deadline (128.5 min) during c1's third repeat; its run starts project the whole block to about 143 min, 5.0x N3.1's 28.55 min. TP 2 took 75.5 min, 4.5x N3.1's 16.72. mid-fp16-tp1-medium (s1) took 1.5x.
+   - **Factor**: the two AWQ blocks not yet run (small- and mid-awq-int4-tp1-short) are sized at 5.0x, with the 1.5 safety and N3.1's deadline rule (`estimate.block_factor`). Every fp16 block keeps 2.0x.
+   - **Sessions**: they are now pinned (`kaggle.sessions`). s1-s6 stay exactly as tagged in v0.5.0 and run from it. s7 is split into s7 (three small fp16 blocks) and s8 (the two AWQ blocks), both at v0.5.1 (not created by the builder). Each session's notebook and landing use its own tag.
+   - **No re-run**: large-awq-int4-tp1-short stays PARTIAL, published as is (OD-8 a).
+   - **Hours**: the projected worst case is 34.44 h, over OD-11's 20.07 h (landed 4.439 h + s3's 4.82 h + s4-s8's 25.18 h). The expected total is 16.33 h. Nothing else is changed for it; it is the owner's call, put to the owner by the orchestrator.
+
+**Reopen if:** A session's measured hours show a sizing factor is far off again, or landed hours approach 20.07 h.
 
 ## D-20: How N5.1 scores quality with EvalKit before the owner's answers (N5.1; builder calls)
 
