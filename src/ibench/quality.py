@@ -193,11 +193,15 @@ def _parse(raw_text: str):
 
 
 async def evaluate(cases: Sequence, base_url: str, model: str, settings: Settings, *, client: Any = None,
-                   pass_no: int = 0, should_stop: Callable[[], str | None] | None = None) -> list[dict]:
+                   pass_no: int = 0, should_stop: Callable[[], str | None] | None = None,
+                   on_record: Callable[[dict], None] | None = None) -> list[dict]:
     """Every question once, at most `settings.concurrency` in flight. One record per question, in the cases' order;
     a failed request is a record with error "transport". `should_stop` is asked before each request: a reason stops
-    new requests (in-flight ones finish), and the unsent questions get no record."""
-    adapter = _adapter_class()(base_url, settings, client=client or make_client(base_url, settings.timeout_s))
+    new requests (in-flight ones finish), and the unsent questions get no record. `on_record` gets each record as it
+    completes (so a run killed mid-way keeps what it had)."""
+    own = client is None
+    client = make_client(base_url, settings.timeout_s) if own else client
+    adapter = _adapter_class()(base_url, settings, client=client)
     sem = asyncio.Semaphore(settings.concurrency)
     out: list[dict | None] = [None] * len(cases)
 
@@ -214,6 +218,8 @@ async def evaluate(cases: Sequence, base_url: str, model: str, settings: Setting
                           "error": "transport", "error_detail": f"{type(exc).__name__}: {exc}"[:500],
                           "tokens_in": 0, "tokens_out": 0,
                           "latency_ms": int((time.perf_counter() - t0) * 1000), "finish_reason": None}
+                if on_record is not None:
+                    on_record(out[i])
                 return
             answer, error = _parse(raw.raw_text)
             out[i] = {"case_id": case.id, "pass": pass_no, "raw_text": raw.raw_text,
@@ -221,8 +227,14 @@ async def evaluate(cases: Sequence, base_url: str, model: str, settings: Setting
                       "citations": list(answer.citations) if answer else None, "error": error, "error_detail": None,
                       "tokens_in": raw.tokens_in, "tokens_out": raw.tokens_out, "latency_ms": raw.latency_ms,
                       "finish_reason": raw.stop_reason or None}
+            if on_record is not None:
+                on_record(out[i])
 
-    await asyncio.gather(*(one(i, c) for i, c in enumerate(cases)))
+    try:
+        await asyncio.gather(*(one(i, c) for i, c in enumerate(cases)))
+    finally:
+        if own:
+            await client.close()           # before the event loop goes
     return [r for r in out if r is not None]
 
 

@@ -215,6 +215,9 @@ def _parser() -> argparse.ArgumentParser:
     n4.add_argument("--check", action="store_true", help="fail if the committed notebook differs; write nothing")
     n4.add_argument("--repo-root", type=Path, default=Path("."))
 
+    qa = sub.add_parser("quality", add_help=False, help="N5.1: quality next to speed (EvalKit); see ibench quality -h")
+    qa.add_argument("rest", nargs=argparse.REMAINDER)
+
     sp = sub.add_parser("spread", help="spread across repeats per configuration (D-4) → results/spread.json")
     sp.add_argument("--results", type=Path, default=Path("results"))
     sp.add_argument("--threshold-pct", type=float, required=True, help="the prereg spread threshold")
@@ -743,6 +746,11 @@ def _n41(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["quality"]:                 # its own parser (N5.1), options and -h included
+        from . import quality_cli
+
+        return quality_cli.main(argv[1:])
     args = _parser().parse_args(argv)
     if args.cmd == "mock":
         try:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 
@@ -38,7 +39,8 @@ def pick(question: str, model: str, truth_share: int = 70) -> str:
     return LABELS[(h + 1) % 3] if m % 100 < 8 else base
 
 
-def app(model: str, fail_every: int = 0, bad_json_every: int = 0, seen: list | None = None) -> web.Application:
+def app(model: str, fail_every: int = 0, bad_json_every: int = 0, seen: list | None = None,
+        die_after: int = 0) -> web.Application:
     state = {"n": 0}
 
     async def models(_request):
@@ -47,6 +49,8 @@ def app(model: str, fail_every: int = 0, bad_json_every: int = 0, seen: list | N
     async def chat(request):
         state["n"] += 1
         n = state["n"]
+        if die_after and n > die_after:
+            os._exit(3)                       # an engine that dies mid-run
         body = await request.json()
         if seen is not None:
             seen.append(body)
@@ -77,8 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", required=True)
     ap.add_argument("--fail-every", type=int, default=0)
     ap.add_argument("--bad-json-every", type=int, default=0)
+    ap.add_argument("--die-after", type=int, default=0)
     a, _rest = ap.parse_known_args(argv)        # a stand-in for vLLM: its other flags are ignored
-    web.run_app(app(a.model, a.fail_every, a.bad_json_every), host=a.host, port=a.port, print=None)
+    web.run_app(app(a.model, a.fail_every, a.bad_json_every, die_after=a.die_after), host=a.host, port=a.port, print=None)
     return 0
 
 
@@ -88,7 +93,7 @@ if __name__ == "__main__":
 
 # ---------------------------------------------------------------- a filled plan and its prereg (for guard tests)
 
-def filled_plan(tmp, *, prereg_base: str | None = None, change=None, sessions=None):
+def filled_plan(tmp, *, prereg_base: str | None = None, change=None, sessions=None, before=None):
     """A copy of the built-in N5.1 plan with `owner:` set to the proposal, a repo whose docs/prereg.md is the
     committed prereg plus the amendment written from it, and the plan pinned to that file; `change(raw)` is applied
     to the plan last, after the amendment and the pin.
@@ -105,6 +110,8 @@ def filled_plan(tmp, *, prereg_base: str | None = None, change=None, sessions=No
     if sessions is not None:
         raw["owner"]["kaggle"]["sessions"] = sessions
         raw["owner"]["kaggle"]["order"] = sorted(sessions)
+    if before is not None:                 # before the amendment: part of what the owner answered
+        before(raw)
     plan_path = Path(tmp) / "n51.yaml"
     plan_path.write_text(yaml.safe_dump(raw, sort_keys=False))
     plan = n51.load_plan(plan_path)
@@ -119,3 +126,50 @@ def filled_plan(tmp, *, prereg_base: str | None = None, change=None, sessions=No
         change(raw)
     plan_path.write_text(yaml.safe_dump(raw, sort_keys=False))
     return plan_path, repo
+
+
+# ---------------------------------------------------------------- a vLLM stand-in for `ibench quality run`
+
+SUPPORT = __file__
+
+
+def config_line(spec) -> str:
+    """The config line vLLM 0.34 prints at start (shape as tests/n31_session.py), built from the engine spec."""
+    from ibench import server
+
+    q = server.PRECISION_QUANTIZATION[spec.precision]
+    logged = {"awq": "awq_marlin", "gptq": "gptq_marlin"}.get(q, q)
+    return ("INFO 01-02 00:00:00 core.py:1] Initializing a V1 LLM engine (v0.34.0-standin) with config: "
+            f"model={spec.model!r}, speculative_config=None, revision={spec.revision}, dtype=torch.float16, "
+            f"tensor_parallel_size={spec.tp_size}, quantization={logged}, "
+            f"enable_prefix_caching={spec.prefix_cache}, enable_chunked_prefill=True")
+
+
+def standin_class(fail_every: int = 0, bad_json_every: int = 0, die: bool = False, die_after: int = 0):
+    """An EngineServer that launches this file's chat server in place of vLLM, after printing vLLM's config line."""
+    import shlex
+
+    from ibench.server import EngineServer
+
+    class Standin(EngineServer):
+        def __init__(self, spec, log_path, *a, **k):
+            super().__init__(spec, log_path, *a, **k)
+            serve = [sys.executable, SUPPORT, "--port", str(spec.port), "--model", spec.model,
+                     "--fail-every", str(fail_every), "--bad-json-every", str(bad_json_every), "--die-after", str(die_after)]
+            body = f"printf '%s\\n' {shlex.quote(config_line(spec))}; "
+            body += "exit 3" if die else f"exec {shlex.join(serve)}"   # die: before it is ever healthy
+            self.command = ["sh", "-c", body]
+
+        def start(self):
+            url = super().start()
+            self.version = "0.34.0-standin"
+            return url
+
+    return Standin
+
+
+def t4s(use=None):
+    from ibench import gpu
+
+    n = use or 1
+    return gpu.GpuInfo("Tesla T4", n, "580.00-standin", "13.0", indices=tuple(range(n)), host_count=2)
