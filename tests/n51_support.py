@@ -1,0 +1,86 @@
+"""Stand-ins for N5.1's CPU tests: a small OpenAI-compatible chat server that answers PubMedQA-shaped prompts with
+the answer JSON, and a synthetic question set in PQA-L's slim format. Every answer and number is a stand-in.
+
+The server picks a label from a hash of the question and the served model, so two precisions of one model agree on
+most questions and disagree on a few; it can drop requests (HTTP 500) or answer with broken JSON on purpose. Run it
+in its own process with `python tests/n51_support.py --port N --model M [--fail-every K] [--bad-json-every K]`.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+
+from aiohttp import web
+
+LABELS = ("yes", "no", "maybe")
+
+
+def synthetic_rows(n: int = 30) -> list[dict]:
+    """PQA-L slim rows (pubid, question, contexts, final_decision), labels in PQA-L's rough shares."""
+    rows = []
+    for i in range(n):
+        label = "yes" if i % 10 < 5 else ("no" if i % 10 < 8 else "maybe")
+        rows.append({"pubid": 10_000 + i, "question": f"Does treatment {i} help?",
+                     "contexts": [f"Study {i} enrolled patients.", f"Outcome {i} improved.", "Limits apply."],
+                     "final_decision": label})
+    return rows
+
+
+def pick(question: str, model: str, truth_share: int = 70) -> str:
+    """A label for a question: the 'truth' for most questions (by hash), the same for every precision of a model
+    except on questions whose hash with the model name falls in a small band."""
+    h = int(hashlib.sha256(question.encode()).hexdigest(), 16)
+    m = int(hashlib.sha256((question + model).encode()).hexdigest(), 16)
+    base = LABELS[h % 3]
+    return LABELS[(h + 1) % 3] if m % 100 < 8 else base
+
+
+def app(model: str, fail_every: int = 0, bad_json_every: int = 0, seen: list | None = None) -> web.Application:
+    state = {"n": 0}
+
+    async def models(_request):
+        return web.json_response({"object": "list", "data": [{"id": model, "object": "model"}]})
+
+    async def chat(request):
+        state["n"] += 1
+        n = state["n"]
+        body = await request.json()
+        if seen is not None:
+            seen.append(body)
+        if fail_every and n % fail_every == 0:
+            return web.json_response({"error": {"message": "stand-in failure"}}, status=500)
+        prompt = body["messages"][-1]["content"]
+        q = re.search(r"Question: (.*)", prompt)
+        label = pick(q.group(1) if q else prompt, body.get("model", model))
+        text = ("{not json" if bad_json_every and n % bad_json_every == 0 else
+                json.dumps({"label": label, "answer": "The sentences say so.", "citations": [1, 2]}))
+        return web.json_response({"id": f"sb-{n}", "object": "chat.completion", "model": body.get("model", model),
+                                  "choices": [{"index": 0, "message": {"role": "assistant", "content": text},
+                                               "finish_reason": "stop"}],
+                                  "usage": {"prompt_tokens": len(prompt.split()), "completion_tokens": 24,
+                                            "total_tokens": len(prompt.split()) + 24}})
+
+    a = web.Application()
+    a.router.add_get("/v1/models", models)
+    a.router.add_get("/health", models)
+    a.router.add_post("/v1/chat/completions", chat)
+    return a
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--fail-every", type=int, default=0)
+    ap.add_argument("--bad-json-every", type=int, default=0)
+    a, _rest = ap.parse_known_args(argv)        # a stand-in for vLLM: its other flags are ignored
+    web.run_app(app(a.model, a.fail_every, a.bad_json_every), host=a.host, port=a.port, print=None)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
