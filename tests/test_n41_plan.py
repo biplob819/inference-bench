@@ -210,7 +210,10 @@ def test_the_landed_s1_counts_its_hours_and_cannot_run_again(capsys):
     hours = json.loads((ROOT / "results" / "n41-s1" / "session.json").read_text())["session_hours"]
     assert cli.main(["sweep", "budget", "--plan", "n41", "--session", "s1", "--repo-root", str(ROOT)]) == 1
     out = capsys.readouterr().out
-    assert f"{hours:.2f} h landed (s1)" in out and "s1 has already landed" in out
+    landed = sorted(p.parent.name[4:] for p in (ROOT / "results").glob("n41-s*/session.json"))
+    total = sum(json.loads((ROOT / "results" / f"n41-{s}" / "session.json").read_text())["session_hours"] for s in landed)
+    assert "s1" in landed and hours > 0
+    assert f"{total:.2f} h landed ({', '.join(landed)})" in out and "s1 has already landed" in out
     assert cli.main(["sweep", "budget", "--plan", "n41", "--session", "s3", "--running", "s1",
                      "--repo-root", str(ROOT)]) == 1
     assert "--running s1 has already landed" in capsys.readouterr().out

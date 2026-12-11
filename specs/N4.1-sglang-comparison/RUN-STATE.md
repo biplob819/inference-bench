@@ -25,8 +25,29 @@ tidy tables by tests/test_n41_report.py. Rule: 5% spread for tokens/s and TTFT a
 - **SGLang against vLLM, same cell** (ratios SGLang over vLLM; n41-s1 against n31-s1, so two different Kaggle
   sessions and possibly two machines): tokens/s 0.6404, 0.8678, 0.6447, 0.6588 at c1, c4, c16, c64 (36.471 against
   56.946; 177.796 against 204.875; 326.159 against 505.932; 518.416 against 786.853); TTFT 2.1503, 2.3283, 2.5796,
-  2.2247. Verdicts SGLang / vLLM: c1 PASS / PASS, c4 PASS / FAIL, c16 FAIL / FAIL, c64 PASS / PASS. Amendment 3's
+  2.2247 (session s1). Verdicts SGLang / vLLM: c1 PASS / PASS, c4 PASS / FAIL, c16 FAIL / FAIL, c64 PASS / PASS. Amendment 3's
   engine differences apply (decode CUDA graphs only to batch 8 on SGLang, so c16 and c64 decode without them).
+- **Session s2** (kernel biplob819/inference-bench-n41-s2 version 1, tag v0.5.0, 02:26:43Z to 05:53:00Z on
+  2026-12-11, session_hours **3.438**, $0, against 2.64 h estimated, 1.76 h expected and 4.50 h worst case). `kaggle
+  kernels files` listed only n41_s2_results.zip (L-16). `ibench land-sweep --plan n41 --session s2`: PASS (PARTIAL),
+  21 runs and 8 warm-up passes. Where the time went: large-awq-int4-tp1-short's bench ran 128.7 min (fetch 0.6 min)
+  and was stopped by its deadline (7709 s, 128.5 min, sized at the 2.0x engine factor) during c1's third repeat (47 of
+  64 requests), so 9 of its 12 timed runs completed; N3.1's vLLM block took 28.55 min in all.
+  large-awq-int4-tp2-short's bench ran 75.43 min against vLLM's 16.72 min block. The rest was setup and packaging.
+- **large-awq-int4-tp1-short**: PARTIAL at every level (2 valid repeats of 3 planned; its build and spread steps never
+  ran, so the report builds its tables from the landed raw runs in a scratch folder). Not judged.
+- **large-awq-int4-tp2-short**: PASS at every level (spread tokens/s 0.04%, 0.02%, 0.11%, 0.93%; TTFT 0.39%, 1.03%,
+  4.18%, 2.35%).
+- **SGLang against vLLM, 7B AWQ** (n41-s2 against n31-s5): TP 1, tokens/s 0.1707, 0.1918, 0.2648, 0.4551 at c1, c4,
+  c16, c64 (7.114 against 41.674 at c1; from 2 repeats, PARTIAL), TTFT 2.1692, 1.7478, 1.6773, 1.3751. TP 2,
+  tokens/s 0.1780, 0.2187, 0.3165, 0.5872 (13.16 against 73.932 at c1; 526.135 against 896.049 at c64), TTFT 1.5898,
+  1.2319, 1.3048, 1.1837; verdicts SGLang / vLLM c1 PASS / PASS, c4 PASS / PASS, c16 PASS / FAIL, c64 PASS / FAIL.
+  Amendment 3 states the kernel difference: SGLang's AWQ dequantize path against vLLM's Marlin kernel on the T4.
+  SGLang's TP 2 over TP 1 (report "Levers", over a PARTIAL baseline): 1.8499, 1.9514, 1.9649, 1.9773.
+- **The 2.0x engine factor is far off for AWQ**: SGLang's 7B AWQ blocks took 4.5x (TP 2) and more than 4.5x (TP 1,
+  stopped) vLLM's minutes; mid-fp16-tp1-medium took 1.5x. D-19's "Reopen if" is met. Session s7 holds two more AWQ
+  blocks (small- and mid-awq-int4-tp1-short), whose deadlines are sized at 2.0x too; resizing them is not done here
+  (flagged to the orchestrator). The other sessions (s3-s6) are fp16.
 - **Decode ITL**: SGLang's c1 decode ITL (26.24-26.46 ms) is above its own c4 (18.41-18.52 ms) on every repeat, the
   shape N3.1's report lists for vLLM's mid-fp16-tp1-short c1; the report lists it ("Decode ITL across levels"). No
   repeat pattern (D-9).
@@ -260,3 +281,21 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   test, and the separate full run that preceded it had only the two). After the fix: `ruff check .` (exit 0), the
   three notebook checks (exit 0 each), `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0; its tests gate
   ran the full suite green).
+- 2026-12-11: session s2 (pushed 02:26:32Z, COMPLETE about 05:53Z; session_hours 3.438) landed with `ibench land-sweep
+  --plan n41 --session s2`: PASS (PARTIAL); large-awq-int4-tp1-short partial (deadline in c1 r2), large-awq-int4-tp2-
+  short landed. Compute-log row pasted from the tool. s3 pushed about 05:54Z after `ibench sweep budget --session s3
+  --running s2` said OK (the orchestrator). Landed n41 hours: 4.439.
+- 2026-12-11: the report read the partial block as "not landed" (its folder has raw runs, no tables or spread:
+  N3.1 never had a partial block). Fixed, tests first (log: the builder's scratch folder, partial-red.txt): a landed
+  block without tables is built from its raw runs in a scratch folder and reported PARTIAL with its valid repeats;
+  the reason names the planned repeats ("2 valid repeat(s) of 3 planned"; N3.1's report wording changed with it, its
+  cells unchanged). While pasting s2's compute-log row, a script truncated docs/compute-log.md (it opened the file
+  for writing before reading it); restored from git and the row appended once, before any commit.
+- 2026-12-11: gates for s2. Another session building N5.1 in this checkout committed in between (e6a5d60..3aed7a5);
+  its commit 3aed7a5 also took in two of this work's uncommitted test edits (tests/test_n31_report.py, the reason
+  wording; tests/test_n41_report.py, the partial-block tests), under its own message; history is left as it is. A first
+  full run had 1 failure of 1693 (this work's landed-s1 test, which assumed s1 was the only landed session; fixed) and
+  a converge run in parallel with the other session's work had 78 failures in N5.1's tests and a ruff finding in its
+  then-uncommitted files; neither is in N4.1's code. Re-run after the fix: `ruff check .` (exit 0), the three notebook
+  checks (exit 0 each), `node_converge.py N4.1` RESULT: PASS, 0 failing gates (exit 0; its tests gate ran the full
+  suite, N5.1's included, green).

@@ -1,0 +1,10 @@
+{
+  "blocks": {
+    "large-awq-int4-tp1-short": "partial",
+    "large-awq-int4-tp2-short": "landed"
+  },
+  "landed_by": "ibench land-sweep",
+  "note": "Some blocks of this session did not complete. Results are published pass or fail; a partial or missing block does not meet the node's repeat requirement.",
+  "partial": true,
+  "session_id": "s2"
+}

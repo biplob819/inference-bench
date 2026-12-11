@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import itertools
 import json
+import shutil
 import statistics
+import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -58,7 +60,7 @@ def _landed(repo: Path, sweep_id: str = "n31") -> dict[str, tuple[str, Path, str
         marker = sess / "partial.json"
         states = json.loads(marker.read_text()).get("blocks", {}) if marker.is_file() else {}
         for b in sorted(sess.iterdir()):
-            if b.is_dir() and (b / "spread.json").is_file():
+            if b.is_dir() and ((b / "spread.json").is_file() or (b / "raw").is_dir()):
                 if b.name in out:
                     raise ValueError(f"block {b.name} is landed twice ({out[b.name][0]} and {sess.name}); a re-run "
                                      "block has its own id")
@@ -97,7 +99,28 @@ def _farthest(values: list[float | None]) -> int | None:
     return dist[0][1] if dist[0][0] > dist[1][0] else None
 
 
+def _block_data(folder: Path, b: sweep.Block, rule: dict, scratch: Path) -> tuple[Path, dict]:
+    """The folder whose tidy tables the report reads, and the block's spread report. A block that stopped before its
+    build and spread steps (a partial block, N4.1 session s2) has raw runs only: its tables and spread are built from
+    them in a scratch folder, with the rule's threshold, the block's levels and repeats; the repo is not changed."""
+    if (folder / "spread.json").is_file():
+        return folder, json.loads((folder / "spread.json").read_text())
+    from .results import build
+    from .spread import spread_report
+    work = scratch / folder.name
+    shutil.copytree(folder / "raw", work / "raw")
+    if (folder / "warmup").is_dir():
+        shutil.copytree(folder / "warmup", work / "warmup")
+    build(work)
+    return work, spread_report(work, float(rule["base_pct"]), list(b.concurrency), b.repeats, write=False)
+
+
 def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
+    with tempfile.TemporaryDirectory(prefix="ibench-report-") as scratch:
+        return _report(repo, plan, proposal, Path(scratch))
+
+
+def _report(repo: Path, plan: sweep.Plan, proposal: bool, scratch: Path) -> dict:
     dec = plan.decisions(proposal=proposal)
     rule = dec["spread_rule"]
     _, blocks, ss, _ = sweep.plan_sessions(plan, repo, proposal)
@@ -107,7 +130,7 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
     far: dict[tuple[str, str], list[tuple[int, int | None]]] = {}
     for b in blocks:
         sess, folder, state = landed.get(b.id, (None, None, None))
-        spread = json.loads((folder / "spread.json").read_text()) if folder else None
+        folder, spread = _block_data(folder, b, rule, scratch) if folder else (None, None)
         partial = state == "partial"
         by_level = {c["concurrency"]: c for c in (spread or {}).get("configs", {}).values() if c["mode"] == "closed"}
         for conc in b.concurrency:
@@ -142,7 +165,7 @@ def report(repo: Path, plan: sweep.Plan, proposal: bool = False) -> dict:
                 if c["pass"] is None:
                     why = [r for r in c.get("invalid_reasons") or [] if r]
                     row["status"] = "PARTIAL" if partial else "UNJUDGED"
-                    row["reason"] = (f"{c['valid_repeats']} valid repeat(s) of {c['repeats']}"
+                    row["reason"] = (f"{c['valid_repeats']} valid repeat(s) of {b.repeats} planned"
                                      + (f": {'; '.join(why)}" if why else ""))
                 else:
                     row["status"] = judge(rule, conc, c["spread_tokens_per_s_pct"], c["spread_ttft_pct"])
