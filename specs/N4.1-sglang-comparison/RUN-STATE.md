@@ -44,6 +44,23 @@ tidy tables by tests/test_n41_report.py. Rule: 5% spread for tokens/s and TTFT a
   1.2319, 1.3048, 1.1837; verdicts SGLang / vLLM c1 PASS / PASS, c4 PASS / PASS, c16 PASS / FAIL, c64 PASS / FAIL.
   Amendment 3 states the kernel difference: SGLang's AWQ dequantize path against vLLM's Marlin kernel on the T4.
   SGLang's TP 2 over TP 1 (report "Levers", over a PARTIAL baseline): 1.8499, 1.9514, 1.9649, 1.9773.
+- **Session s3** (kernel biplob819/inference-bench-n41-s3 version 1, tag v0.5.0, 05:54:08Z to 06:57:47Z on
+  2026-12-11, session_hours **1.061**, $0, against 2.72 h estimated, 1.81 h expected and 4.82 h worst case). `kaggle
+  kernels files` listed only n41_s3_results.zip (L-16). `ibench land-sweep --plan n41 --session s3`: PASS, 36 runs
+  and 12 warm-up passes; bench minutes 24.78 (speculative off), 13.26 (NGRAM), 23.61 (STANDALONE). The first landing
+  of the speculative blocks: each engine log's server_args shows the settings amendment 3 states (NGRAM 1 step, top-k
+  10, 12 draft tokens; STANDALONE 3, 1, 4; max_running_requests 48 on both, None on the off block), checked by the
+  landing contract (S1) and read from the zip.
+- **mid-fp16-tp1-short**: c1 PASS (0.65%, 1.40%), c4 PASS (0.09%, 0.97%), c16 PASS (2.57%, 2.69%), **c64 FAIL**
+  (tokens/s 3.38%, TTFT 5.25%). **sd-ngram**: PASS at every level (worst tokens/s 1.51%, TTFT 3.10%). **sd-draft**:
+  c1, c4, c16 PASS, **c64 FAIL** (tokens/s 0.07%, TTFT 21.59%).
+- **SGLang against vLLM, same cell** (n41-s3 against n31-s3), tokens/s ratio at c1 and c64: speculative off 1.1068 and
+  0.8757 (45.665 against 41.258 at c1, vLLM's c1 the slow baseline N3.1's report flags); NGRAM 1.1906 and 0.2548;
+  STANDALONE 0.7682 and 0.2028 (at c64 both speculative blocks ran at most 48 requests at once, 16 of 64 queued).
+  TTFT ratios at c1 and c64: off 1.1612, 1.2025; NGRAM 1.8665, 1.9871; STANDALONE 1.1088, 1.0485.
+- **Speculative against its own off block, SGLang** (report "Levers"): NGRAM tokens/s 4.9712 at c1, 0.2690 at c64;
+  STANDALONE 1.6441 at c1, 0.1801 at c64. For comparison, vLLM in N3.1: ngram 4.6215 and 0.9244, draft model 2.3687
+  and 0.7773. SGLang's NGRAM block plateaus at 290-327 tokens/s from c4 on.
 - **The 2.0x engine factor is far off for AWQ**: SGLang's 7B AWQ blocks took 4.5x (TP 2) and more than 4.5x (TP 1,
   stopped) vLLM's minutes; mid-fp16-tp1-medium took 1.5x. D-19's "Reopen if" is met. Session s7 holds two more AWQ
   blocks (small- and mid-awq-int4-tp1-short), whose deadlines are sized at 2.0x too; resizing them is not done here
@@ -325,3 +342,7 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   counted pass 90 of 91 (the v0.5.0 byte check first needed git history in the scratch copy; it now compares
   written-out sha256s). The survivor, SL41-session-tag, had no test with a session tag other than the plan's; a test
   added (a pinned session lands against its own tag), and that break re-run alone is caught.
+- 2026-12-11: session s3 (pushed 05:53:55Z from v0.5.0, COMPLETE 06:59Z; session_hours 1.061) landed after the s7
+  resize commit (906f94c) with `ibench land-sweep --plan n41 --session s3` against s3's own tag v0.5.0: PASS. Compute-log
+  row pasted from the tool. Landed n41 hours: 5.500. No more sessions this week: 4.90 h are left on Kaggle's quota and
+  s4 needs 5.17 h (the orchestrator).

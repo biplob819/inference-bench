@@ -2,7 +2,7 @@
 
 Spread rule: tokens/s and TTFT within 5.0% (D-4, D-6). Every planned cell is listed.
 
-Cells: 60 planned; PASS 7, FAIL 1, UNJUDGED 0, PARTIAL 4, MISSING 48
+Cells: 60 planned; PASS 17, FAIL 3, UNJUDGED 0, PARTIAL 4, MISSING 36
 
 ## Qwen/Qwen2.5-0.5B-Instruct, fp16
 
@@ -59,18 +59,18 @@ Cells: 60 planned; PASS 7, FAIL 1, UNJUDGED 0, PARTIAL 4, MISSING 48
 | mid-fp16-tp1-shared-system-prompt-pc | 1 | True | off | shared-system-prompt | 4 | - | - | - | - | - | - | 0 | MISSING | - |
 | mid-fp16-tp1-shared-system-prompt-pc | 1 | True | off | shared-system-prompt | 16 | - | - | - | - | - | - | 0 | MISSING | - |
 | mid-fp16-tp1-shared-system-prompt-pc | 1 | True | off | shared-system-prompt | 64 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short | 1 | False | off | short | 1 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short | 1 | False | off | short | 4 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short | 1 | False | off | short | 16 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short | 1 | False | off | short | 64 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 1 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 4 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 16 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 64 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 1 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 4 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 16 | - | - | - | - | - | - | 0 | MISSING | - |
-| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 64 | - | - | - | - | - | - | 0 | MISSING | - |
+| mid-fp16-tp1-short | 1 | False | off | short | 1 | 45.665 | 53.764 | 57.118 | 21.662 | 0.65344 | 1.40414 | 3 | PASS | False |
+| mid-fp16-tp1-short | 1 | False | off | short | 4 | 234.482 | 152.392 | 156.457 | 15.988 | 0.090014 | 0.965038 | 3 | PASS | False |
+| mid-fp16-tp1-short | 1 | False | off | short | 16 | 432.777 | 585.069 | 607.774 | 32.889 | 2.57316 | 2.6926 | 3 | PASS | False |
+| mid-fp16-tp1-short | 1 | False | off | short | 64 | 1203.06 | 1220.62 | 2312.14 | 43.523 | 3.38283 | 5.24874 | 3 | FAIL | False |
+| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 1 | 227.012 | 90.913 | 92.044 | 42.643 | 0.937859 | 0.208833 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 4 | 289.649 | 295.211 | 303.638 | 132.842 | 1.51313 | 0.031214 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 16 | 326.279 | 1113.27 | 1140.79 | 463.493 | 0.415969 | 1.01017 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-ngram | 1 | False | ngram | short | 64 | 323.624 | 2050.66 | 19709.8 | 1407.41 | 0.383389 | 3.09653 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 1 | 75.079 | 106.942 | 110.471 | 46.261 | 0.170738 | 0.30881 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 4 | 154.711 | 211.285 | 248.005 | 88.563 | 0.145597 | 0.755982 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 16 | 202.877 | 606.496 | 845.956 | 268.922 | 0.146926 | 0.081041 | 3 | PASS | False |
+| mid-fp16-tp1-short-sd-draft | 1 | False | draft | short | 64 | 216.626 | 1702.32 | 27421.2 | 732.428 | 0.06841 | 21.5905 | 3 | FAIL | False |
 
 ## Qwen/Qwen2.5-7B-Instruct, fp16
 
@@ -104,14 +104,14 @@ Ratios are variant over baseline, of the cells' medians. A ratio across sessions
 | pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 4 | - | - | - | - | False | True | - |
 | pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 16 | - | - | - | - | False | True | - |
 | pc | mid-fp16-tp1-shared-system-prompt | mid-fp16-tp1-shared-system-prompt-pc | 64 | - | - | - | - | False | True | - |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 1 | - | - | - | - | False | True | - |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 4 | - | - | - | - | False | True | - |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 16 | - | - | - | - | False | True | - |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 64 | - | - | - | - | False | True | - |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 1 | - | - | - | - | False | True | - |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 4 | - | - | - | - | False | True | - |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 16 | - | - | - | - | False | True | - |
-| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 64 | - | - | - | - | False | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 1 | 4.9712 | - | - | 1.691 | True | True | baseline decode ITL at c1 (21.606-21.786 ms) is above its own at c4 (15.984-16.002 ms) and below the same model's other blocks at c1 (26.238-26.462 ms) |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 4 | 1.2353 | - | - | 1.9372 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 16 | 0.7539 | - | - | 1.9028 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-ngram | 64 | 0.269 | - | - | 1.68 | False | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 1 | 1.6441 | - | - | 1.9891 | True | True | baseline decode ITL at c1 (21.606-21.786 ms) is above its own at c4 (15.984-16.002 ms) and below the same model's other blocks at c1 (26.238-26.462 ms) |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 4 | 0.6598 | - | - | 1.3865 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 16 | 0.4688 | - | - | 1.0366 | True | True | - |
+| sd | mid-fp16-tp1-short | mid-fp16-tp1-short-sd-draft | 64 | 0.1801 | - | - | 1.3946 | False | True | - |
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 1 | 1.8499 | 2 | 0.925 | 0.5118 | False | True | baseline decode ITL at c1 (139.94-139.949 ms) is above its own at c4 (138.535-138.539 ms), with no other block of the same model, precision and TP to compare; a slow baseline cell raises the tokens/s ratios over it |
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 4 | 1.9514 | 2 | 0.9757 | 0.4551 | False | True | - |
 | tp | large-awq-int4-tp1-short | large-awq-int4-tp2-short | 16 | 1.9649 | 2 | 0.9825 | 0.4582 | False | True | - |
@@ -120,7 +120,7 @@ Ratios are variant over baseline, of the cells' medians. A ratio across sessions
 | precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 4 | - | - | - | - | False | False | - |
 | precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 16 | - | - | - | - | False | False | - |
 | precision | small-fp16-tp1-short | small-awq-int4-tp1-short | 64 | - | - | - | - | False | False | - |
-| precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 1 | - | - | - | - | False | False | - |
+| precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 1 | - | - | - | - | False | False | baseline decode ITL at c1 (21.606-21.786 ms) is above its own at c4 (15.984-16.002 ms) and below the same model's other blocks at c1 (26.238-26.462 ms) |
 | precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 4 | - | - | - | - | False | False | - |
 | precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 16 | - | - | - | - | False | False | - |
 | precision | mid-fp16-tp1-short | mid-awq-int4-tp1-short | 64 | - | - | - | - | False | False | - |
@@ -140,11 +140,11 @@ Ratios are variant over baseline, of the cells' medians. A ratio across sessions
 | cell | small-fp16-tp1-short | small-fp16-tp1-long | 4 | - | - | - | - | False | True | - |
 | cell | small-fp16-tp1-short | small-fp16-tp1-long | 16 | - | - | - | - | False | True | - |
 | cell | small-fp16-tp1-short | small-fp16-tp1-long | 64 | - | - | - | - | False | True | - |
-| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 1 | - | - | - | - | False | False | - |
-| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 4 | - | - | - | - | False | False | - |
-| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 16 | - | - | - | - | False | False | - |
-| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 64 | - | - | - | - | False | False | - |
-| cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 1 | - | - | - | - | False | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 1 | 0.7987 | - | - | 5.1884 | True | False | baseline decode ITL at c1 (21.606-21.786 ms) is above its own at c4 (15.984-16.002 ms) and below the same model's other blocks at c1 (26.238-26.462 ms) |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 4 | 0.7583 | - | - | 6.9243 | True | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 16 | 0.7536 | - | - | 4.5134 | False | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-medium | 64 | 0.4309 | - | - | 7.205 | False | False | - |
+| cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 1 | - | - | - | - | False | False | baseline decode ITL at c1 (21.606-21.786 ms) is above its own at c4 (15.984-16.002 ms) and below the same model's other blocks at c1 (26.238-26.462 ms) |
 | cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 4 | - | - | - | - | False | False | - |
 | cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 16 | - | - | - | - | False | False | - |
 | cell | mid-fp16-tp1-short | mid-fp16-tp1-long | 64 | - | - | - | - | False | False | - |
@@ -155,7 +155,8 @@ A cell whose decode ITL (per repeat, the median over ok requests of each request
 
 | Block | Concurrency | ITL ms (repeats) | Next level | ITL ms (repeats) | Peers' ITL ms | Peers |
 | --- | --- | --- | --- | --- | --- | --- |
-| mid-fp16-tp1-medium | 1 | 26.238-26.462 | 4 | 18.414-18.517 | - | - |
+| mid-fp16-tp1-medium | 1 | 26.238-26.462 | 4 | 18.414-18.517 | 21.606-21.786 | mid-fp16-tp1-short |
+| mid-fp16-tp1-short | 1 | 21.606-21.786 | 4 | 15.984-16.002 | 26.238-26.462 | mid-fp16-tp1-medium |
 | large-awq-int4-tp1-short | 1 | 139.94-139.949 | 4 | 138.535-138.539 | - | - |
 | large-awq-int4-tp2-short | 1 | 75.677-75.717 | 4 | 71.28-71.287 | - | - |
 
@@ -163,7 +164,7 @@ A cell whose decode ITL (per repeat, the median over ok requests of each request
 
 Blocks where the same repeat is farthest from the level's median at every level (a tie names no repeat).
 
-- none
+- mid-fp16-tp1-short-sd-ngram: r0 is farthest from the level's tokens/s median at every level (c1, c4, c16, c64)
 
 ## SGLang against vLLM (same cell)
 
@@ -175,6 +176,18 @@ Each landed SGLang 1.0.0 cell against the same block and level of N3.1's vLLM 0.
 | mid-fp16-tp1-medium | 4 | 177.796 | 204.875 | 0.8678 | 1055.2 | 453.202 | 2.3283 | PASS | FAIL | n41-s1 / n31-s1 | - |
 | mid-fp16-tp1-medium | 16 | 326.159 | 505.932 | 0.6447 | 2640.67 | 1023.66 | 2.5796 | FAIL | FAIL | n41-s1 / n31-s1 | - |
 | mid-fp16-tp1-medium | 64 | 518.416 | 786.853 | 0.6588 | 8794.61 | 3953.1 | 2.2247 | PASS | PASS | n41-s1 / n31-s1 | - |
+| mid-fp16-tp1-short | 1 | 45.665 | 41.258 | 1.1068 | 53.764 | 46.299 | 1.1612 | PASS | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short | 4 | 234.482 | 231.619 | 1.0124 | 152.392 | 112.321 | 1.3568 | PASS | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short | 16 | 432.777 | 698.914 | 0.6192 | 585.069 | 397.801 | 1.4708 | PASS | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short | 64 | 1203.06 | 1373.85 | 0.8757 | 1220.62 | 1015.03 | 1.2025 | FAIL | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short-sd-ngram | 1 | 227.012 | 190.673 | 1.1906 | 90.913 | 48.707 | 1.8665 | PASS | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short-sd-ngram | 4 | 289.649 | 496.234 | 0.5837 | 295.211 | 85.038 | 3.4715 | PASS | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short-sd-ngram | 16 | 326.279 | 1075.95 | 0.3032 | 1113.27 | 199.868 | 5.57 | PASS | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short-sd-ngram | 64 | 323.624 | 1269.98 | 0.2548 | 2050.66 | 1031.98 | 1.9871 | PASS | PASS | n41-s3 / n31-s3 | SGLang ran at most 48 requests at once (16 of the 64 queued in the engine, amendment 3) |
+| mid-fp16-tp1-short-sd-draft | 1 | 75.079 | 97.728 | 0.7682 | 106.942 | 96.45 | 1.1088 | PASS | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short-sd-draft | 4 | 154.711 | 306.535 | 0.5047 | 211.285 | 161.732 | 1.3064 | PASS | PASS | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short-sd-draft | 16 | 202.877 | 723.566 | 0.2804 | 606.496 | 414.794 | 1.4622 | PASS | FAIL | n41-s3 / n31-s3 | - |
+| mid-fp16-tp1-short-sd-draft | 64 | 216.626 | 1067.93 | 0.2028 | 1702.32 | 1623.51 | 1.0485 | FAIL | PASS | n41-s3 / n31-s3 | SGLang ran at most 48 requests at once (16 of the 64 queued in the engine, amendment 3) |
 | large-awq-int4-tp1-short | 1 | 7.114 | 41.674 | 0.1707 | 217.635 | 100.329 | 2.1692 | PARTIAL | PASS | n41-s2 / n31-s5 | - |
 | large-awq-int4-tp1-short | 4 | 28.034 | 146.138 | 0.1918 | 665.87 | 380.97 | 1.7478 | PARTIAL | PASS | n41-s2 / n31-s5 | - |
 | large-awq-int4-tp1-short | 16 | 98.22 | 370.914 | 0.2648 | 2298.51 | 1370.36 | 1.6773 | PARTIAL | PASS | n41-s2 / n31-s5 | - |
@@ -186,33 +199,34 @@ Each landed SGLang 1.0.0 cell against the same block and level of N3.1's vLLM 0.
 
 ## Failed cells by metric, level, cell and session
 
-1 failed cells in 1 blocks.
+3 failed cells in 3 blocks.
 
 | Metric over its limit | Failed cells |
 | --- | --- |
-| TTFT spread only | 1 |
+| TTFT spread only | 3 |
 | Tokens/s spread only | 0 |
 | Both | 0 |
 | Undefined (zero median) | 0 |
 
-Largest tokens/s spread in a TTFT-only failed cell: 1.26589%; TTFT spread in those cells: 15.2502% to 15.2502%.
+Largest tokens/s spread in a TTFT-only failed cell: 3.38283%; TTFT spread in those cells: 5.24874% to 21.5905%.
 
 | Concurrency | Judged cells | Failed |
 | --- | --- | --- |
-| 1 | 2 | 0 |
-| 4 | 2 | 0 |
-| 16 | 2 | 1 |
-| 64 | 2 | 0 |
+| 1 | 5 | 0 |
+| 4 | 5 | 0 |
+| 16 | 5 | 1 |
+| 64 | 5 | 2 |
 
 | Cell | Judged cells | Failed |
 | --- | --- | --- |
 | medium | 4 | 1 |
-| short | 4 | 0 |
+| short | 16 | 2 |
 
 | Session | Judged cells | Failed |
 | --- | --- | --- |
 | s1 | 4 | 1 |
 | s2 | 4 | 0 |
+| s3 | 12 | 2 |
 
 ## Failed, unjudged, partial and missing cells (published, never dropped)
 
@@ -249,18 +263,8 @@ Largest tokens/s spread in a TTFT-only failed cell: 1.26589%; TTFT spread in tho
 - mid-fp16-tp1-shared-system-prompt-pc c4: MISSING (not landed)
 - mid-fp16-tp1-shared-system-prompt-pc c16: MISSING (not landed)
 - mid-fp16-tp1-shared-system-prompt-pc c64: MISSING (not landed)
-- mid-fp16-tp1-short c1: MISSING (not landed)
-- mid-fp16-tp1-short c4: MISSING (not landed)
-- mid-fp16-tp1-short c16: MISSING (not landed)
-- mid-fp16-tp1-short c64: MISSING (not landed)
-- mid-fp16-tp1-short-sd-ngram c1: MISSING (not landed)
-- mid-fp16-tp1-short-sd-ngram c4: MISSING (not landed)
-- mid-fp16-tp1-short-sd-ngram c16: MISSING (not landed)
-- mid-fp16-tp1-short-sd-ngram c64: MISSING (not landed)
-- mid-fp16-tp1-short-sd-draft c1: MISSING (not landed)
-- mid-fp16-tp1-short-sd-draft c4: MISSING (not landed)
-- mid-fp16-tp1-short-sd-draft c16: MISSING (not landed)
-- mid-fp16-tp1-short-sd-draft c64: MISSING (not landed)
+- mid-fp16-tp1-short c64: FAIL (spread tokens/s 3.382831% (limit 5.0%), TTFT 5.248743% (limit 5.0%))
+- mid-fp16-tp1-short-sd-draft c64: FAIL (spread tokens/s 0.06841% (limit 5.0%), TTFT 21.590546% (limit 5.0%))
 - large-fp16-tp2-short c1: MISSING (not landed)
 - large-fp16-tp2-short c4: MISSING (not landed)
 - large-fp16-tp2-short c16: MISSING (not landed)

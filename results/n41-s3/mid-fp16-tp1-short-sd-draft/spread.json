@@ -1,0 +1,231 @@
+{
+  "all_pass": false,
+  "configs": {
+    "16586804e6e8a6181e1b4953930355fe52b5de76001439bb75bc85f9fdaac440": {
+      "concurrency": 16,
+      "engine": "sglang",
+      "failed_requests": [
+        0,
+        0,
+        0
+      ],
+      "invalid_reasons": [
+        null,
+        null,
+        null
+      ],
+      "median_ttft_ms": [
+        606.602205,
+        606.496,
+        606.110695
+      ],
+      "mode": "closed",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "pass": true,
+      "precision": "fp16",
+      "repeats": 3,
+      "run_ids": [
+        "20261211T063407Z-sglang-short-c16-r0-16586804",
+        "20261211T063407Z-sglang-short-c16-r1-16586804",
+        "20261211T063407Z-sglang-short-c16-r2-16586804"
+      ],
+      "simulated": false,
+      "spread_tokens_per_s_pct": 0.146926,
+      "spread_ttft_pct": 0.081041,
+      "timed_out_requests": [
+        0,
+        0,
+        0
+      ],
+      "tokens_per_s": [
+        202.95261,
+        202.654531,
+        202.877469
+      ],
+      "valid": [
+        true,
+        true,
+        true
+      ],
+      "valid_repeats": 3,
+      "wall_s": [
+        40.364103,
+        40.423473,
+        40.379053
+      ]
+    },
+    "22aa19747ec1c50d3e83c82be67860511ef07ea4693ce7f8dd0b858bd06329f2": {
+      "concurrency": 4,
+      "engine": "sglang",
+      "failed_requests": [
+        0,
+        0,
+        0
+      ],
+      "invalid_reasons": [
+        null,
+        null,
+        null
+      ],
+      "median_ttft_ms": [
+        211.284681,
+        212.510501,
+        210.913226
+      ],
+      "mode": "closed",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "pass": true,
+      "precision": "fp16",
+      "repeats": 3,
+      "run_ids": [
+        "20261211T063407Z-sglang-short-c4-r0-22aa1974",
+        "20261211T063407Z-sglang-short-c4-r1-22aa1974",
+        "20261211T063407Z-sglang-short-c4-r2-22aa1974"
+      ],
+      "simulated": false,
+      "spread_tokens_per_s_pct": 0.145597,
+      "spread_ttft_pct": 0.755982,
+      "timed_out_requests": [
+        0,
+        0,
+        0
+      ],
+      "tokens_per_s": [
+        154.710773,
+        154.561337,
+        154.786591
+      ],
+      "valid": [
+        true,
+        true,
+        true
+      ],
+      "valid_repeats": 3,
+      "wall_s": [
+        52.950417,
+        53.001612,
+        52.924481
+      ]
+    },
+    "3842cb0b667022ccf9fa379b3974441be42fe1aa79f0a1c5f2e38b50f61dd39e": {
+      "concurrency": 64,
+      "engine": "sglang",
+      "failed_requests": [
+        0,
+        0,
+        0
+      ],
+      "invalid_reasons": [
+        null,
+        null,
+        null
+      ],
+      "median_ttft_ms": [
+        2050.948106,
+        1683.408058,
+        1702.31941
+      ],
+      "mode": "closed",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "pass": false,
+      "precision": "fp16",
+      "repeats": 3,
+      "run_ids": [
+        "20261211T063407Z-sglang-short-c64-r0-3842cb0b",
+        "20261211T063407Z-sglang-short-c64-r1-3842cb0b",
+        "20261211T063407Z-sglang-short-c64-r2-3842cb0b"
+      ],
+      "simulated": false,
+      "spread_tokens_per_s_pct": 0.06841,
+      "spread_ttft_pct": 21.590546,
+      "timed_out_requests": [
+        0,
+        0,
+        0
+      ],
+      "tokens_per_s": [
+        216.626456,
+        216.73514,
+        216.586945
+      ],
+      "valid": [
+        true,
+        true,
+        true
+      ],
+      "valid_repeats": 3,
+      "wall_s": [
+        37.816249,
+        37.797286,
+        37.823148
+      ]
+    },
+    "c46f3a2da4e56df1369a76cd4b873897ab3d26b4ff3f026d6f7ed991a533ca0f": {
+      "concurrency": 1,
+      "engine": "sglang",
+      "failed_requests": [
+        0,
+        0,
+        0
+      ],
+      "invalid_reasons": [
+        null,
+        null,
+        null
+      ],
+      "median_ttft_ms": [
+        106.9424,
+        107.214414,
+        106.884165
+      ],
+      "mode": "closed",
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "pass": true,
+      "precision": "fp16",
+      "repeats": 3,
+      "run_ids": [
+        "20261211T063407Z-sglang-short-c1-r0-c46f3a2d",
+        "20261211T063407Z-sglang-short-c1-r1-c46f3a2d",
+        "20261211T063407Z-sglang-short-c1-r2-c46f3a2d"
+      ],
+      "simulated": false,
+      "spread_tokens_per_s_pct": 0.170738,
+      "spread_ttft_pct": 0.30881,
+      "timed_out_requests": [
+        0,
+        0,
+        0
+      ],
+      "tokens_per_s": [
+        75.079337,
+        75.02637,
+        75.154559
+      ],
+      "valid": [
+        true,
+        true,
+        true
+      ],
+      "valid_repeats": 3,
+      "wall_s": [
+        109.111247,
+        109.188276,
+        109.002037
+      ]
+    }
+  },
+  "expected_concurrency": [
+    1,
+    4,
+    16,
+    64
+  ],
+  "failed": 1,
+  "judged": 4,
+  "metric": "(max - min) / median, per configuration (D-4)",
+  "min_repeats": 3,
+  "missing_concurrency": [],
+  "passed": 3,
+  "threshold_pct": 5.0,
+  "unjudged": 0
+}
