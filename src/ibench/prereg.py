@@ -103,3 +103,31 @@ def n41_prereg_unfilled(repo_root: Path) -> list[str]:
         elif not value:
             out.append(f"amendment 3 slot '{label}' ({od}) is empty")
     return out
+
+
+# N5.1 adds its amendment the same way: drafted with every slot OWNER TO SET (docs/prereg-n51-draft.md), then written
+# into docs/prereg.md from the owner's answers by `ibench quality prereg`. The N5.1 plan pins the prereg through it.
+N51_AMENDMENT = "## Amendment 4: the N5.1 quality check"
+# Every slot the N5.1 amendment must fill, with the owner decision it records (specs/N5.1-quality-next-to-speed/spec.md).
+N51_SLOTS = {"Task and eval set": "OD-1", "Questions": "OD-2", "Score": "OD-3", "Configurations": "OD-4",
+             "Engine": "OD-4", "Decoding": "OD-5", "Two-point rule": "OD-6", "8-bit": "OD-7", "Unjudged": "OD-8",
+             "Passes": "OD-9", "Re-run rule": "OD-10", "Kaggle hours": "OD-11"}
+N51_DRAFT = "docs/prereg-n51-draft.md"
+
+
+def n51_prereg_unfilled(repo_root: Path) -> list[str]:
+    """Why a measured N5.1 quality run is refused: the base prereg guard, then the N5.1 amendment and each slot."""
+    base = prereg_unfilled(repo_root)
+    if base:
+        return base
+    slots = amendment_slots((repo_root / "docs" / "prereg.md").read_text(encoding="utf-8"), N51_AMENDMENT)
+    if slots is None:
+        return [f"docs/prereg.md has no '{N51_AMENDMENT[3:]}' (write it from the owner's answers: ibench quality prereg)"]
+    out = []
+    for label, od in N51_SLOTS.items():
+        value = slots.get(label)
+        if value is None:
+            out.append(f"the N5.1 amendment has no '{label}' slot ({od})")
+        elif not value:
+            out.append(f"the N5.1 amendment slot '{label}' ({od}) is empty")
+    return out

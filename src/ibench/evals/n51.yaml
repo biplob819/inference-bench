@@ -1,0 +1,115 @@
+# N5.1 quality next to speed: the plan. Read specs/N5.1-quality-next-to-speed/spec.md first.
+#
+# `owner:` holds the owner's answers to OD-1 to OD-11, every one OWNER TO SET until answered. `proposal:` is the
+# builder's recommendation for each; it sizes the sessions and renders draft notebooks only. `ibench quality run`
+# refuses a measured run while any owner slot is unfilled, while docs/prereg.md lacks the N5.1 amendment or any of
+# its slots, while the prereg through that amendment does not hash to prereg_sha256, and for any configuration the
+# session does not list.
+eval_id: n51
+tag: v0.6.0                       # the tag the session notebooks clone (named here; created by the owner)
+prereg_sha256: null               # sha256 of docs/prereg.md through the N5.1 amendment, once it is written
+
+engine:                           # N3.1's vLLM settings (D-10, D-7), not open here
+  name: vllm
+  spec: vllm==0.34.0              # N3.1's engine; Kaggle's driver is CUDA 13.0 (every N3.1 session.json)
+  max_model_len: 4096
+  gpu_memory_utilization: 0.85
+  prefix_cache: false
+  generation_config: vllm         # never the model's generation_config.json (L-14)
+  health_timeout_s: 900
+  timeout_s: 300                  # per read, as ibench bench (D-6.6)
+
+evalkit:                          # spec, "EvalKit": PyPI 0.4.1 = git tag v0.4.1, commit b4be5a5
+  spec: evalkit-harness[openai]==0.4.1
+  version: 0.4.1
+  task: pubmedqa
+  eval_set: pubmedqa/pqa_l
+  dataset_sha256: 2f5f7fa1355bf5e577e29eb150dd9802687c193a24e48cbc21387e7d0a244911
+  dataset_rows: 1000
+  template_sha256: 3c5531734481ff4fdf775f8b8700c2092426d35d24e66bedc394589feac9216c
+  bootstrap: {resamples: 10000, seed: 7}
+
+prereg_threshold_points: 2.0      # the base prereg's, the owner's (2026-12-05): "within 2 points (0-100 EvalKit score) of FP16"
+
+kaggle:                           # free tier, 2x T4 (as N3.1's plan)
+  gpu: T4
+  host_gpus: 2
+  session_max_h: 9                # the shorter published GPU session limit
+  setup_budget_min: 30
+  package_budget_min: 5
+  score_budget_min: 5             # per session: re-score every configuration on the host's CPU
+  start_budget_min: 15            # the engine's health timeout
+  run_slack_min: 5                # a configuration's run step budget is its deadline plus this
+  fetch_slowdown: 10              # fetch budget: the measured download this many times slower, plus the floor
+  fetch_floor_min: 3
+  libcuda_dir: /tmp/iblibcuda     # D-18's link, reused (spec, "libcuda")
+
+estimate:                         # spec, "GPU-hour estimate"; measured numbers come from results/n31-*
+  source: results/n31-report/report.json   # tokens/s per block and level (N3.1, vLLM 0.34.0, the same T4s)
+  sessions_glob: results/n31-s*            # session.json fetch minutes and bench records (engine start)
+  speed_cell: short
+  speed_concurrency: 16           # the N3.1 level whose tokens/s sizes the eval (the proposal's concurrency)
+  prompt_tokens: 530              # assumed: 2,014 characters median at 4 a token, plus the chat template
+  output_tokens: 150              # assumed, expected; the worst case uses the decoding cap
+  prefill_weight: 0.1             # assumed (N3.1's): a prompt token costs a tenth of an output token
+  structured_factor: 1.2          # assumed: structured output's token mask
+  setup_min: 3.9                  # measured: the largest N3.1 setup (results/n31-s5/session.json)
+  safety_factor: 1.5              # as D-9.3
+
+models:                           # copied from src/ibench/sweeps/n31.yaml (tests/test_n51_plan.py checks each pin)
+  small:
+    id: Qwen/Qwen2.5-0.5B-Instruct
+    revision: 7ae557604adf67be50417f59c2c2f167def9a775
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-0.5B-Instruct-AWQ, revision: db09cd27ead7fee40cdee309693cf83601b9c899}
+      gptq-int4: {id: Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4, revision: c34a4a91629f09f73a285f32dbd26106b033c654}
+      gptq-int8: {id: Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8, revision: c68601e5424e69cdaa6e073673e3c94db27b4397}
+  mid:
+    id: Qwen/Qwen2.5-1.5B-Instruct
+    revision: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-1.5B-Instruct-AWQ, revision: 3ecffa0ceb27851800f45519bab9c457a04405e1}
+      gptq-int4: {id: Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4, revision: 4f5a0e31008e2966e8f787964bcc4e1105e03dc3}
+      gptq-int8: {id: Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8, revision: a4d4d713148f198ad81770c44a6fb14426ce7479}
+  large:
+    id: Qwen/Qwen2.5-7B-Instruct
+    revision: a09a35458c702b33eeacc393d103063234e8bc28
+    variants:
+      awq-int4: {id: Qwen/Qwen2.5-7B-Instruct-AWQ, revision: b25037543e9394b818fdfca67ab2a00ecc7dd641}
+      gptq-int4: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4, revision: e9c932ac1893a49ae0fc497ad6e1e86e2e39af20}
+      gptq-int8: {id: Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8, revision: 6711f2b6fc95545efe6018c469eca6832e28cefd}
+  tp2: [large/fp16]               # weights above 10 GB per GPU need tensor parallel 2 (D-9.5): Qwen2.5-7B fp16
+
+owner:                            # OD-1 .. OD-11 (spec, "Owner decisions"): the owner's answers
+  task: OWNER TO SET              # OD-1
+  questions: OWNER TO SET         # OD-2
+  score: OWNER TO SET             # OD-3
+  configs: OWNER TO SET           # OD-4
+  decoding: OWNER TO SET          # OD-5
+  rule: OWNER TO SET              # OD-6
+  int8: OWNER TO SET              # OD-7
+  unjudged: OWNER TO SET          # OD-8
+  passes: OWNER TO SET            # OD-9
+  rerun: OWNER TO SET             # OD-10
+  kaggle: OWNER TO SET            # OD-11
+
+proposal:                         # the builder's recommendation for each OD; sizing and draft notebooks only
+  task: pubmedqa                                                       # OD-1 (a)
+  questions: {n: 1000, seed: 7}                                        # OD-2 (a)
+  score: {metric: label_accuracy, judges: none}                        # OD-3 (a)
+  configs:                                                             # OD-4 (a)
+    roles: [small, mid, large]
+    precisions: [fp16, awq-int4, gptq-int4, gptq-int8]
+    extra_tp2: []
+  decoding:                                                            # OD-5 (a)
+    sampling: {temperature: 0.0, top_p: 1.0, top_k: -1, min_p: 0.0, repetition_penalty: 1.0, presence_penalty: 0.0,
+               frequency_penalty: 0.0, seed: 0}
+    structured_output: true
+    max_tokens: 512
+    concurrency: 16
+  rule: point                                                          # OD-6 (a)
+  int8: labelled                                                       # OD-7 (a)
+  unjudged: {failed_requests: true, schema_error_pct: null}            # OD-8 (a)
+  passes: {fp16: 2, other: 1}                                          # OD-9 (a)
+  rerun: none                                                          # OD-10 (a)
+  kaggle: {sessions: {s1: [small, mid], s2: [large]}, order: [s1, s2], max_h: 13.51}   # OD-11 (a): max_h = the worst cases summed
