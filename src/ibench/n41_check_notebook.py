@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import __version__, n41_check
+from . import n41_check
 
 NOTEBOOK_DIR = Path("notebooks") / "kaggle" / "n41"
 NOTEBOOK = NOTEBOOK_DIR / "n41_start_check.ipynb"
@@ -380,7 +380,7 @@ def render() -> tuple[str, str]:
     mtext = json.dumps(man, indent=1, sort_keys=True)
     if '"""' in mtext or "\\" in mtext.replace('\\"', ""):
         raise ValueError("the manifest cannot be embedded as a raw string")
-    helpers = _HELPERS.format(tag=man["tag"], version=__version__, sglang=man["sglang"], libcuda_dir=man["libcuda_dir"],
+    helpers = _HELPERS.format(tag=man["tag"], version=n41_check.IBENCH_VERSION, sglang=man["sglang"], libcuda_dir=man["libcuda_dir"],
                               sglang_commit=man["sglang_commit"], results=n41_check.RESULTS,
                               session_max_s=int(man["session_max_h"] * 3600), manifest=mtext)
     package = _PACKAGE.replace("{ZIP_NAME}", ZIP_NAME)

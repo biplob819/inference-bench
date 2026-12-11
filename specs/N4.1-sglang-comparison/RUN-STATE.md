@@ -346,3 +346,9 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   resize commit (906f94c) with `ibench land-sweep --plan n41 --session s3` against s3's own tag v0.5.0: PASS. Compute-log
   row pasted from the tool. Landed n41 hours: 5.500. No more sessions this week: 4.90 h are left on Kaggle's quota and
   s4 needs 5.17 h (the orchestrator).
+- 2026-12-11: N4.1 record fix made in N5.1's sequence on the orchestrator's call: the start check is finished
+  (session s2 ran from tag v0.4.1), so `ibench.n41_check` pins its notebook's TAG to "v0.4.1" and IBENCH_VERSION to
+  "0.4.1" as constants instead of following `__version__`. The re-rendered notebooks/kaggle/n41/n41_start_check.ipynb
+  and its manifest are byte for byte `git show v0.4.1:...` (they had followed each bump to v0.5.1);
+  tests/test_n41_start_check.py checks that against the tag. Done before N5.1's bump to 0.6.0, so the bump leaves
+  `ibench n41 notebook --check` green.

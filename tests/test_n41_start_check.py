@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from ibench import __version__, cli, n41_check, n41_check_notebook, server
+from ibench import cli, n41_check, n41_check_notebook, server
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -67,7 +67,7 @@ def test_the_six_starts_are_the_ones_od2_names():
     }
     assert all(s["precision"] not in ("gptq-int4", "gptq-int8") for s in man["starts"])     # OD-1 a: no GPTQ
     assert (man["sglang"], man["label"]) == ("sglang==1.0.0", "start check, not scored")
-    assert man["tag"] == f"v{__version__}"                       # the tag the notebook clones carries this version
+    assert man["tag"] == "v0.4.1"                                # the tag session s2 ran from (pinned, not __version__)
 
 
 def test_each_start_uses_the_n31_checkpoint_at_its_pinned_revision():
@@ -206,6 +206,20 @@ def _cells():
     return ses.cells((ROOT / n41_check_notebook.NOTEBOOK).read_text())
 
 
+def test_the_committed_notebook_and_manifest_are_the_ones_tag_v041_ran():
+    """The start check ran from tag v0.4.1 (session s2): the committed notebook and manifest are that tag's, byte for
+    byte, read from git; without the tag here (a shallow clone), the pinned constants stand in for it."""
+    import subprocess
+
+    for rel in (n41_check_notebook.NOTEBOOK, n41_check_notebook.MANIFEST):
+        out = subprocess.run(["git", "-C", str(ROOT), "show", f"v0.4.1:{rel.as_posix()}"], capture_output=True,
+                             check=False)
+        if out.returncode != 0:
+            pytest.skip("tag v0.4.1 is not in this checkout")
+        assert (ROOT / rel).read_bytes() == out.stdout, rel
+    assert (n41_check.TAG, n41_check.IBENCH_VERSION) == ("v0.4.1", "0.4.1")
+
+
 def test_the_committed_notebook_and_manifest_are_exactly_what_the_check_renders():
     for rel, text in n41_check_notebook.files().items():
         assert (ROOT / rel).read_text() == text, rel
@@ -218,7 +232,7 @@ def test_the_check_command_passes_on_the_committed_notebook_and_fails_on_drift(t
     assert cli.main(["n41", "notebook", "--repo-root", str(tmp_path)]) == 0           # writes into a fresh root
     nb = tmp_path / n41_check_notebook.NOTEBOOK
     assert nb.read_text() == (ROOT / n41_check_notebook.NOTEBOOK).read_text()
-    nb.write_text(nb.read_text().replace(f"v{__version__}", "v9.9.9"))
+    nb.write_text(nb.read_text().replace("v0.4.1", "v9.9.9"))
     (tmp_path / n41_check_notebook.NOTEBOOK_DIR / "n41_start_check_stray.ipynb").write_text("{}")
     capsys.readouterr()
     assert cli.main(["n41", "notebook", "--check", "--repo-root", str(tmp_path)]) == 1
@@ -230,7 +244,7 @@ def test_the_notebook_pins_the_tag_sglang_and_ibench_version_and_clones_outside_
     cs = _cells()
     ns: dict = {}
     exec(cs[0], ns)                                                   # noqa: S102 - our own rendered notebook
-    assert (ns["TAG"], ns["IBENCH_VERSION"], ns["SGLANG_SPEC"]) == (f"v{__version__}", __version__, "sglang==1.0.0")
+    assert (ns["TAG"], ns["IBENCH_VERSION"], ns["SGLANG_SPEC"]) == ("v0.4.1", "0.4.1", "sglang==1.0.0")
     assert (ns["REPO"], ns["VENV"], ns["HF_HOME"], ns["WORK"]) == ("/tmp/ibclone", "/tmp/ibvenv", "/tmp/hf",
                                                                  "/kaggle/working")
     setup = ses.cell(cs, 'measured("setup"')
@@ -560,4 +574,4 @@ def test_each_start_waits_for_its_gpus_to_be_free_and_records_what_it_saw(tmp_pa
 
 def test_the_intro_names_the_tag_it_clones():
     intro = "".join(json.loads((ROOT / n41_check_notebook.NOTEBOOK).read_text())["cells"][0]["source"])
-    assert f"at tag `v{__version__}`" in intro and "`TAG`" not in intro
+    assert "at tag `v0.4.1`" in intro and "`TAG`" not in intro

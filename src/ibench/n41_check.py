@@ -26,9 +26,13 @@ from pathlib import Path
 
 import httpx
 
-from . import __version__, server, sweep
+from . import server, sweep
 
-TAG = f"v{__version__}"                        # the inference-bench tag the start-check notebook clones (created by the owner)
+# The start check is finished: session s2 ran from tag v0.4.1 (results/n41-start-check/s2). Its notebook is pinned to
+# that tag and that ibench version, not to this checkout's version, so it stays the one that ran (N4.1 record fix
+# made in N5.1's sequence on the orchestrator's call, 2026-12-11).
+TAG = "v0.4.1"                        # the inference-bench tag the start-check notebook clones
+IBENCH_VERSION = "0.4.1"              # the ibench version that tag carries
 SGLANG_SPEC = "sglang==1.0.0"         # OD-3 a: PyPI 1.0.0 = tag v1.0.0, commit below (spec, "SGLang on a T4")
 SGLANG_COMMIT = "168f85b3a1d85935da845cef2dd7fdd777329db1"
 RESULTS = "results/n41-start-check"
