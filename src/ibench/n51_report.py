@@ -67,6 +67,11 @@ def build(repo: Path, plan: n51.Plan) -> dict:
                 passes.append(quality_cli.read_records(path) if path.is_file() else [])
             records[c.id] = passes
             row["run_id"] = f"{plan.eval_id}-{sid}-{c.id}-p0"
+            # Amendment 4: "a configuration with any failed request, or that stopped early ... is unjudged". Failed
+            # requests are counted in every pass (a second fp16 pass included); a run that stopped early in any pass
+            # has no score, so a second fp16 pass that stops early drops the first pass's score too.
+            row["failed_requests"] = sum(r.get("error") == "transport" for rows_k in passes for r in rows_k)
+            row["failed_requests_by_pass"] = [sum(r.get("error") == "transport" for r in rows_k) for rows_k in passes]
             row["stopped"] = None if run["stop_reason"] == "completed" else run["stop_reason"]
             if row["stopped"] is None:
                 row["score"] = quality.score(passes[0], cases)
@@ -87,7 +92,7 @@ def build(repo: Path, plan: n51.Plan) -> dict:
         def state(r):
             if r is None or r["state"] in ("missing", "not landed"):
                 return None
-            return {"failed_requests": (r["score"] or {}).get("failed_requests", 0), "stopped": r.get("stopped")}
+            return {"failed_requests": r.get("failed_requests", 0), "stopped": r.get("stopped")}
 
         v = quality.verdict(c.precision, state(row), diff, rule=d["rule"],
                             threshold_points=float(plan.raw["prereg_threshold_points"]),
@@ -103,8 +108,16 @@ def build(repo: Path, plan: n51.Plan) -> dict:
         if row["state"] == "not landed":
             row["verdict"], row["verdict_reason"] = "not landed", None
         if c.precision == "fp16":
-            row["verdict"] = "reference" if row["score"] else ("unjudged" if row["state"] != "not landed" else
-                                                               "not landed")
+            if row["state"] == "not landed":
+                row["verdict"], row["verdict_reason"] = "not landed", None
+            elif row["score"] and not row.get("failed_requests"):
+                row["verdict"], row["verdict_reason"] = "reference", None
+            else:
+                row["verdict"] = "unjudged"
+                row["verdict_reason"] = (f"stopped early ({row['stopped']})" if row.get("stopped") else
+                                         f"{row.get('failed_requests')} failed request(s) over its passes "
+                                         f"{row.get('failed_requests_by_pass')} (OD-8)" if row.get("failed_requests")
+                                         else row.get("reason") or "no score")
         fp16_speed = ref["speed"] if ref else None
         row["speed_ratio_to_fp16"] = {
             lv: (round(row["speed"][lv]["tokens_per_s"] / fp16_speed[lv]["tokens_per_s"], 4)
@@ -148,7 +161,10 @@ def markdown(rep: dict) -> str:
              f"({rep['rule']}): a quantised precision is acceptable when it is within {rep['threshold_points']:g} points "
              "of its model's fp16 (the base prereg)" + ("; int8 labelled the same way" if rep["label_int8"] else
                                                        "; int8 not labelled") + ". Speed: N3.1, vLLM 0.34.0 on a T4, "
-             "short cell, median tokens/s of 3 repeats (results/n31-report/report.json). PubMedQA is public and may "
+             "short cell, median tokens/s of 3 repeats (results/n31-report/report.json). A configuration with any "
+             "failed request, in any pass (the second fp16 pass included), or that stopped early in any pass, is "
+             "unjudged, and so are its model's quantised rows when it is the fp16 (amendment 4); failed requests are "
+             "counted over every pass. PubMedQA is public and may "
              "be in the models' training data; a precision difference is within one model.", "",
              "Counts: " + ", ".join(f"{k} {v}" for k, v in rep["counts"].items()), "",
              ("| Configuration | Precision | TP | State | Score | 95% CI | Diff to fp16 | Diff CI | Changed answers | "
@@ -161,7 +177,7 @@ def markdown(rep: dict) -> str:
             f"| {r['config']}", r["precision"], str(r["tp"]), r["state"], _f(s.get("score")),
             f"{_f(s.get('ci_low'))} to {_f(s.get('ci_high'))}" if s else "", _f(dif.get("delta")),
             f"{_f(dif.get('ci_low'))} to {_f(dif.get('ci_high'))}" if dif else "",
-            str(dif.get("disagree", "")), str(s.get("schema_errors", "")), str(s.get("failed_requests", "")),
+            str(dif.get("disagree", "")), str(s.get("schema_errors", "")), str(r.get("failed_requests", "")),
             r["verdict"] + (f" ({r['verdict_reason']})" if r.get("verdict_reason") and r["verdict"] == "unjudged" else ""),
             _f(sp1.get("tokens_per_s")), _f(sp64.get("tokens_per_s")), _f((r["speed_ratio_to_fp16"] or {}).get("c64"), 3),
             _f(sp1.get("ttft_ms_p50"))]) + " |")

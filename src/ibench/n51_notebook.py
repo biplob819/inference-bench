@@ -16,7 +16,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import __version__, n51
+from . import __version__, n51, prereg
 
 NOTEBOOK_DIR = Path("notebooks") / "kaggle" / "n51"
 
@@ -41,6 +41,8 @@ IBENCH_VERSION = "{version}"  # the ibench version the tag carries (vX.Y.Z -> X.
 VLLM_SPEC = "{vllm}"     # N3.1's engine (D-10)
 EVALKIT_SPEC = "{evalkit}"  # ibench's optional extra `quality` pins this (D-20)
 SESSION = "{sid}"
+PREREG_SHA256 = "{prereg}"  # docs/prereg.md through amendment 4 (N5.1); setup refuses any other prereg
+N51_AMENDMENT = "{amendment}"
 WORK = "/kaggle/working"   # Kaggle saves this folder as the session's output: only the results zip goes here (L-16)
 REPO = "/tmp/ibclone"      # the clone, its .git and its results/ stay outside the saved output
 VENV = "/tmp/ibvenv"      # outside /kaggle/working, so the venv is not saved as notebook output
@@ -172,6 +174,9 @@ _SETUP = r'''measured("setup", f"rm -rf {REPO} && git clone -q --depth 1 --branc
 # The checkout carries committed results under results/. This session starts from an empty results/, so the zip
 # holds this session alone (L-15).
 measured("setup", "rm -rf results && mkdir results")
+# The clone's prereg, hashed through amendment 4 (as ibench.prereg.prereg_through: up to the next "## Amendment"
+# heading), must be the one the plan pins, so a moved tag stops here, recorded, not only at landing.
+measured("setup", f"python3 -c \"import hashlib, sys; t = open('docs/prereg.md', encoding='utf-8').read(); h = '\\n' + sys.argv[1] + '\\n'; i = t.find(h); j = t.find('\\n## Amendment ', i + len(h)) if i >= 0 else -1; d = hashlib.sha256((t if j < 0 else t[:j]).encode()).hexdigest() if i >= 0 else 'no N5.1 amendment'; sys.exit(None if d == '{PREREG_SHA256}' else 'prereg through amendment 4 is ' + d + ', not the pinned {PREREG_SHA256} (N5.1)')\" " + shlex.quote(N51_AMENDMENT))
 measured("setup", "pip install -q uv", cwd=WORK)
 measured("setup", f"uv venv -q --python 3.11 {VENV}", cwd=WORK)
 measured("setup", f'uv pip install -q --python {VENV}/bin/python "{VLLM_SPEC}" -e "{REPO}[quality]"', cwd=WORK)
@@ -336,6 +341,8 @@ def _intro(man: dict) -> str:
             f"- installs `{man['engine_spec']}` and ibench with its `quality` extra into their own venv and stops "
             "unless ibench is the version the tag carries and EvalKit is the pinned release; weights go to `/tmp/hf` "
             "and EvalKit's data to `/tmp/evalkit`, outside the saved output\n"
+            "- stops, recorded, unless the clone's `docs/prereg.md`, hashed through amendment 4, is the one "
+            "`PREREG_SHA256` pins\n"
             "- downloads PubMedQA PQA-L once through EvalKit, which refuses any copy that is not its pinned sha256\n"
             f"- links the driver's `libcuda.so.1` as `{man['libcuda_dir']}/libcuda.so` and exports it (D-18); none "
             "found is recorded, not a failure\n"
@@ -361,7 +368,8 @@ def render(man: dict) -> str:
     mtext = json.dumps(man, indent=1, sort_keys=True)
     if '"""' in mtext or "\\" in mtext.replace('\\"', ""):
         raise ValueError("the manifest cannot be embedded as a raw string")
-    helpers = _HELPERS.format(tag=man["tag"], version=man["tag"].removeprefix("v"), vllm=man["engine_spec"], evalkit=man["evalkit_spec"],
+    helpers = _HELPERS.format(prereg=man["prereg_sha256"], amendment=prereg.N51_AMENDMENT,
+                              tag=man["tag"], version=man["tag"].removeprefix("v"), vllm=man["engine_spec"], evalkit=man["evalkit_spec"],
                               sid=man["session_id"], results=man["results"], libcuda_dir=man["libcuda_dir"],
                               session_max_s=int(float(man["session_max_h"]) * 3600), manifest=mtext)
     package = _PACKAGE.replace("{ZIP_NAME}", zip_name(man["session_id"]))

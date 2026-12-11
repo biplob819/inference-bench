@@ -237,6 +237,8 @@ def breaks() -> list[m.Break]:
                                                             '"w").write("x")', *nb, rerender=True))
     add(_b("B-score-step", NBK, '        run("score", f"{VENV}/bin/ibench quality score', '        print("score", f"{VENV}'
                                 '/bin/ibench quality score', *nb, rerender=True))
+    add(_b("B-prereg-check", NBK, 'measured("setup", f"python3 -c \\"import hashlib, sys; t = open(\'docs/prereg.md\', ', 'pass and measured("setup", f"python3 -c \\"import hashlib, sys; t = open(\'docs/prereg.md\', ', *nb, rerender=True))
+    add(_b("B-prereg-through", NBK, "j = t.find('\\\\n## Amendment ', i + len(h)) if i >= 0 else -1;", 'j = -1;', *nb, rerender=True))
     add(_b("B-owner-tag", NBK, '    if man["source"] == "owner" and man["tag"] != f"v{__version__}":', "    if False:",
            *nb, rerender=True))
     # ---- landing (ibench.n51_land)
@@ -324,6 +326,11 @@ def breaks() -> list[m.Break]:
            "                            label_int8=True,", *rp))
     add(_b("R-reference-state", REP, "reference=state(ref) if ref is not row else None)", "reference=None)", *rp))
     add(_b("R-twice", REP, "            if cid in out:", "            if False:", *rp))
+    add(_b("R-failed-all-passes", REP,
+           '            row["failed_requests"] = sum(r.get("error") == "transport" for rows_k in passes for r in rows_k)',
+           '            row["failed_requests"] = sum(r.get("error") == "transport" for r in passes[0])', *rp))
+    add(_b("R-fp16-failed", REP, '            elif row["score"] and not row.get("failed_requests"):',
+           '            elif row["score"]:', *rp))
     add(_b("R-schema", REP, "    return validate(\"quality\", df)", "    return df", *rp))
     return out
 

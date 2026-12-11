@@ -66,11 +66,12 @@ PYTHONPATH={src} exec {python} "$@"
 SMI = base.SMI
 
 
-def origin(tmp: Path, repo_with_prereg: Path, tag: str) -> tuple[Path, str]:
-    """The repo the notebook clones: the filled plan's docs/prereg.md, committed and tagged."""
+def origin(tmp: Path, repo_with_prereg: Path, tag: str, change=None) -> tuple[Path, str]:
+    """The repo the notebook clones: the filled plan's docs/prereg.md (`change(text)` applied), committed and tagged."""
     repo = tmp / "origin"
     (repo / "docs").mkdir(parents=True)
-    (repo / "docs" / "prereg.md").write_bytes((repo_with_prereg / "docs" / "prereg.md").read_bytes())
+    text = (repo_with_prereg / "docs" / "prereg.md").read_text()
+    (repo / "docs" / "prereg.md").write_text(change(text) if change else text)
     (repo / "results").mkdir()
     (repo / "results" / "carried.txt").write_text("a committed result the session must not carry (L-15)\n")
     git(repo, "init", "-q")
@@ -106,14 +107,16 @@ def run_session(tmp: Path, nb_text: str, plan_path: Path, origin_repo: Path, env
                        **(env or {})})
     setup = []
 
-    def measured(step, cmd, cwd=None):    # clone, installs and probes are the stand-ins above; the wipe runs
-        setup.append(cmd)
+    real_measured = ns["measured"]
+
+    def measured(step, cmd, cwd=None):    # clone, installs and probes are the stand-ins above; the wipe and the
+        setup.append(cmd)                 # prereg check run for real
         if setup_fails and "uv pip install" in cmd:
             ns["FAILED"] = {"step": step, "error": "stand-in: the install failed", "tail": []}
             return False
-        if "rm -rf results" in cmd:
-            ns["run"](step, cmd, cwd)
-        return True
+        if "rm -rf results" in cmd or "docs/prereg.md" in cmd:
+            return real_measured(step, cmd, cwd)
+        return ns.get("FAILED") is None
 
     ns["measured"] = measured
     try:

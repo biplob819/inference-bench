@@ -23,9 +23,13 @@ budget, the eval at the 512-token cap, capped at Kaggle's 9 h).
 | s2 | 7B: fp16 on TP 2 (2 passes), AWQ int4, GPTQ int4, GPTQ int8 on one T4 (4) | 1.97 | 7.11 |
 | Total | 12 configurations, 1,000 PQA-L questions each, 15 passes | 3.28 | 13.51 |
 
-Each session starts only when `kaggle quota` covers its worst case plus 0.5 h after the worst-case remainder of every
-session still running (D-14's rule; `ibench quality budget --session sN --running ...`), after N4.1's running sessions.
-Free tier; no paid GPU; no API key.
+Procedure before each session (D-14's rule; amendment 4's Kaggle-hours slot): land every finished session first; run
+`ibench quality budget --session sN --running <sessions still running, in any repo>`; start only when `kaggle quota`
+covers the session's worst case plus 0.5 h after the worst-case remainder of every session still running; s1 before
+s2. **Orchestrator's reading of OD-11 (a), not the owner's words (2026-12-11):** "after N4.1's sessions still running"
+means N5.1's s1 waits only for the N4.1 sessions that are running when it would start, not for all of N4.1's s4 to s8;
+N4.1 sessions not yet started do not hold it back, and the quota rule above covers whatever runs beside it. Free tier;
+no paid GPU; no API key.
 
 ## Owner decisions (answered 2026-12-11, D-21)
 "Accept all (Recommended)": option (a) of OD-1 to OD-11 (spec.md). Amendment 4 in docs/prereg.md holds them.
@@ -70,3 +74,15 @@ budget and the report.
   plan's owner slots, amendment 4 (`ibench quality prereg --append`; the Kaggle-hours slot now also states the session
   order and the wait for N4.1, as OD-11 a says), the pin, the draft removed, ibench 0.6.0, the notebooks re-rendered
   from the owner's answers; the safety proof is now `test_a_filled_plan_is_refused_while_the_n51_prereg_is_unfilled`.
+- 2026-12-11: pre-run review of 23e3a6c: READY, with four fixes, made tests first:
+  (1) 23e3a6c had dropped six tests from tests/test_n51_plan.py (cut with the test it replaced), so seven breaks
+  survived; the tests are restored unchanged, and `test_an_owner_notebook_needs_the_plans_tag_to_be_this_ibench` now
+  renders with other tags and must refuse them (it had passed vacuously once the tag equalled the version).
+  (2) setup checks the clone's docs/prereg.md, hashed through amendment 4, against the plan's pin (`PREREG_SHA256`), as
+  N3.1 and N4.1 check theirs, so a moved tag stops at setup, recorded; the notebooks are re-rendered (no tag yet).
+  (3) the report counts failed requests over every pass of a configuration, the second fp16 pass included; an fp16 row
+  with any is unjudged, not the reference, and so are its model's quantised rows. Amendment 4's Unjudged slot ("a
+  configuration with any failed request, or that stopped early, or whose fp16 did, is unjudged") already covers pass 1,
+  so the amendment is unchanged. Early stops follow the amendment's wording: a run that stops early in any pass has no
+  score, so a second fp16 pass that stops early drops the first pass's score too.
+  (4) the session order: the orchestrator's reading of OD-11 (a), in the procedure above.

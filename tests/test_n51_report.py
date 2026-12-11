@@ -168,7 +168,7 @@ def test_a_partial_or_missing_configuration_and_its_quantised_rows_are_unjudged(
 def test_the_sessions_are_committed_with_the_report_and_compute_log_rows():
     sessions = sorted(p.name for p in ROOT.glob("results/n51-s*") if p.is_dir())
     if not sessions:
-        pytest.skip("no N5.1 session has landed yet (results/n51-s*): the GPU runs wait for the owner's answers")
+        pytest.skip("no N5.1 session has landed yet (results/n51-s*): the GPU runs wait for the tag v0.6.0 and the quota")
     plan = n51.load_plan()
     d = n51.decisions(plan, "owner")
     assert sessions == [f"n51-{s}" for s in d["kaggle"]["order"]], "every planned session lands, pass or fail"
@@ -210,3 +210,38 @@ def test_the_quality_table_refuses_a_row_the_schema_does_not_allow(landed):
     row["score"] = {**row["score"], "ci_low": row["score"]["score"] + 1}
     with pytest.raises(Exception, match="ci_low above score"):
         n51_report.quality_table(rep)
+
+
+def test_a_failed_request_in_the_second_fp16_pass_leaves_the_model_unjudged(landed, tmp_path):
+    """Amendment 4: any failed request of a configuration leaves it unjudged, so a failure in the second fp16 pass
+    (the noise floor) counts too, and every quantised row of that model with it."""
+    repo, plan, _, _ = landed
+    work = tmp_path / "repo"
+    shutil.copytree(repo, work)
+    path = work / "results/n51-s1/mid-fp16-tp1/records-p1.jsonl"
+    rows = [json.loads(x) for x in path.read_text().splitlines()]
+    rows[3].update(raw_text="", label=None, citations=None, error="transport", error_detail="stand-in")
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    rep = {r["config"]: r for r in n51_report.build(work, plan)["configs"]}
+    fp16 = rep["mid-fp16-tp1"]
+    assert fp16["verdict"] == "unjudged" and fp16["failed_requests_by_pass"] == [0, 1]
+    assert "failed request" in fp16["verdict_reason"]
+    for cid in ("mid-awq-int4-tp1", "mid-gptq-int4-tp1", "mid-gptq-int8-tp1"):
+        assert rep[cid]["verdict"] == "unjudged" and "its fp16" in rep[cid]["verdict_reason"], cid
+    assert rep["small-fp16-tp1"]["verdict"] == "reference"
+
+
+def test_a_second_fp16_pass_that_stopped_early_drops_the_first_pass_score(landed, tmp_path):
+    """As amendment 4 words it: a configuration that stopped early is unjudged, so its first-pass score goes too."""
+    repo, plan, _, _ = landed
+    work = tmp_path / "repo"
+    shutil.copytree(repo, work)
+    run = work / "results/n51-s1/small-fp16-tp1/run.json"
+    rec = json.loads(run.read_text())
+    rec["stop_reason"] = "deadline (900 s)"
+    rec["pass_records"][1]["stop_reason"] = "deadline (900 s)"
+    run.write_text(json.dumps(rec))
+    rep = {r["config"]: r for r in n51_report.build(work, plan)["configs"]}
+    assert rep["small-fp16-tp1"]["score"] is None and rep["small-fp16-tp1"]["verdict"] == "unjudged"
+    assert "stopped early" in rep["small-fp16-tp1"]["verdict_reason"]
+    assert rep["small-awq-int4-tp1"]["verdict"] == "unjudged"

@@ -58,13 +58,14 @@ def test_the_clone_venv_weights_and_data_live_outside_the_folder_kaggle_saves():
 
 
 def test_an_owner_notebook_needs_the_plans_tag_to_be_this_ibench():
-    d = n51.decisions(PLAN, "proposal")
+    d = n51.decisions(PLAN, "owner")
     man = n51.manifest(PLAN, d, ROOT, "s1", "owner")
-    if man["tag"] != f"v{__version__}":
+    assert man["tag"] == f"v{__version__}" and n51_notebook.render(man)
+    for other in ("v9.9.9", "v0.5.1", f"v{__version__}.1"):
         with pytest.raises(ValueError, match="bump the version"):
-            n51_notebook.render(man)
-    man["tag"] = f"v{__version__}"
-    assert n51_notebook.render(man)
+            n51_notebook.render({**man, "tag": other})
+    draft = {**man, "source": "proposal", "tag": "v9.9.9"}
+    assert 'TAG = "v9.9.9"' in ses.cells(n51_notebook.render(draft))[0], "a draft may name another tag: it cannot run"
 
 
 # ---------------------------------------------------------------- a session on the CPU
@@ -185,3 +186,50 @@ def test_the_libcuda_link_reaches_every_run(tmp_path):
                          "IBENCH_TEST_ENV_LOG": str(log)})
     lines = log.read_text().splitlines()
     assert len(lines) == 8 and set(lines) == {"/standin/iblibcuda"}
+
+
+def _prereg_check(nb_text: str) -> str:
+    """The setup cell's prereg check, as the command it runs."""
+    cs = ses.cells(nb_text)
+    ns = _consts(nb_text)
+    seen = []
+    ns["measured"] = lambda step, cmd, cwd=None: seen.append(cmd) or True
+    ns["subprocess"] = type("S", (), {"run": staticmethod(lambda *a, **k: None)})
+    ns["open"] = lambda *a, **k: (_ for _ in ()).throw(OSError())
+    import contextlib
+
+    with contextlib.suppress(Exception):          # only the commands it hands to measured() matter
+        exec(ses.cell(cs, "git clone"), ns)       # noqa: S102
+    return next(c for c in seen if "docs/prereg.md" in c)
+
+
+@pytest.mark.parametrize("change,ok", [(None, True), (lambda t: t.replace("within 5%.", "within 6%.", 1), False),
+                                       (lambda t: t.replace("- **Questions**: all 1000", "- **Questions**: all 999"), False),
+                                       (lambda t: t[:t.index("\n## Amendment 4")] + "\n", False),
+                                       (lambda t: t + "\n## Amendment 5: later\n\n- **Later**: 1\n", True)])
+def test_setup_refuses_a_prereg_that_is_not_the_one_the_plan_pins_through_amendment_4(change, ok, tmp_path):
+    import subprocess
+
+    cmd = _prereg_check((ROOT / n51_notebook.NOTEBOOK_DIR / "n51_s1.ipynb").read_text())
+    text = (ROOT / "docs" / "prereg.md").read_text()
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "prereg.md").write_text(change(text) if change else text)
+    out = subprocess.run(cmd, shell=True, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert (out.returncode == 0) is ok, out.stderr
+    if not ok:
+        assert "not the pinned 541a6a31" in out.stderr
+
+
+def test_a_session_whose_clone_has_another_prereg_stops_at_setup(tmp_path):
+    plan_path, repo = sup.filled_plan(tmp_path, before=lambda raw: (raw["owner"]["questions"].update(n=12),
+                                                                     raw.update(tag=f"v{__version__}")))
+    plan = n51.load_plan(plan_path)
+    d = n51.decisions(plan, "owner")
+    origin, _ = ses.origin(tmp_path, repo, plan.tag, change=lambda t: t.replace("within 5%.", "within 6%.", 1))
+    zp, ns = ses.run_session(tmp_path, _render(plan, d), plan_path, origin, env={"IBENCH_TEST_N51_QUESTIONS": "12"})
+    assert ses.saved_output(ns) == [zp.name]
+    with zipfile.ZipFile(zp) as zf:
+        sess = json.loads(zf.read("results/n51-s1/session.json"))
+        assert not [n for n in zf.namelist() if n.endswith("/run.json")]
+    assert sess["failed_step"] == "setup" and "not the pinned" in "\n".join(sess["error_tail"] or [])
+    assert all("setup failed" in (c["skipped"] or "") for c in sess["configs"].values())
