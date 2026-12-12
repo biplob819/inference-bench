@@ -487,12 +487,38 @@
     {
       "config": "large-fp16-tp2",
       "difference": null,
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0,
+        0
+      ],
       "model": "Qwen/Qwen2.5-7B-Instruct",
+      "noise_floor": {
+        "ci_high": 0.3,
+        "ci_low": -0.3,
+        "delta": 0.0,
+        "disagree": 2,
+        "n": 1000,
+        "p_value": 1.0
+      },
       "precision": "fp16",
       "reason": null,
       "reference": "large-fp16-tp2",
       "role": "large",
-      "score": null,
+      "run_id": "n51-s2-large-fp16-tp2-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 48.4,
+        "ci_low": 42.199999999999996,
+        "citation_valid": 100.0,
+        "correct": 453,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 0,
+        "score": 45.3,
+        "truncated": 0
+      },
       "session": "s2",
       "speed": {
         "c1": {
@@ -512,21 +538,50 @@
         "c1": 1.0,
         "c64": 1.0
       },
-      "state": "not landed",
-      "top_label": null,
+      "state": "landed",
+      "stopped": null,
+      "top_label": {
+        "count": 512,
+        "label": "maybe",
+        "of": 1000
+      },
       "tp": 2,
-      "verdict": "not landed",
+      "verdict": "reference",
       "verdict_reason": null
     },
     {
       "config": "large-awq-int4-tp1",
-      "difference": null,
+      "difference": {
+        "ci_high": 11.0,
+        "ci_low": 6.5,
+        "delta": 8.7,
+        "disagree": 178,
+        "n": 1000,
+        "p_value": 0.00019998000199980003
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
       "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
       "precision": "awq-int4",
       "reason": null,
       "reference": "large-fp16-tp2",
       "role": "large",
-      "score": null,
+      "run_id": "n51-s2-large-awq-int4-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 57.002499999999955,
+        "ci_low": 50.9,
+        "citation_valid": 99.8,
+        "correct": 540,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 2,
+        "score": 54.0,
+        "truncated": 2
+      },
       "session": "s2",
       "speed": {
         "c1": {
@@ -546,21 +601,46 @@
         "c1": 2.6847,
         "c64": 0.8544
       },
-      "state": "not landed",
+      "state": "landed",
+      "stopped": null,
       "top_label": null,
       "tp": 1,
-      "verdict": "not landed",
-      "verdict_reason": null
+      "verdict": "acceptable",
+      "verdict_reason": "point: 8.70 points against fp16, limit -2"
     },
     {
       "config": "large-gptq-int4-tp1",
-      "difference": null,
+      "difference": {
+        "ci_high": -7.1,
+        "ci_low": -11.799999999999999,
+        "delta": -9.4,
+        "disagree": 180,
+        "n": 1000,
+        "p_value": 0.00019998000199980003
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
       "precision": "gptq-int4",
       "reason": null,
       "reference": "large-fp16-tp2",
       "role": "large",
-      "score": null,
+      "run_id": "n51-s2-large-gptq-int4-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 38.9,
+        "ci_low": 32.9,
+        "citation_valid": 100.0,
+        "correct": 359,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 0,
+        "score": 35.9,
+        "truncated": 0
+      },
       "session": "s2",
       "speed": {
         "c1": {
@@ -580,21 +660,46 @@
         "c1": 2.4794,
         "c64": 0.7789
       },
-      "state": "not landed",
+      "state": "landed",
+      "stopped": null,
       "top_label": null,
       "tp": 1,
-      "verdict": "not landed",
-      "verdict_reason": null
+      "verdict": "not acceptable",
+      "verdict_reason": "point: -9.40 points against fp16, limit -2"
     },
     {
       "config": "large-gptq-int8-tp1",
-      "difference": null,
+      "difference": {
+        "ci_high": 0.7000000000000001,
+        "ci_low": -0.5,
+        "delta": 0.1,
+        "disagree": 13,
+        "n": 1000,
+        "p_value": 0.8695130486951305
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
       "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
       "precision": "gptq-int8",
       "reason": null,
       "reference": "large-fp16-tp2",
       "role": "large",
-      "score": null,
+      "run_id": "n51-s2-large-gptq-int8-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 48.4,
+        "ci_low": 42.3,
+        "citation_valid": 99.8,
+        "correct": 454,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 2,
+        "score": 45.4,
+        "truncated": 2
+      },
       "session": "s2",
       "speed": {
         "c1": {
@@ -614,19 +719,20 @@
         "c1": 1.6796,
         "c64": 0.6763
       },
-      "state": "not landed",
+      "state": "landed",
+      "stopped": null,
       "top_label": null,
       "tp": 1,
-      "verdict": "not landed",
-      "verdict_reason": null
+      "verdict": "acceptable",
+      "verdict_reason": "point: 0.10 points against fp16, limit -2"
     }
   ],
   "counts": {
-    "acceptable": 4,
-    "not acceptable": 2,
+    "acceptable": 6,
+    "not acceptable": 3,
     "not labelled": 0,
-    "not landed": 4,
-    "reference": 2,
+    "not landed": 0,
+    "reference": 3,
     "unjudged": 0
   },
   "eval_id": "n51",

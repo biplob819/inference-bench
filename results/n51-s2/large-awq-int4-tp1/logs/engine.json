@@ -1,0 +1,33 @@
+{
+  "config_id": "large-awq-int4-tp1",
+  "engine_command": [
+    "/tmp/ibvenv/bin/python",
+    "-m",
+    "vllm.entrypoints.openai.api_server",
+    "--model",
+    "Qwen/Qwen2.5-7B-Instruct-AWQ",
+    "--served-model-name",
+    "Qwen/Qwen2.5-7B-Instruct-AWQ",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "50209",
+    "--tensor-parallel-size",
+    "1",
+    "--quantization",
+    "awq",
+    "--dtype",
+    "float16",
+    "--no-enable-prefix-caching",
+    "--generation-config",
+    "vllm",
+    "--revision",
+    "b25037543e9394b818fdfca67ab2a00ecc7dd641",
+    "--max-model-len",
+    "4096",
+    "--gpu-memory-utilization",
+    "0.85"
+  ],
+  "engine_pgid": 747,
+  "engine_stopped": true
+}

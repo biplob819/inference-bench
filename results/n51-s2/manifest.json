@@ -1,0 +1,142 @@
+{
+  "budget_min": {
+    "package": 5,
+    "score": 5,
+    "setup": 30
+  },
+  "configs": [
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s2",
+        "--config",
+        "large-fp16-tp2",
+        "--results",
+        "results/n51-s2",
+        "--deadline-s",
+        "7121"
+      ],
+      "cuda_visible_devices": "0,1",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-7B-Instruct",
+          "a09a35458c702b33eeacc393d103063234e8bc28"
+        ]
+      ],
+      "fetch_budget_min": 15.1,
+      "id": "large-fp16-tp2",
+      "model": "Qwen/Qwen2.5-7B-Instruct",
+      "passes": 2,
+      "precision": "fp16",
+      "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "role": "large",
+      "run_budget_min": 124,
+      "tp": 2
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s2",
+        "--config",
+        "large-awq-int4-tp1",
+        "--results",
+        "results/n51-s2",
+        "--deadline-s",
+        "3642"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-7B-Instruct-AWQ",
+          "b25037543e9394b818fdfca67ab2a00ecc7dd641"
+        ]
+      ],
+      "fetch_budget_min": 8.6,
+      "id": "large-awq-int4-tp1",
+      "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+      "passes": 1,
+      "precision": "awq-int4",
+      "revision": "b25037543e9394b818fdfca67ab2a00ecc7dd641",
+      "role": "large",
+      "run_budget_min": 66,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s2",
+        "--config",
+        "large-gptq-int4-tp1",
+        "--results",
+        "results/n51-s2",
+        "--deadline-s",
+        "3868"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
+          "e9c932ac1893a49ae0fc497ad6e1e86e2e39af20"
+        ]
+      ],
+      "fetch_budget_min": 8.8,
+      "id": "large-gptq-int4-tp1",
+      "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
+      "passes": 1,
+      "precision": "gptq-int4",
+      "revision": "e9c932ac1893a49ae0fc497ad6e1e86e2e39af20",
+      "role": "large",
+      "run_budget_min": 70,
+      "tp": 1
+    },
+    {
+      "argv": [
+        "--plan",
+        "n51",
+        "--session",
+        "s2",
+        "--config",
+        "large-gptq-int8-tp1",
+        "--results",
+        "results/n51-s2",
+        "--deadline-s",
+        "4710"
+      ],
+      "cuda_visible_devices": "0",
+      "fetch": [
+        [
+          "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
+          "6711f2b6fc95545efe6018c469eca6832e28cefd"
+        ]
+      ],
+      "fetch_budget_min": 10.2,
+      "id": "large-gptq-int8-tp1",
+      "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
+      "passes": 1,
+      "precision": "gptq-int8",
+      "revision": "6711f2b6fc95545efe6018c469eca6832e28cefd",
+      "role": "large",
+      "run_budget_min": 84,
+      "tp": 1
+    }
+  ],
+  "engine_spec": "vllm==0.34.0",
+  "eval_id": "n51",
+  "evalkit_spec": "evalkit-harness[openai]==0.4.1",
+  "expected_h": 1.97,
+  "label": "owner's decisions",
+  "libcuda_dir": "/tmp/iblibcuda",
+  "prereg_sha256": "541a6a31a4bf852debb63839cb54f77844731549e09a995b04c599dffbdf76e3",
+  "results": "results/n51-s2",
+  "session_id": "s2",
+  "session_max_h": 9,
+  "source": "owner",
+  "tag": "v0.6.0",
+  "worst_case_h": 7.11
+}

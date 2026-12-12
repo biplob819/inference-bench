@@ -338,8 +338,8 @@ def test_the_published_report_notes_the_05b_reference_and_keeps_every_verdict(mo
                         "small-gptq-int4-tp1": "acceptable", "small-gptq-int8-tp1": "acceptable",
                         "mid-fp16-tp1": "reference", "mid-awq-int4-tp1": "not acceptable",
                         "mid-gptq-int4-tp1": "not acceptable", "mid-gptq-int8-tp1": "acceptable",
-                        "large-fp16-tp2": "not landed", "large-awq-int4-tp1": "not landed",
-                        "large-gptq-int4-tp1": "not landed", "large-gptq-int8-tp1": "not landed"}
+                        "large-fp16-tp2": "reference", "large-awq-int4-tp1": "acceptable",       # s2, landed 2026-12-12
+                        "large-gptq-int4-tp1": "not acceptable", "large-gptq-int8-tp1": "acceptable"}
     md = (ROOT / "results/n51-report/report.md").read_text()
     assert md.count("answers \"maybe\" to 990 of 1000 questions") == 1
 

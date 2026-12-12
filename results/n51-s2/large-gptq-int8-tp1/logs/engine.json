@@ -1,0 +1,33 @@
+{
+  "config_id": "large-gptq-int8-tp1",
+  "engine_command": [
+    "/tmp/ibvenv/bin/python",
+    "-m",
+    "vllm.entrypoints.openai.api_server",
+    "--model",
+    "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
+    "--served-model-name",
+    "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "42919",
+    "--tensor-parallel-size",
+    "1",
+    "--quantization",
+    "gptq",
+    "--dtype",
+    "float16",
+    "--no-enable-prefix-caching",
+    "--generation-config",
+    "vllm",
+    "--revision",
+    "6711f2b6fc95545efe6018c469eca6832e28cefd",
+    "--max-model-len",
+    "4096",
+    "--gpu-memory-utilization",
+    "0.85"
+  ],
+  "engine_pgid": 1271,
+  "engine_stopped": true
+}

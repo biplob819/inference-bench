@@ -12,7 +12,7 @@ call, so every notebook `--check` and the suite stay green; the N2.1 fixture zip
 review (L-9), the tag, then the sessions as the quota allows (after N4.1's). IB-05 is building; its contract proof
 skips until sessions land.
 
-## Results so far (published as preregistered; s2 not yet run)
+## Results (published as preregistered; both sessions landed)
 Source: results/n51-report/report.md and report.json (`uv run ibench quality report`), and the records in
 results/n51-s1/. Rule (amendment 4, docs/prereg.md, "Two-point rule"): on the point estimate, a quantised precision
 is acceptable when its score is at least its model's fp16 score minus 2.0, the paired 95% interval published beside it.
@@ -35,9 +35,21 @@ The rule is one-sided as amendment 4 writes it: a score above fp16 is acceptable
   checkpoint defaults to than about quantisation. The report says so next to the table, derived from the records (an
   fp16 reference that gives one label to 90% or more of the questions). Its AWQ is "acceptable" at +43.0 points under
   amendment 4's one-sided rule; the report's header now quotes that rule.
-- s2 (the 7B configurations) has not run. `ibench quality budget --session s2`: landed 0.73 h + running worst 0.00 h
-  + s2 worst 7.11 h against 13.51 h (OD-11); check `kaggle quota` covers 7.61 h. That run named no running sessions;
-  N4.1's s5 and voice-rag's N3.1 are running on Kaggle, so `--running` must name them before s2 starts.
+- **Session s2** (kernel biplob819/inference-bench-n51-s2, tag v0.6.0, pushed 03:03Z, 03:06:07Z to 04:16:13Z on
+  2026-12-12, session_hours **1.168**, $0, against 1.97 h expected and 7.11 h worst case). `ibench quality land
+  --session s2`: PASS, all 4 configurations landed. Checked before calling it a pass: each has 1,000 records with
+  1,000 distinct questions (fp16 two passes), every fetch and run step exited 0 and completed, no failed request,
+  schema errors 0 to 2; median 95 to 101 output tokens per answer. Run minutes: fp16 TP 2 21.55, AWQ 13.53, GPTQ int4
+  13.63, GPTQ int8 16.58.
+  - 7B: fp16 (TP 2) 45.3 [42.2, 48.4] (reference; "maybe" to 512 of 1,000); awq-int4 54.0 [50.9, 57.0], +8.7,
+    acceptable; gptq-int4 35.9 [32.9, 38.9], -9.4, **not acceptable**; gptq-int8 45.4 [42.3, 48.4], +0.1, acceptable.
+    Noise floor (fp16, two passes): 0.0 [-0.3, 0.3], 2 changed answers.
+  - The 7B fp16 scores below the 1.5B fp16 (68.4). The data does not say why; nothing here explains it.
+- **All 12 configurations landed**: reference 3, acceptable 6, not acceptable 3, not labelled 0, unjudged 0, not
+  landed 0 (results/n51-report/). Kaggle hours: 0.729 + 1.168 = 1.897 h of the 13.51 h amendment 4 allows.
+- **IB-05's criteria** (criteria.md), as of this landing: the sessions, the report and their compute-log rows are
+  committed, and the contract test now sees every planned session (s1, s2, in order). The other criteria are the code
+  and tests already reviewed. Read by the builder; IB-05 stays building until a fresh verifier passes it.
 
 **Known open item (low; for the owner): CI downloads PQA-L.** IB-05's contract test scores the landed records against
 the real 1,000 questions, which it loads through EvalKit's loader and cache (~/.cache/evalkit, or EVALKIT_CACHE). On
@@ -152,3 +164,7 @@ budget and the report.
   open item above, with both options. The header fix, the one-label note and the hours check stay. The hours check
   compares numbers (n51_land writes str(float), so "2.0" against 2 no longer fails a correct log); the note test now
   proves the note changes no verdict (the same records with the note switched off give the same verdicts and reasons).
+- 2026-12-12: session s2 (from v0.6.0, pushed 03:03Z, COMPLETE by 04:16Z; session_hours 1.168) landed with `ibench
+  quality land --session s2` (PASS; landed by the N4.1 builder on the orchestrator's request); compute-log row pasted
+  from the tool; `ibench quality report` rebuilt (all 12 configurations landed). N4.1's s6 and s7 were running on
+  Kaggle and are not counted.

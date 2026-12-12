@@ -1,0 +1,115 @@
+{
+  "configs": {
+    "large-awq-int4-tp1": {
+      "config_id": "large-awq-int4-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "reason": null,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 57.002499999999955,
+            "ci_low": 50.9,
+            "citation_valid": 99.8,
+            "correct": 540,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 2,
+            "score": 54.0,
+            "truncated": 2
+          }
+        }
+      ],
+      "stop_reason": "completed"
+    },
+    "large-fp16-tp2": {
+      "config_id": "large-fp16-tp2",
+      "passes": [
+        {
+          "pass": 0,
+          "reason": null,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 48.4,
+            "ci_low": 42.199999999999996,
+            "citation_valid": 100.0,
+            "correct": 453,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 0,
+            "score": 45.3,
+            "truncated": 0
+          }
+        },
+        {
+          "pass": 1,
+          "reason": null,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 48.4,
+            "ci_low": 42.199999999999996,
+            "citation_valid": 100.0,
+            "correct": 453,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 0,
+            "score": 45.3,
+            "truncated": 0
+          }
+        }
+      ],
+      "stop_reason": "completed"
+    },
+    "large-gptq-int4-tp1": {
+      "config_id": "large-gptq-int4-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "reason": null,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 38.9,
+            "ci_low": 32.9,
+            "citation_valid": 100.0,
+            "correct": 359,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 0,
+            "score": 35.9,
+            "truncated": 0
+          }
+        }
+      ],
+      "stop_reason": "completed"
+    },
+    "large-gptq-int8-tp1": {
+      "config_id": "large-gptq-int8-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "reason": null,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 48.4,
+            "ci_low": 42.3,
+            "citation_valid": 99.8,
+            "correct": 454,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 2,
+            "score": 45.4,
+            "truncated": 2
+          }
+        }
+      ],
+      "stop_reason": "completed"
+    }
+  },
+  "eval_id": "n51",
+  "session_id": "s2"
+}
