@@ -11,7 +11,9 @@ measured cost per million tokens within 15%." Everything else this node needs is
 Not started. `python3 harness/node_start.py N5.2` says DO NOT START while N4.1 (a dependency) is building, so IB-06
 stays not-started and no code is written until it says GO. This spec, its criteria and tasks are written now (node_start
 checks for them) so the owner can answer the decisions below in parallel with N4.1's sweep. No measured run is involved:
-this node reads committed results only, and needs no GPU.
+this node reads committed results only, and needs no GPU. The owner answered OD-1 to OD-13 on 2026-12-12 (D-22:
+"Accept all 13 (Recommended)", every option a), and the held-out check is pre-registered as amendment 5 of
+docs/prereg.md, written before any result of N4.1's session s8 was opened.
 
 ## What is decided already (not open)
 - **The formula** (Tech Spec section 6): cost per token = GPU hourly price x gpu_count / (tokens per second at the
@@ -39,14 +41,23 @@ this node reads committed results only, and needs no GPU.
 - **From N3.1 alone** (green, results/n31-*): vLLM 0.34 cost per million tokens for every block at every utilisation
   level; break-even and margin for vLLM; a rate card built on vLLM; the market comparison; a held-out check under
   OD-6 (b) or (c).
-- **Needs N4.1** (building; s1-s5 landed, s6 and s7 running, s8 to run): SGLang's cost for the same blocks, the engine
+- **Needs N4.1** (building; s1-s5 and s7 landed, s6 running, s8 queued): SGLang's cost for the same blocks, the engine
   comparison in cost, a rate card that can pick either engine (OD-13), and the held-out check under OD-6 (a), which
   holds out a block of N4.1's last session.
 - **Needs N5.1** (green): the quality verdict that keeps a precision out of the rate card (OD-13).
 
-## Owner decisions (all OWNER TO SET)
-Each is put to the owner as a self-contained question; the recommended option comes first. No threshold or value is
-chosen here, and no prereg value is drafted until the owner answers.
+## Owner decisions (answered 2026-12-12: every option a)
+The owner's answer, recorded in docs/decisions.md as D-22: "Accept all 13 (Recommended)". Each OD below takes its
+option (a): OD-1 Google Cloud's on-demand T4 price, one named region, dated; OD-2 the GPU plus the smallest machine
+that hosts it; OD-3 the highest concurrency whose p95 time to first token stays within the target; OD-4 a 2 second
+target; OD-5 input and output priced by measured prefill and decode time; OD-6 a held-out SGLang block of N4.1's
+session s8, named before s8 runs (amendment 5 was committed while s8 was still queued); OD-7 measured cost from that block's own measured tokens per second; OD-8 the
+nearest measured neighbour times a ratio measured on other pairs; OD-9 the serverless price at the market median, the
+margin shown; OD-10 the dedicated price at the hourly price plus the same target margin; OD-11 three serverless
+providers' lists for similar-size open models, dated; OD-12 the T4 only; OD-13 per model, the cheapest configuration
+whose quality verdict is reference or acceptable, from either engine. The values OD-6 to OD-8 leave to name (the
+held-out block, the neighbour, the ratio and its pairs, the region) are named in prereg amendment 5; D-22 lists them
+as builder calls. The questions as they were put to the owner follow, unchanged.
 
 - **OD-1 GPU price source.** Which public price list sets the T4's hourly price? Kaggle's price is zero, so it cannot.
   (a) **Recommended**: Google Cloud's published on-demand price for an NVIDIA T4, in one named region, read and dated,
@@ -129,8 +140,9 @@ chosen here, and no prereg value is drafted until the owner answers.
   refuses a price without a source or date.
 - `ibench cost` writes results/tidy/cost.parquet (the shared `cost` schema), the rate card and docs/rate-card.md;
   every number traces to a results file and a price entry.
-- Prereg: amendment 5 (OD-3 to OD-9 where they set the check) written from the owner's answers before the held-out
-  measurement lands (OD-6 a) or before the check is computed (OD-6 b, c); the 15% threshold is the base prereg's.
+- Prereg: amendment 5 (the held-out check: block, operating point, prediction, measured cost, price source, 15%)
+  written from the owner's answers on 2026-12-12, before any s8 result was opened; the 15% threshold is the base
+  prereg's. The cost code must reproduce the predicted tokens per second amendment 5 records.
 
 ## Does not deliver
 A measured run (none is needed), an internal cost of any provider, a GPU other than the T4 unless OD-12 (b), the

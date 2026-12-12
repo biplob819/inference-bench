@@ -457,3 +457,53 @@ builder's proposal.
 already the owner's, and the one judgement call, OD-6, keeps the prereg sentence as written with the interval shown.
 **Reopen if:** The owner changes any answer before a session runs: that is a new amendment, re-rendered notebooks and
 a new tag, recorded before the run.
+
+## D-22: N5.2's cost model and held-out check: every recommended option of OD-1 to OD-13 (N5.2)
+
+**Date:** 2026-12-12 · **Decided by:** the owner, in the orchestrating session's question widget, quoted as given:
+"Accept all 13 (Recommended)". The answer reached this build session through the orchestrating session.
+**Context:** specs/N5.2-cost-model/spec.md lists OD-1 to OD-13, each with options and a recommendation. The base
+prereg's threshold (a held-out configuration's measured cost per million tokens predicted within 15%) was already
+the owner's. N4.1's session s8 was queued on Kaggle when the answer came, and its output is not opened until amendment 5
+is reviewed and pushed.
+**Decision:**
+1. The owner's words: "Accept all 13 (Recommended)".
+2. Orchestrator's reading, not the owner's words, every option a:
+   - OD-1: Google Cloud's published on-demand T4 price, in one named region, read and dated.
+   - OD-2: the GPU plus the smallest machine that can host it.
+   - OD-3: the highest measured concurrency whose p95 time to first token stays within the latency target.
+   - OD-4: a 2 second target.
+   - OD-5: input and output tokens priced by measured prefill and decode time.
+   - OD-6: an SGLang block of N4.1's session s8 as the held-out configuration. The option the owner accepted says "named in the prereg before s8 runs". When the answer came, s8 was already pushed and QUEUED on Kaggle; amendment 5 was committed while s8 was still QUEUED (status read without opening any output, 2026-12-12T06:47Z), and no s8 output was opened before amendment 5 was pushed.
+   - OD-7: measured cost from that block's own measured tokens per second at the same operating point, price and
+     utilisation.
+   - OD-8: the nearest measured neighbour × a ratio measured on other pairs.
+   - OD-9: the serverless price at the market median for a comparable model, with the margin shown at each utilisation.
+   - OD-10: the dedicated price at the hourly price plus the same target margin.
+   - OD-11: three serverless providers' dated lists for open models of similar size.
+   - OD-12: the T4 only.
+   - OD-13: per model, the cheapest configuration whose N5.1 verdict is reference or acceptable, from either engine.
+3. Builder calls, naming what the answers leave open, written into prereg amendment 5 before any s8 result was opened.
+   The s8 blocks were read from src/ibench/sweeps/n41.yaml `kaggle.sessions` only.
+   - The held-out block: mid-awq-int4-tp1-short, the example OD-6 (a) named, rather than s8's other block,
+     small-awq-int4-tp1-short.
+   - The neighbour: the same block on vLLM in N3.1 (results/n31-s1).
+   - The ratio: the geometric mean of SGLang over vLLM tokens per second on the two 7B AWQ pairs, TP 1 and TP 2. These
+     are every landed SGLang AWQ block. The ratio is AWQ-specific because SGLang's AWQ path on the T4 differs from
+     vLLM's (amendment 3).
+   - The operating point: read from the held-out block's own measured cells, with predicted and measured cost at that
+     level. This matches OD-7's "same operating point" and lets measured and predicted differ only by throughput. The
+     prediction is fixed at every level beforehand, so no s8 number enters it.
+   - For the check, the whole GPU-hour is charged to output tokens, so price and utilisation cancel.
+   - The region: us-central1.
+   - A missing block is published as not run, with no substitute.
+**Strongest argument against:** The neighbour and ratio are builder choices made after the landed N3.1 and N4.1
+numbers were seen. Another rule OD-8 (a) allows, SGLang's own mid-fp16-tp1-short × SGLang's AWQ-over-fp16 ratio on
+the 7B at TP 2, gives a different prediction (about 33 tokens/s at concurrency 1 against 21.2). A 7B ratio may also
+not carry over to a 1.5B model.
+**Why it loses:** No s8 number was seen, so the choice cannot fit the held-out result. The chosen rule keeps the block,
+precision and kernel path fixed and changes only the engine, using every landed SGLang AWQ pair. The alternative
+crosses precision on one TP 2 pair and mixes the engines' different fp16 decode paths. Both predictions are on record
+here, and the check is published pass or fail.
+**Reopen if:** The owner changes an answer before s8's output is opened: that is a new amendment, recorded before
+the check. After s8 is opened, no value in amendment 5 changes.

@@ -70,7 +70,10 @@ def test_the_amendment_in_the_prereg_is_written_from_the_owners_answers_and_appe
     text = (ROOT / "docs" / "prereg.md").read_text()
     slots = prereg.amendment_slots(text, prereg.N51_AMENDMENT)
     assert slots == n51.prereg_slots(PLAN, n51.decisions(PLAN, "owner"))
-    assert text == sup.base_prereg().rstrip("\n") + "\n\n" + n51.amendment_text(PLAN, n51.decisions(PLAN, "owner"))
+    through = prereg.prereg_through(text, prereg.N51_AMENDMENT)
+    assert through == sup.base_prereg().rstrip("\n") + "\n\n" + n51.amendment_text(PLAN, n51.decisions(PLAN, "owner"))
+    # Anything after amendment 4 is a later amendment appended whole (N5.2's amendment 5), never an edit to it.
+    assert text[len(through):] == "" or text[len(through):].startswith("\n## Amendment 5: ")
     assert prereg.n51_prereg_unfilled(ROOT) == []
     assert not (ROOT / prereg.N51_DRAFT).exists(), "the draft goes once the amendment is in (as N3.1's and N4.1's)"
 

@@ -76,7 +76,9 @@ def test_prereg_draft_and_append(tmp_path, capsys):
     sha = hashlib.sha256(prereg.prereg_through(text, prereg.N51_AMENDMENT).encode()).hexdigest()
     assert sha in capsys.readouterr().out
     assert text.startswith(sup.base_prereg().rstrip("\n")), "appended, nothing before changed"
-    assert text == (ROOT / "docs" / "prereg.md").read_text(), "the committed amendment is what --append writes"
+    # Through amendment 4 only: an amendment appended later (N5.2's amendment 5) is not N5.1's to write.
+    committed = prereg.prereg_through((ROOT / "docs" / "prereg.md").read_text(), prereg.N51_AMENDMENT)
+    assert text == committed, "the committed amendment is what --append writes"
     with pytest.raises(SystemExit, match="already has"):
         quality_cli.main(["prereg", "--plan", str(plan_path), "--append", "--repo-root", str(repo)])
     assert quality_cli.main(["prereg", "--plan", str(plan_path), "--draft", "--repo-root", str(repo)]) == 0

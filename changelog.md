@@ -98,3 +98,11 @@
 - 2026-12-12 [N5.1] IB-05 green after a fresh verifier PASS: report.md marks the N3.1 speed numbers whose cell did not pass its spread rule, with one explaining line; a test that report.md is what the records build now; the RUN-STATE header brought up to date; the s1 compute-log row corrected to TP=1 only (and `ibench quality land` derives the TP sizes); the logical proof catches a score from the wrong fp16 pass and a shifted threshold
 - 2026-12-12 [N4.1] session s7 landed (results/n41-s7, 1.505 h, free; tag v0.5.1): small-fp16-tp1-long PASS at every level; short c64 and medium c16 FAIL; SGLang over vLLM tokens/s 0.29 to 0.98 on the 0.5B fp16 blocks
 - 2026-12-12 [N5.2] spec, criteria and tasks for the cost model and rate card, with OD-1 to OD-13 open for the owner (price source, what the price covers, operating point and latency target, input/output split, the held-out check, rate cards, market lists, GPUs beyond the T4, which configurations enter the rate card); node_start says DO NOT START while N4.1 builds, so IB-06 stays not-started and no code is written yet
+- 2026-12-12 [N5.2] the owner answered OD-1 to OD-13 with "Accept all 13 (Recommended)", recorded as D-22. Prereg amendment 5 fixes the held-out cost check before any N4.1 s8 result is opened:
+  - the block: SGLang mid-awq-int4-tp1-short of s8
+  - the prediction: vLLM's same block × the SGLang-over-vLLM ratio on the two 7B AWQ pairs, predicted tokens/s recorded at every level
+  - the operating point: the block's own 2 s p95 TTFT level
+  - measured cost: from its own tokens/s
+  - the price: Google Cloud us-central1 T4 plus the smallest N1 machine
+  - the threshold: 15%
+  IB-06 stays not-started (N4.1 still building).
