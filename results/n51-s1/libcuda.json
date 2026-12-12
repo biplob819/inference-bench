@@ -1,0 +1,15 @@
+{
+  "checked": [
+    "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+    "/usr/local/nvidia/lib64/libcuda.so.1",
+    "/usr/lib64/libcuda.so.1",
+    "/usr/local/nvidia/lib/libcuda.so.1"
+  ],
+  "env": {
+    "FLASHINFER_EXTRA_LDFLAGS": "-L/tmp/iblibcuda",
+    "LIBRARY_PATH": "/tmp/iblibcuda:/usr/local/cuda/lib64/stubs"
+  },
+  "found": "/usr/local/nvidia/lib64/libcuda.so.1",
+  "link": "/tmp/iblibcuda/libcuda.so",
+  "real_path": "/usr/local/nvidia/lib64/libcuda.so.580.178.04"
+}

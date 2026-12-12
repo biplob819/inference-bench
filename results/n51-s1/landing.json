@@ -1,0 +1,222 @@
+{
+  "configs": {
+    "mid-awq-int4-tp1": {
+      "config_id": "mid-awq-int4-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 45.800000000000004,
+            "ci_low": 39.6,
+            "citation_valid": 99.7,
+            "correct": 427,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 3,
+            "score": 42.7,
+            "truncated": 3
+          }
+        }
+      ],
+      "reason": null,
+      "state": "landed"
+    },
+    "mid-fp16-tp1": {
+      "config_id": "mid-fp16-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 71.3,
+            "ci_low": 65.5,
+            "citation_valid": 99.7,
+            "correct": 684,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 3,
+            "score": 68.4,
+            "truncated": 3
+          }
+        },
+        {
+          "pass": 1,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 71.2,
+            "ci_low": 65.4,
+            "citation_valid": 99.7,
+            "correct": 683,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 3,
+            "score": 68.3,
+            "truncated": 3
+          }
+        }
+      ],
+      "reason": null,
+      "state": "landed"
+    },
+    "mid-gptq-int4-tp1": {
+      "config_id": "mid-gptq-int4-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 39.5,
+            "ci_low": 33.6,
+            "citation_valid": 99.9,
+            "correct": 365,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 1,
+            "score": 36.5,
+            "truncated": 1
+          }
+        }
+      ],
+      "reason": null,
+      "state": "landed"
+    },
+    "mid-gptq-int8-tp1": {
+      "config_id": "mid-gptq-int8-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 71.2,
+            "ci_low": 65.4,
+            "citation_valid": 99.7,
+            "correct": 683,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 3,
+            "score": 68.3,
+            "truncated": 3
+          }
+        }
+      ],
+      "reason": null,
+      "state": "landed"
+    },
+    "small-awq-int4-tp1": {
+      "config_id": "small-awq-int4-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 56.89999999999999,
+            "ci_low": 50.7,
+            "citation_valid": 99.2,
+            "correct": 538,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 8,
+            "score": 53.8,
+            "truncated": 8
+          }
+        }
+      ],
+      "reason": null,
+      "state": "landed"
+    },
+    "small-fp16-tp1": {
+      "config_id": "small-fp16-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 12.7,
+            "ci_low": 8.9,
+            "citation_valid": 99.0,
+            "correct": 108,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 10,
+            "score": 10.8,
+            "truncated": 10
+          }
+        },
+        {
+          "pass": 1,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 12.7,
+            "ci_low": 8.9,
+            "citation_valid": 99.0,
+            "correct": 108,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 10,
+            "score": 10.8,
+            "truncated": 10
+          }
+        }
+      ],
+      "reason": null,
+      "state": "landed"
+    },
+    "small-gptq-int4-tp1": {
+      "config_id": "small-gptq-int4-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 12.1,
+            "ci_low": 8.4,
+            "citation_valid": 94.9,
+            "correct": 102,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 48,
+            "score": 10.2,
+            "truncated": 48
+          }
+        }
+      ],
+      "reason": null,
+      "state": "landed"
+    },
+    "small-gptq-int8-tp1": {
+      "config_id": "small-gptq-int8-tp1",
+      "passes": [
+        {
+          "pass": 0,
+          "score": {
+            "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+            "ci_high": 12.8,
+            "ci_low": 9.0,
+            "citation_valid": 99.2,
+            "correct": 109,
+            "failed_requests": 0,
+            "metric": "label_accuracy",
+            "n": 1000,
+            "schema_errors": 8,
+            "score": 10.9,
+            "truncated": 8
+          }
+        }
+      ],
+      "reason": null,
+      "state": "landed"
+    }
+  },
+  "eval_id": "n51",
+  "session_id": "s1"
+}

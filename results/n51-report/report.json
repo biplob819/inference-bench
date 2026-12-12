@@ -1,0 +1,620 @@
+{
+  "configs": [
+    {
+      "config": "small-fp16-tp1",
+      "difference": null,
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0,
+        0
+      ],
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "noise_floor": {
+        "ci_high": 0.0,
+        "ci_low": 0.0,
+        "delta": 0.0,
+        "disagree": 0,
+        "n": 1000,
+        "p_value": 1.0
+      },
+      "precision": "fp16",
+      "reason": null,
+      "reference": "small-fp16-tp1",
+      "role": "small",
+      "run_id": "n51-s1-small-fp16-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 12.7,
+        "ci_low": 8.9,
+        "citation_valid": 99.0,
+        "correct": 108,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 10,
+        "score": 10.8,
+        "truncated": 10
+      },
+      "session": "s1",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 162.707,
+          "ttft_ms_p50": 23.674
+        },
+        "c64": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 3551.925,
+          "ttft_ms_p50": 376.959
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 1.0,
+        "c64": 1.0
+      },
+      "state": "landed",
+      "stopped": null,
+      "tp": 1,
+      "verdict": "reference",
+      "verdict_reason": null
+    },
+    {
+      "config": "small-awq-int4-tp1",
+      "difference": {
+        "ci_high": 47.099999999999994,
+        "ci_low": 38.800000000000004,
+        "delta": 43.0,
+        "disagree": 976,
+        "n": 1000,
+        "p_value": 0.00019998000199980003
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
+      "precision": "awq-int4",
+      "reason": null,
+      "reference": "small-fp16-tp1",
+      "role": "small",
+      "run_id": "n51-s1-small-awq-int4-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 56.89999999999999,
+        "ci_low": 50.7,
+        "citation_valid": 99.2,
+        "correct": 538,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 8,
+        "score": 53.8,
+        "truncated": 8
+      },
+      "session": "s1",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 245.476,
+          "ttft_ms_p50": 28.08
+        },
+        "c64": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 3917.374,
+          "ttft_ms_p50": 424.498
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 1.5087,
+        "c64": 1.1029
+      },
+      "state": "landed",
+      "stopped": null,
+      "tp": 1,
+      "verdict": "acceptable",
+      "verdict_reason": "point: 43.00 points against fp16, limit -2"
+    },
+    {
+      "config": "small-gptq-int4-tp1",
+      "difference": {
+        "ci_high": 0.0,
+        "ci_low": -1.2,
+        "delta": -0.6,
+        "disagree": 58,
+        "n": 1000,
+        "p_value": 0.063993600639936
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4",
+      "precision": "gptq-int4",
+      "reason": null,
+      "reference": "small-fp16-tp1",
+      "role": "small",
+      "run_id": "n51-s1-small-gptq-int4-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 12.1,
+        "ci_low": 8.4,
+        "citation_valid": 94.9,
+        "correct": 102,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 48,
+        "score": 10.2,
+        "truncated": 48
+      },
+      "session": "s1",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 246.503,
+          "ttft_ms_p50": 27.284
+        },
+        "c64": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 3950.1,
+          "ttft_ms_p50": 411.746
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 1.515,
+        "c64": 1.1121
+      },
+      "state": "landed",
+      "stopped": null,
+      "tp": 1,
+      "verdict": "acceptable",
+      "verdict_reason": "point: -0.60 points against fp16, limit -2"
+    },
+    {
+      "config": "small-gptq-int8-tp1",
+      "difference": {
+        "ci_high": 0.3,
+        "ci_low": 0.0,
+        "delta": 0.1,
+        "disagree": 4,
+        "n": 1000,
+        "p_value": 0.7443255674432556
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
+      "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int8",
+      "precision": "gptq-int8",
+      "reason": null,
+      "reference": "small-fp16-tp1",
+      "role": "small",
+      "run_id": "n51-s1-small-gptq-int8-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 12.8,
+        "ci_low": 9.0,
+        "citation_valid": 99.2,
+        "correct": 109,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 8,
+        "score": 10.9,
+        "truncated": 8
+      },
+      "session": "s1",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s1",
+          "status": "FAIL",
+          "tokens_per_s": 214.94,
+          "ttft_ms_p50": 25.531
+        },
+        "c64": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 3741.321,
+          "ttft_ms_p50": 433.943
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 1.321,
+        "c64": 1.0533
+      },
+      "state": "landed",
+      "stopped": null,
+      "tp": 1,
+      "verdict": "acceptable",
+      "verdict_reason": "point: 0.10 points against fp16, limit -2"
+    },
+    {
+      "config": "mid-fp16-tp1",
+      "difference": null,
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0,
+        0
+      ],
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "noise_floor": {
+        "ci_high": 0.0,
+        "ci_low": -0.3,
+        "delta": -0.1,
+        "disagree": 1,
+        "n": 1000,
+        "p_value": 0.7441255874412559
+      },
+      "precision": "fp16",
+      "reason": null,
+      "reference": "mid-fp16-tp1",
+      "role": "mid",
+      "run_id": "n51-s1-mid-fp16-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 71.3,
+        "ci_low": 65.5,
+        "citation_valid": 99.7,
+        "correct": 684,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 3,
+        "score": 68.4,
+        "truncated": 3
+      },
+      "session": "s1",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s3",
+          "status": "PASS",
+          "tokens_per_s": 41.258,
+          "ttft_ms_p50": 46.299
+        },
+        "c64": {
+          "landed_in": "n31-s3",
+          "status": "PASS",
+          "tokens_per_s": 1373.854,
+          "ttft_ms_p50": 1015.035
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 1.0,
+        "c64": 1.0
+      },
+      "state": "landed",
+      "stopped": null,
+      "tp": 1,
+      "verdict": "reference",
+      "verdict_reason": null
+    },
+    {
+      "config": "mid-awq-int4-tp1",
+      "difference": {
+        "ci_high": -22.1,
+        "ci_low": -29.299999999999997,
+        "delta": -25.7,
+        "disagree": 440,
+        "n": 1000,
+        "p_value": 0.00019998000199980003
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
+      "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
+      "precision": "awq-int4",
+      "reason": null,
+      "reference": "mid-fp16-tp1",
+      "role": "mid",
+      "run_id": "n51-s1-mid-awq-int4-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 45.800000000000004,
+        "ci_low": 39.6,
+        "citation_valid": 99.7,
+        "correct": 427,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 3,
+        "score": 42.7,
+        "truncated": 3
+      },
+      "session": "s1",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 121.783,
+          "ttft_ms_p50": 35.344
+        },
+        "c64": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 1689.93,
+          "ttft_ms_p50": 975.694
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 2.9517,
+        "c64": 1.2301
+      },
+      "state": "landed",
+      "stopped": null,
+      "tp": 1,
+      "verdict": "not acceptable",
+      "verdict_reason": "point: -25.70 points against fp16, limit -2"
+    },
+    {
+      "config": "mid-gptq-int4-tp1",
+      "difference": {
+        "ci_high": -28.1,
+        "ci_low": -35.6,
+        "delta": -31.9,
+        "disagree": 559,
+        "n": 1000,
+        "p_value": 0.00019998000199980003
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
+      "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4",
+      "precision": "gptq-int4",
+      "reason": null,
+      "reference": "mid-fp16-tp1",
+      "role": "mid",
+      "run_id": "n51-s1-mid-gptq-int4-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 39.5,
+        "ci_low": 33.6,
+        "citation_valid": 99.9,
+        "correct": 365,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 1,
+        "score": 36.5,
+        "truncated": 1
+      },
+      "session": "s1",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 123.593,
+          "ttft_ms_p50": 35.175
+        },
+        "c64": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 1690.293,
+          "ttft_ms_p50": 980.022
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 2.9956,
+        "c64": 1.2303
+      },
+      "state": "landed",
+      "stopped": null,
+      "tp": 1,
+      "verdict": "not acceptable",
+      "verdict_reason": "point: -31.90 points against fp16, limit -2"
+    },
+    {
+      "config": "mid-gptq-int8-tp1",
+      "difference": {
+        "ci_high": 0.5,
+        "ci_low": -0.7000000000000001,
+        "delta": -0.1,
+        "disagree": 10,
+        "n": 1000,
+        "p_value": 0.8775122487751225
+      },
+      "failed_requests": 0,
+      "failed_requests_by_pass": [
+        0
+      ],
+      "model": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8",
+      "precision": "gptq-int8",
+      "reason": null,
+      "reference": "mid-fp16-tp1",
+      "role": "mid",
+      "run_id": "n51-s1-mid-gptq-int8-tp1-p0",
+      "score": {
+        "case_ids_sha256": "069157c307fbec5e56395ec1e065258603c75d5d32a7e06839cacc370820ebcd",
+        "ci_high": 71.2,
+        "ci_low": 65.4,
+        "citation_valid": 99.7,
+        "correct": 683,
+        "failed_requests": 0,
+        "metric": "label_accuracy",
+        "n": 1000,
+        "schema_errors": 3,
+        "score": 68.3,
+        "truncated": 3
+      },
+      "session": "s1",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 97.482,
+          "ttft_ms_p50": 37.782
+        },
+        "c64": {
+          "landed_in": "n31-s1",
+          "status": "PASS",
+          "tokens_per_s": 1545.933,
+          "ttft_ms_p50": 1090.664
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 2.3627,
+        "c64": 1.1253
+      },
+      "state": "landed",
+      "stopped": null,
+      "tp": 1,
+      "verdict": "acceptable",
+      "verdict_reason": "point: -0.10 points against fp16, limit -2"
+    },
+    {
+      "config": "large-fp16-tp2",
+      "difference": null,
+      "model": "Qwen/Qwen2.5-7B-Instruct",
+      "precision": "fp16",
+      "reason": null,
+      "reference": "large-fp16-tp2",
+      "role": "large",
+      "score": null,
+      "session": "s2",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s3",
+          "status": "FAIL",
+          "tokens_per_s": 15.523,
+          "ttft_ms_p50": 87.937
+        },
+        "c64": {
+          "landed_in": "n31-s3",
+          "status": "FAIL",
+          "tokens_per_s": 684.365,
+          "ttft_ms_p50": 2228.835
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 1.0,
+        "c64": 1.0
+      },
+      "state": "not landed",
+      "tp": 2,
+      "verdict": "not landed",
+      "verdict_reason": null
+    },
+    {
+      "config": "large-awq-int4-tp1",
+      "difference": null,
+      "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+      "precision": "awq-int4",
+      "reason": null,
+      "reference": "large-fp16-tp2",
+      "role": "large",
+      "score": null,
+      "session": "s2",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s5",
+          "status": "PASS",
+          "tokens_per_s": 41.674,
+          "ttft_ms_p50": 100.329
+        },
+        "c64": {
+          "landed_in": "n31-s5",
+          "status": "PASS",
+          "tokens_per_s": 584.702,
+          "ttft_ms_p50": 3496.291
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 2.6847,
+        "c64": 0.8544
+      },
+      "state": "not landed",
+      "tp": 1,
+      "verdict": "not landed",
+      "verdict_reason": null
+    },
+    {
+      "config": "large-gptq-int4-tp1",
+      "difference": null,
+      "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
+      "precision": "gptq-int4",
+      "reason": null,
+      "reference": "large-fp16-tp2",
+      "role": "large",
+      "score": null,
+      "session": "s2",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s4",
+          "status": "PASS",
+          "tokens_per_s": 38.487,
+          "ttft_ms_p50": 109.975
+        },
+        "c64": {
+          "landed_in": "n31-s4",
+          "status": "PASS",
+          "tokens_per_s": 533.056,
+          "ttft_ms_p50": 3848.417
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 2.4794,
+        "c64": 0.7789
+      },
+      "state": "not landed",
+      "tp": 1,
+      "verdict": "not landed",
+      "verdict_reason": null
+    },
+    {
+      "config": "large-gptq-int8-tp1",
+      "difference": null,
+      "model": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8",
+      "precision": "gptq-int8",
+      "reason": null,
+      "reference": "large-fp16-tp2",
+      "role": "large",
+      "score": null,
+      "session": "s2",
+      "speed": {
+        "c1": {
+          "landed_in": "n31-s4",
+          "status": "PASS",
+          "tokens_per_s": 26.073,
+          "ttft_ms_p50": 133.019
+        },
+        "c64": {
+          "landed_in": "n31-s4",
+          "status": "PASS",
+          "tokens_per_s": 462.841,
+          "ttft_ms_p50": 4627.917
+        }
+      },
+      "speed_ratio_to_fp16": {
+        "c1": 1.6796,
+        "c64": 0.6763
+      },
+      "state": "not landed",
+      "tp": 1,
+      "verdict": "not landed",
+      "verdict_reason": null
+    }
+  ],
+  "counts": {
+    "acceptable": 4,
+    "not acceptable": 2,
+    "not labelled": 0,
+    "not landed": 4,
+    "reference": 2,
+    "unjudged": 0
+  },
+  "eval_id": "n51",
+  "eval_set": "pubmedqa/pqa_l",
+  "evalkit_version": "0.4.1",
+  "label_int8": true,
+  "metric": "label_accuracy",
+  "questions": 1000,
+  "rule": "point",
+  "threshold_points": 2.0
+}

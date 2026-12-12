@@ -12,6 +12,31 @@ call, so every notebook `--check` and the suite stay green; the N2.1 fixture zip
 review (L-9), the tag, then the sessions as the quota allows (after N4.1's). IB-05 is building; its contract proof
 skips until sessions land.
 
+## Results so far (published as preregistered; s2 not yet run)
+Source: results/n51-report/report.md and report.json (`uv run ibench quality report`), and the records in
+results/n51-s1/. Rule (the base prereg, amendment 4): a quantised precision is acceptable when its label accuracy is
+within 2 points of its model's fp16; the report reads it one-sided (no more than 2 points below fp16).
+- **Session s1** (kernel biplob819/inference-bench-n51-s1, tag v0.6.0 at a2f8104, 01:16:00Z to 01:59:46Z on
+  2026-12-12, session_hours **0.729**, $0, against 1.31 h expected and 6.40 h worst case). `kaggle kernels files`
+  listed only n51_s1_results.zip (orchestrator, L-16). `ibench quality land --session s1`: PASS, all 8 configurations
+  landed. Checked before calling it a pass, because it ran in about half the expected time: every configuration has
+  1,000 records with 1,000 distinct questions (fp16 two passes each), every step exited 0, schema errors 1 to 48 per
+  configuration, no failed request. The time was short because the answers were short: median 47 to 94 output tokens
+  per answer, against the 150 the estimate assumed.
+- **Label accuracy x 100, first pass, [95% CI], difference to fp16, verdict**:
+  - 0.5B: fp16 10.8 [8.9, 12.7] (reference; it answered "maybe" to 990 of 1,000); awq-int4 53.8 [50.7, 56.9], +43.0,
+    acceptable (it answered "yes" to 968); gptq-int4 10.2, -0.6, acceptable (48 schema errors); gptq-int8 10.9, +0.1,
+    acceptable.
+  - 1.5B: fp16 68.4 [65.5, 71.3] (reference); awq-int4 42.7, -25.7, **not acceptable**; gptq-int4 36.5, -31.9, **not
+    acceptable**; gptq-int8 68.3, -0.1, acceptable.
+  - Noise floor (two greedy passes of each fp16): 0.5B 0.0 (0 changed answers), 1.5B -0.1 (1 changed).
+- The 0.5B fp16 answers almost every question "maybe", so the 0.5B differences say more about which label a
+  checkpoint defaults to than about quantisation. Its AWQ is "acceptable" at +43.0 points because the rule is read
+  one-sided; whether that reading is the prereg's is a question for the verifier, flagged, not changed here.
+- s2 (the 7B configurations) has not run. `ibench quality budget --session s2`: landed 0.73 h + running worst 0.00 h
+  + s2 worst 7.11 h against 13.51 h (OD-11); check `kaggle quota` covers 7.61 h. That run named no running sessions;
+  N4.1's s5 and voice-rag's N3.1 are running on Kaggle, so `--running` must name them before s2 starts.
+
 ## The sessions (the owner's answers, D-21: OD-2 a, OD-4 a, OD-5 a, OD-9 a, OD-11 a)
 `uv run ibench quality budget` (estimates from N3.1's measured minutes and tokens/s on the same T4s;
 expected = measured fetch, engine start and the eval at 150 output tokens, x 1.5; worst case = every step at its full
@@ -86,3 +111,11 @@ budget and the report.
   so the amendment is unchanged. Early stops follow the amendment's wording: a run that stops early in any pass has no
   score, so a second fp16 pass that stops early drops the first pass's score too.
   (4) the session order: the orchestrator's reading of OD-11 (a), in the procedure above.
+- 2026-12-12: session s1 (from v0.6.0, COMPLETE 01:59Z; session_hours 0.729) landed with `ibench quality land
+  --session s1` (PASS; landed by the N4.1 builder on the orchestrator's request); compute-log row pasted from the tool;
+  `ibench quality report` written to results/n51-report/. With a session landed, IB-05's contract test ran instead of
+  skipping and failed twice, both in the test, not the code: it required every planned session as soon as one had
+  landed (it now requires the landed sessions to be the first of the plan's order, none skipped, and every session
+  once IB-05 is green), and it rebuilt the report while the module's `landed` fixture still had the 12-question
+  stand-in in place of PQA-L (it now pins the real loader). N4.1's s5 and voice-rag's N3.1 were running and are not
+  counted as landed.

@@ -24,6 +24,7 @@ import n51_session as ses
 import n51_support as sup
 
 Q = 12
+REAL_LOAD_CASES = quality.load_cases       # the `landed` fixture swaps in the stand-in set for this whole module
 
 
 @pytest.fixture(scope="module")
@@ -165,18 +166,27 @@ def test_a_partial_or_missing_configuration_and_its_quantised_rows_are_unjudged(
 
 # ---------------------------------------------------------------- the contract: the real sessions, once they land
 
-def test_the_sessions_are_committed_with_the_report_and_compute_log_rows():
+def test_the_sessions_are_committed_with_the_report_and_compute_log_rows(monkeypatch):
+    monkeypatch.setattr(quality, "load_cases", REAL_LOAD_CASES)    # the real PQA-L, whatever ran before
     sessions = sorted(p.name for p in ROOT.glob("results/n51-s*") if p.is_dir())
     if not sessions:
         pytest.skip("no N5.1 session has landed yet (results/n51-s*): the GPU runs wait for the tag v0.6.0 and the quota")
     plan = n51.load_plan()
     d = n51.decisions(plan, "owner")
-    assert sessions == [f"n51-{s}" for s in d["kaggle"]["order"]], "every planned session lands, pass or fail"
+    order = [f"n51-{s}" for s in d["kaggle"]["order"]]
+    # Sessions land in the plan's order, none skipped. While sessions are still to run (2026-12-12: s1 landed, s2
+    # not yet run) the landed ones are the first of the order; once IB-05 is green, every planned session must have
+    # landed, pass or fail.
+    row = next(ln for ln in (ROOT / "docs/graph/catalog.tsv").read_text().splitlines() if ln.startswith("IB-05\t"))
+    if row.split("\t")[2] == "green":
+        assert sessions == order, "every planned session lands, pass or fail"
+    else:
+        assert sessions == order[:len(sessions)], "sessions land in the plan's order, none skipped"
     rep = json.loads((ROOT / "results/n51-report/report.json").read_text())
     assert rep == json.loads(json.dumps(n51_report.build(ROOT, plan)))
     log = (ROOT / "docs/compute-log.md").read_text()
-    for s in d["kaggle"]["order"]:
-        assert f"N5.1 quality session {s}:" in log
+    for s in sessions:
+        assert sum(f"N5.1 quality session {s[4:]}:" in ln for ln in log.splitlines()) == 1, s
 
 
 

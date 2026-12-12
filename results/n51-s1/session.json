@@ -1,0 +1,214 @@
+{
+  "provider": "kaggle",
+  "eval_id": "n51",
+  "session_id": "s1",
+  "source": "owner",
+  "tag": "v0.6.0",
+  "commit": "a2f8104b85a59d3c3082c0f760071f1e988a8e55",
+  "vllm_spec": "vllm==0.34.0",
+  "evalkit_spec": "evalkit-harness[openai]==0.4.1",
+  "prereg_sha256": "541a6a31a4bf852debb63839cb54f77844731549e09a995b04c599dffbdf76e3",
+  "gpus": [
+    "Tesla T4, 580.178.04, 15360 MiB, 7.5",
+    "Tesla T4, 580.178.04, 15360 MiB, 7.5"
+  ],
+  "cuda_device_order": "PCI_BUS_ID",
+  "kernel_python": "3.13.16",
+  "vllm": "0.34.0",
+  "evalkit": "0.4.1",
+  "torch": "2.14.0+cu130",
+  "torch_cuda": "13.0",
+  "venv_python": "3.11.18",
+  "steps_min": {
+    "setup": 1.52,
+    "fetch:small-fp16-tp1": 0.13,
+    "run:small-fp16-tp1": 4.57,
+    "fetch:small-awq-int4-tp1": 0.11,
+    "run:small-awq-int4-tp1": 2.81,
+    "fetch:small-gptq-int4-tp1": 0.09,
+    "run:small-gptq-int4-tp1": 3.11,
+    "fetch:small-gptq-int8-tp1": 0.13,
+    "run:small-gptq-int8-tp1": 2.91,
+    "fetch:mid-fp16-tp1": 0.37,
+    "run:mid-fp16-tp1": 10.69,
+    "fetch:mid-awq-int4-tp1": 0.2,
+    "run:mid-awq-int4-tp1": 5.05,
+    "fetch:mid-gptq-int4-tp1": 0.16,
+    "run:mid-gptq-int4-tp1": 5.2,
+    "fetch:mid-gptq-int8-tp1": 0.25,
+    "run:mid-gptq-int8-tp1": 5.98,
+    "score": 0.37
+  },
+  "step_exit": {
+    "setup": 0,
+    "fetch:small-fp16-tp1": 0,
+    "run:small-fp16-tp1": 0,
+    "fetch:small-awq-int4-tp1": 0,
+    "run:small-awq-int4-tp1": 0,
+    "fetch:small-gptq-int4-tp1": 0,
+    "run:small-gptq-int4-tp1": 0,
+    "fetch:small-gptq-int8-tp1": 0,
+    "run:small-gptq-int8-tp1": 0,
+    "fetch:mid-fp16-tp1": 0,
+    "run:mid-fp16-tp1": 0,
+    "fetch:mid-awq-int4-tp1": 0,
+    "run:mid-awq-int4-tp1": 0,
+    "fetch:mid-gptq-int4-tp1": 0,
+    "run:mid-gptq-int4-tp1": 0,
+    "fetch:mid-gptq-int8-tp1": 0,
+    "run:mid-gptq-int8-tp1": 0,
+    "score": 0
+  },
+  "failed_step": null,
+  "error": null,
+  "error_tail": null,
+  "score_error": null,
+  "libcuda": {
+    "checked": [
+      "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+      "/usr/local/nvidia/lib64/libcuda.so.1",
+      "/usr/lib64/libcuda.so.1",
+      "/usr/local/nvidia/lib/libcuda.so.1"
+    ],
+    "env": {
+      "FLASHINFER_EXTRA_LDFLAGS": "-L/tmp/iblibcuda",
+      "LIBRARY_PATH": "/tmp/iblibcuda:/usr/local/cuda/lib64/stubs"
+    },
+    "found": "/usr/local/nvidia/lib64/libcuda.so.1",
+    "link": "/tmp/iblibcuda/libcuda.so",
+    "real_path": "/usr/local/nvidia/lib64/libcuda.so.580.178.04"
+  },
+  "configs": {
+    "small-fp16-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.13,
+        "run": 4.57
+      },
+      "exit": {
+        "fetch": 0,
+        "run": 0
+      }
+    },
+    "small-awq-int4-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.11,
+        "run": 2.81
+      },
+      "exit": {
+        "fetch": 0,
+        "run": 0
+      }
+    },
+    "small-gptq-int4-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.09,
+        "run": 3.11
+      },
+      "exit": {
+        "fetch": 0,
+        "run": 0
+      }
+    },
+    "small-gptq-int8-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.13,
+        "run": 2.91
+      },
+      "exit": {
+        "fetch": 0,
+        "run": 0
+      }
+    },
+    "mid-fp16-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.37,
+        "run": 10.69
+      },
+      "exit": {
+        "fetch": 0,
+        "run": 0
+      }
+    },
+    "mid-awq-int4-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.2,
+        "run": 5.05
+      },
+      "exit": {
+        "fetch": 0,
+        "run": 0
+      }
+    },
+    "mid-gptq-int4-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.16,
+        "run": 5.2
+      },
+      "exit": {
+        "fetch": 0,
+        "run": 0
+      }
+    },
+    "mid-gptq-int8-tp1": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "stop_reason": "completed",
+      "minutes": {
+        "fetch": 0.25,
+        "run": 5.98
+      },
+      "exit": {
+        "fetch": 0,
+        "run": 0
+      }
+    }
+  },
+  "started_at": "2026-12-12T01:16:00Z",
+  "session_hours": 0.729,
+  "diagnostics": {
+    "nvidia_smi": "Sat Dec 12 01:59:46 2026       \n+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 580.178.04             Driver Version: 580.178.04     CUDA Version: 13.0     |\n+-----------------------------------------+------------------------+----------------------+\n| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |\n| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |\n|                                         |                        |               MIG M. |\n|=========================================+========================+======================|\n|   0  Tesla T4                       Off |   00000000:00:04.0 Off |                    0 |\n| N/A   66C    P8             12W /   70W |       0MiB /  15360MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n|   1  Tesla T4                       Off |   00000000:00:05.0 Off |                    0 |\n| N/A   36C    P8             13W /   70W |       0MiB /  15360MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n\n+-----------------------------------------------------------------------------------------+\n| Processes:                                                                              |\n|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |\n|        ID   ID                                                               Usage      |\n|=========================================================================================|\n|  No running processes found                                                             |\n+-----------------------------------------------------------------------------------------+",
+    "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0",
+    "cuda_home": "/usr/local/cuda",
+    "ldconfig_libcuda": "libcudart.so.13 (libc6,x86-64) => /usr/local/cuda/targets/x86_64-linux/lib/libcudart.so.13\n\tlibcudart.so (libc6,x86-64) => /usr/local/cuda/targets/x86_64-linux/lib/libcudart.so",
+    "nvidia_smi_topo": "\u001b[4mGPU0\tGPU1\tCPU Affinity\tNUMA Affinity\tGPU NUMA ID\u001b[0m\nGPU0\t X \tPHB\t0-3\t0\t\tN/A\nGPU1\tPHB\t X \t0-3\t0\t\tN/A\n\nLegend:\n\n  X    = Self\n  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)\n  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node\n  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)\n  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)\n  PIX  = Connection traversing at most a single PCIe bridge\n  NV#  = Connection traversing a bonded set of # NVLinks",
+    "dev_shm": "Filesystem      Size  Used Avail Use% Mounted on\nshm              14G     0   14G   0% /dev/shm"
+  },
+  "finished_at": "2026-12-12T01:59:46Z"
+}

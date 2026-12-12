@@ -1,0 +1,31 @@
+{
+  "config_id": "small-fp16-tp1",
+  "engine_command": [
+    "/tmp/ibvenv/bin/python",
+    "-m",
+    "vllm.entrypoints.openai.api_server",
+    "--model",
+    "Qwen/Qwen2.5-0.5B-Instruct",
+    "--served-model-name",
+    "Qwen/Qwen2.5-0.5B-Instruct",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "49605",
+    "--tensor-parallel-size",
+    "1",
+    "--dtype",
+    "float16",
+    "--no-enable-prefix-caching",
+    "--generation-config",
+    "vllm",
+    "--revision",
+    "7ae557604adf67be50417f59c2c2f167def9a775",
+    "--max-model-len",
+    "4096",
+    "--gpu-memory-utilization",
+    "0.85"
+  ],
+  "engine_pgid": 232,
+  "engine_stopped": true
+}
