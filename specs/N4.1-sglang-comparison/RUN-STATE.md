@@ -74,6 +74,19 @@ tidy tables by tests/test_n41_report.py. Rule: 5% spread for tokens/s and TTFT a
   tokens/s at c64 with a 33.3 s median TTFT.
 - **Radix cache on against off, SGLang** (report "Levers"): tokens/s 1.4044, 2.2764, 3.3121, 4.6245 at c1 to c64;
   TTFT 0.1247 to 0.1404. vLLM in N3.1: 1.1341 to 2.8164.
+- **Session s5** (kernel biplob819/inference-bench-n41-s5, tag v0.5.0, 02:02:09Z to 02:59:53Z on 2026-12-12,
+  session_hours **0.962**, $0, against 2.31 h expected and 5.73 h worst case). `ibench land-sweep --plan n41 --session
+  s5`: PASS, 12 runs and 4 warm-up passes; fetch 1.52 min, bench 54.32 min (N3.1's vLLM block: 61.93 min in all).
+  Same warning as s4 (the checkout's prereg has amendment 4 appended since the run's commit).
+- **large-fp16-tp2-short**: c1 PASS (tokens/s 2.57%, TTFT 2.92%), c4 PASS (0.51%, 0.57%), **c16 FAIL** (0.73%,
+  TTFT 7.11%), c64 PASS (2.05%, 3.18%).
+- **SGLang against vLLM, same cell** (n41-s5 against n31-s3): tokens/s 1.1779, 1.0649, 0.9584, 1.0056 at c1, c4, c16,
+  c64 (18.284 against 15.523 at c1, 688.174 against 684.365 at c64); TTFT 0.9730, 0.7613, 1.1052, 1.1613. Verdicts
+  SGLang / vLLM: c1 PASS / FAIL, c4 PASS / PASS, c16 FAIL / PASS, c64 PASS / FAIL. On the 7B at fp16, TP 2, the two
+  engines are within about 18% of each other at every level.
+- **SGLang 7B AWQ over fp16 at TP 2** (report "Levers"; s2 against s5, different sessions): tokens/s 0.7198, 0.4847,
+  0.6158, 0.7645. vLLM's was 4.7627 at c1 to 1.3093 at c64 (N3.1): with SGLang's AWQ dequantize path on the T4, AWQ is
+  slower than fp16 here.
 - **The 2.0x engine factor is far off for AWQ**: SGLang's 7B AWQ blocks took 4.5x (TP 2) and more than 4.5x (TP 1,
   stopped) vLLM's minutes; mid-fp16-tp1-medium took 1.5x. D-19's "Reopen if" is met. Session s7 holds two more AWQ
   blocks (small- and mid-awq-int4-tp1-short), whose deadlines are sized at 2.0x too; resizing them is not done here
@@ -378,3 +391,7 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   regenerated. A test now checks every landed n41 session has exactly one compute-log row with its hours, blocks and
   partial label. `ibench sweep budget --plan n41 --session s5`: 6.66 h landed (s1-s4); s5 worst case 5.73 h; total
   12.39 h of 20.07 h, OK. Not counted as landed: N5.1's quality s1 and voice-rag's N3.1, running on Kaggle.
+- 2026-12-12: session s5 (from v0.5.0, COMPLETE 03:00Z; session_hours 0.962) landed with `ibench land-sweep --plan n41
+  --session s5`: PASS (the prereg warning as s4). Compute-log row pasted from the tool; report regenerated. `ibench
+  sweep budget --plan n41 --session s6`: 7.62 h landed (s1-s5); s6 worst case 5.68 h; total 13.30 h of 20.07 h, OK.
+  Not counted as landed: N5.1's quality s2 and voice-rag's N3.1, running on Kaggle.

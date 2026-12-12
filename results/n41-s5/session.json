@@ -1,0 +1,110 @@
+{
+  "provider": "kaggle",
+  "sweep_id": "n41",
+  "session_id": "s5",
+  "tag": "v0.5.0",
+  "commit": "14a43a98fc347e14fb816dae47f7d5be0daf3abe",
+  "sglang_spec": "sglang==1.0.0",
+  "libcuda": {
+    "checked": [
+      "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+      "/usr/local/nvidia/lib64/libcuda.so.1",
+      "/usr/lib64/libcuda.so.1",
+      "/usr/local/nvidia/lib/libcuda.so.1"
+    ],
+    "env": {
+      "FLASHINFER_EXTRA_LDFLAGS": "-L/tmp/iblibcuda",
+      "LIBRARY_PATH": "/tmp/iblibcuda:/usr/local/cuda/lib64/stubs"
+    },
+    "found": "/usr/local/nvidia/lib64/libcuda.so.1",
+    "link": "/tmp/iblibcuda/libcuda.so",
+    "real_path": "/usr/local/nvidia/lib64/libcuda.so.580.178.04"
+  },
+  "driver_cuda": 13.0,
+  "gpus": [
+    "Tesla T4, 580.178.04, 15360 MiB",
+    "Tesla T4, 580.178.04, 15360 MiB"
+  ],
+  "cuda_device_order": "PCI_BUS_ID",
+  "kernel_python": "3.13.16",
+  "sglang": "1.0.0",
+  "sglang_kernel": "0.4.11",
+  "flashinfer": "0.7.4",
+  "torch": "2.14.1+cu130",
+  "torch_cuda": "13.0",
+  "venv_python": "3.11.18",
+  "prereg_sha256": "83a6412c2007f3c7bcba7fd5fc415b2f6a0f2ea3d3444d55cdd3cbaec37d758a",
+  "steps_min": {
+    "setup": 1.76,
+    "fetch:large-fp16-tp2-short": 1.52,
+    "bench:large-fp16-tp2-short": 54.32,
+    "build:large-fp16-tp2-short": 0.03,
+    "spread:large-fp16-tp2-short": 0.02
+  },
+  "step_exit": {
+    "setup": 0,
+    "fetch:large-fp16-tp2-short": 0,
+    "bench:large-fp16-tp2-short": 0,
+    "build:large-fp16-tp2-short": 0,
+    "spread:large-fp16-tp2-short": 0
+  },
+  "failed_step": null,
+  "error": null,
+  "error_tail": null,
+  "blocks": {
+    "large-fp16-tp2-short": {
+      "failed_step": null,
+      "error": null,
+      "error_tail": null,
+      "skipped": null,
+      "engine_command": [
+        "/tmp/ibvenv/bin/python",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "Qwen/Qwen2.5-7B-Instruct",
+        "--served-model-name",
+        "Qwen/Qwen2.5-7B-Instruct",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "38309",
+        "--tp-size",
+        "2",
+        "--dtype",
+        "float16",
+        "--sampling-defaults",
+        "openai",
+        "--attention-backend",
+        "triton",
+        "--disable-radix-cache",
+        "--revision",
+        "a09a35458c702b33eeacc393d103063234e8bc28",
+        "--context-length",
+        "4096",
+        "--mem-fraction-static",
+        "0.85"
+      ],
+      "bench_stop_reason": "completed",
+      "minutes": {
+        "fetch": 1.52,
+        "bench": 54.32,
+        "build": 0.03,
+        "spread": 0.02
+      },
+      "exit": {
+        "fetch": 0,
+        "bench": 0,
+        "build": 0,
+        "spread": 0
+      }
+    }
+  },
+  "started_at": "2026-12-12T02:02:09Z",
+  "session_hours": 0.962,
+  "diagnostics": {
+    "nvidia_smi_topo": "\u001b[4mGPU0\tGPU1\tCPU Affinity\tNUMA Affinity\tGPU NUMA ID\u001b[0m\nGPU0\t X \tPHB\t0-3\t0\t\tN/A\nGPU1\tPHB\t X \t0-3\t0\t\tN/A\n\nLegend:\n\n  X    = Self\n  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)\n  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node\n  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)\n  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)\n  PIX  = Connection traversing at most a single PCIe bridge\n  NV#  = Connection traversing a bonded set of # NVLinks",
+    "dev_shm": "Filesystem      Size  Used Avail Use% Mounted on\nshm              14G   32K   14G   1% /dev/shm"
+  },
+  "finished_at": "2026-12-12T02:59:53Z"
+}

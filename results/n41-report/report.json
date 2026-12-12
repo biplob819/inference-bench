@@ -1326,104 +1326,116 @@
       "cell": "short",
       "concurrency": 1,
       "group": null,
-      "itl_ms_median": null,
-      "itl_ms_repeat_range": null,
-      "landed_in": null,
+      "itl_ms_median": 54.113,
+      "itl_ms_repeat_range": [
+        53.946,
+        55.467
+      ],
+      "landed_in": "n41-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct",
       "precision": "fp16",
       "prefix_cache": false,
-      "reason": "not landed",
+      "reason": null,
       "role": "large",
       "session": "s5",
-      "simulated": null,
+      "simulated": false,
       "spec_decode": "off",
-      "spread_tokens_per_s_pct": null,
-      "spread_ttft_pct": null,
-      "status": "MISSING",
-      "tokens_per_s_median": null,
+      "spread_tokens_per_s_pct": 2.571547,
+      "spread_ttft_pct": 2.91721,
+      "status": "PASS",
+      "tokens_per_s_median": 18.284,
       "tp": 2,
       "ttft_limit_pct": 5.0,
-      "ttft_ms_median": null,
-      "ttft_ms_p95": null,
-      "valid_repeats": 0
+      "ttft_ms_median": 85.564,
+      "ttft_ms_p95": 98.527,
+      "valid_repeats": 3
     },
     {
       "block": "large-fp16-tp2-short",
       "cell": "short",
       "concurrency": 4,
       "group": null,
-      "itl_ms_median": null,
-      "itl_ms_repeat_range": null,
-      "landed_in": null,
+      "itl_ms_median": 33.858,
+      "itl_ms_repeat_range": [
+        33.676,
+        33.862
+      ],
+      "landed_in": "n41-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct",
       "precision": "fp16",
       "prefix_cache": false,
-      "reason": "not landed",
+      "reason": null,
       "role": "large",
       "session": "s5",
-      "simulated": null,
+      "simulated": false,
       "spec_decode": "off",
-      "spread_tokens_per_s_pct": null,
-      "spread_ttft_pct": null,
-      "status": "MISSING",
-      "tokens_per_s_median": null,
+      "spread_tokens_per_s_pct": 0.513225,
+      "spread_ttft_pct": 0.566749,
+      "status": "PASS",
+      "tokens_per_s_median": 112.865,
       "tp": 2,
       "ttft_limit_pct": 5.0,
-      "ttft_ms_median": null,
-      "ttft_ms_p95": null,
-      "valid_repeats": 0
+      "ttft_ms_median": 240.92,
+      "ttft_ms_p95": 244.476,
+      "valid_repeats": 3
     },
     {
       "block": "large-fp16-tp2-short",
       "cell": "short",
       "concurrency": 16,
       "group": null,
-      "itl_ms_median": null,
-      "itl_ms_repeat_range": null,
-      "landed_in": null,
+      "itl_ms_median": 43.587,
+      "itl_ms_repeat_range": [
+        43.373,
+        43.619
+      ],
+      "landed_in": "n41-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct",
       "precision": "fp16",
       "prefix_cache": false,
-      "reason": "not landed",
+      "reason": "spread tokens/s 0.727228% (limit 5.0%), TTFT 7.11041% (limit 5.0%)",
       "role": "large",
       "session": "s5",
-      "simulated": null,
+      "simulated": false,
       "spec_decode": "off",
-      "spread_tokens_per_s_pct": null,
-      "spread_ttft_pct": null,
-      "status": "MISSING",
-      "tokens_per_s_median": null,
+      "spread_tokens_per_s_pct": 0.727228,
+      "spread_ttft_pct": 7.11041,
+      "status": "FAIL",
+      "tokens_per_s_median": 313.39,
       "tp": 2,
       "ttft_limit_pct": 5.0,
-      "ttft_ms_median": null,
-      "ttft_ms_p95": null,
-      "valid_repeats": 0
+      "ttft_ms_median": 995.785,
+      "ttft_ms_p95": 1094.655,
+      "valid_repeats": 3
     },
     {
       "block": "large-fp16-tp2-short",
       "cell": "short",
       "concurrency": 64,
       "group": null,
-      "itl_ms_median": null,
-      "itl_ms_repeat_range": null,
-      "landed_in": null,
+      "itl_ms_median": 73.185,
+      "itl_ms_repeat_range": [
+        71.044,
+        73.427
+      ],
+      "landed_in": "n41-s5",
       "model": "Qwen/Qwen2.5-7B-Instruct",
       "precision": "fp16",
       "prefix_cache": false,
-      "reason": "not landed",
+      "reason": null,
       "role": "large",
       "session": "s5",
-      "simulated": null,
+      "simulated": false,
       "spec_decode": "off",
-      "spread_tokens_per_s_pct": null,
-      "spread_ttft_pct": null,
-      "status": "MISSING",
-      "tokens_per_s_median": null,
+      "spread_tokens_per_s_pct": 2.045493,
+      "spread_ttft_pct": 3.177486,
+      "status": "PASS",
+      "tokens_per_s_median": 688.174,
       "tp": 2,
       "ttft_limit_pct": 5.0,
-      "ttft_ms_median": null,
-      "ttft_ms_p95": null,
-      "valid_repeats": 0
+      "ttft_ms_median": 2588.302,
+      "ttft_ms_p95": 4246.995,
+      "valid_repeats": 3
     },
     {
       "block": "large-awq-int4-tp1-short",
@@ -2053,21 +2065,21 @@
     },
     {
       "baseline": "large-fp16-tp2-short",
-      "both_pass": false,
+      "both_pass": true,
       "concurrency": 1,
       "group": null,
       "ideal_tokens_per_s_ratio": null,
       "lever": "precision",
-      "note": null,
+      "note": "baseline decode ITL at c1 (53.946-55.467 ms) is above its own at c4 (33.676-33.862 ms), with no other block of the same model, precision and TP to compare; a slow baseline cell raises the tokens/s ratios over it",
       "same_session": false,
       "scaling_efficiency": null,
-      "tokens_per_s_ratio": null,
-      "ttft_ratio": null,
+      "tokens_per_s_ratio": 0.7198,
+      "ttft_ratio": 1.3017,
       "variant": "large-awq-int4-tp2-short"
     },
     {
       "baseline": "large-fp16-tp2-short",
-      "both_pass": false,
+      "both_pass": true,
       "concurrency": 4,
       "group": null,
       "ideal_tokens_per_s_ratio": null,
@@ -2075,8 +2087,8 @@
       "note": null,
       "same_session": false,
       "scaling_efficiency": null,
-      "tokens_per_s_ratio": null,
-      "ttft_ratio": null,
+      "tokens_per_s_ratio": 0.4847,
+      "ttft_ratio": 1.2578,
       "variant": "large-awq-int4-tp2-short"
     },
     {
@@ -2089,13 +2101,13 @@
       "note": null,
       "same_session": false,
       "scaling_efficiency": null,
-      "tokens_per_s_ratio": null,
-      "ttft_ratio": null,
+      "tokens_per_s_ratio": 0.6158,
+      "ttft_ratio": 1.0576,
       "variant": "large-awq-int4-tp2-short"
     },
     {
       "baseline": "large-fp16-tp2-short",
-      "both_pass": false,
+      "both_pass": true,
       "concurrency": 64,
       "group": null,
       "ideal_tokens_per_s_ratio": null,
@@ -2103,8 +2115,8 @@
       "note": null,
       "same_session": false,
       "scaling_efficiency": null,
-      "tokens_per_s_ratio": null,
-      "ttft_ratio": null,
+      "tokens_per_s_ratio": 0.7645,
+      "ttft_ratio": 1.0226,
       "variant": "large-awq-int4-tp2-short"
     },
     {
@@ -2333,10 +2345,10 @@
     }
   ],
   "counts": {
-    "FAIL": 5,
-    "MISSING": 28,
+    "FAIL": 6,
+    "MISSING": 24,
     "PARTIAL": 4,
-    "PASS": 23,
+    "PASS": 26,
     "UNJUDGED": 0
   },
   "decode_itl_checks": [
@@ -2383,6 +2395,21 @@
         "mid-fp16-tp1-shared-system-prompt",
         "mid-fp16-tp1-shared-system-prompt-pc"
       ]
+    },
+    {
+      "block": "large-fp16-tp2-short",
+      "concurrency": 1,
+      "itl_ms_repeat_range": [
+        53.946,
+        55.467
+      ],
+      "next_concurrency": 4,
+      "next_itl_ms_repeat_range": [
+        33.676,
+        33.862
+      ],
+      "peer_itl_ms_range": null,
+      "peers": []
     },
     {
       "block": "large-awq-int4-tp1-short",
@@ -2825,6 +2852,74 @@
       "vllm_ttft_ms": 1623.506
     },
     {
+      "block": "large-fp16-tp2-short",
+      "cell": "short",
+      "concurrency": 1,
+      "note": null,
+      "same_session": false,
+      "sglang_session": "n41-s5",
+      "sglang_status": "PASS",
+      "sglang_tokens_per_s": 18.284,
+      "sglang_ttft_ms": 85.564,
+      "tokens_per_s_ratio": 1.1779,
+      "ttft_ratio": 0.973,
+      "vllm_session": "n31-s3",
+      "vllm_status": "FAIL",
+      "vllm_tokens_per_s": 15.523,
+      "vllm_ttft_ms": 87.937
+    },
+    {
+      "block": "large-fp16-tp2-short",
+      "cell": "short",
+      "concurrency": 4,
+      "note": null,
+      "same_session": false,
+      "sglang_session": "n41-s5",
+      "sglang_status": "PASS",
+      "sglang_tokens_per_s": 112.865,
+      "sglang_ttft_ms": 240.92,
+      "tokens_per_s_ratio": 1.0649,
+      "ttft_ratio": 0.7613,
+      "vllm_session": "n31-s3",
+      "vllm_status": "PASS",
+      "vllm_tokens_per_s": 105.984,
+      "vllm_ttft_ms": 316.44
+    },
+    {
+      "block": "large-fp16-tp2-short",
+      "cell": "short",
+      "concurrency": 16,
+      "note": null,
+      "same_session": false,
+      "sglang_session": "n41-s5",
+      "sglang_status": "FAIL",
+      "sglang_tokens_per_s": 313.39,
+      "sglang_ttft_ms": 995.785,
+      "tokens_per_s_ratio": 0.9584,
+      "ttft_ratio": 1.1052,
+      "vllm_session": "n31-s3",
+      "vllm_status": "PASS",
+      "vllm_tokens_per_s": 326.991,
+      "vllm_ttft_ms": 900.967
+    },
+    {
+      "block": "large-fp16-tp2-short",
+      "cell": "short",
+      "concurrency": 64,
+      "note": null,
+      "same_session": false,
+      "sglang_session": "n41-s5",
+      "sglang_status": "PASS",
+      "sglang_tokens_per_s": 688.174,
+      "sglang_ttft_ms": 2588.302,
+      "tokens_per_s_ratio": 1.0056,
+      "ttft_ratio": 1.1613,
+      "vllm_session": "n31-s3",
+      "vllm_status": "FAIL",
+      "vllm_tokens_per_s": 684.365,
+      "vllm_ttft_ms": 2228.835
+    },
+    {
       "block": "large-awq-int4-tp1-short",
       "cell": "short",
       "concurrency": 1,
@@ -2966,7 +3061,8 @@
       "mid-fp16-tp1-medium",
       "mid-fp16-tp1-shared-system-prompt-pc",
       "mid-fp16-tp1-short",
-      "mid-fp16-tp1-short-sd-draft"
+      "mid-fp16-tp1-short-sd-draft",
+      "large-fp16-tp2-short"
     ],
     "by_cell": {
       "medium": {
@@ -2978,32 +3074,32 @@
         "judged": 8
       },
       "short": {
-        "FAIL": 2,
-        "judged": 16
+        "FAIL": 3,
+        "judged": 20
       }
     },
     "by_concurrency": {
       "1": {
         "FAIL": 0,
-        "judged": 7
+        "judged": 8
       },
       "16": {
-        "FAIL": 2,
-        "judged": 7
+        "FAIL": 3,
+        "judged": 8
       },
       "4": {
         "FAIL": 0,
-        "judged": 7
+        "judged": 8
       },
       "64": {
         "FAIL": 3,
-        "judged": 7
+        "judged": 8
       }
     },
     "by_metric": {
       "both": 1,
       "tokens_per_s_only": 0,
-      "ttft_only": 4,
+      "ttft_only": 5,
       "undefined": 0
     },
     "by_session": {
@@ -3022,9 +3118,13 @@
       "s4": {
         "FAIL": 2,
         "judged": 8
+      },
+      "s5": {
+        "FAIL": 1,
+        "judged": 4
       }
     },
-    "fail_cells": 5,
+    "fail_cells": 6,
     "max_tokens_per_s_spread_pct_in_ttft_only_fails": 3.382831,
     "ttft_spread_pct_range_in_ttft_only_fails": [
       5.151906,
