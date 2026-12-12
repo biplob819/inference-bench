@@ -61,6 +61,19 @@ tidy tables by tests/test_n41_report.py. Rule: 5% spread for tokens/s and TTFT a
 - **Speculative against its own off block, SGLang** (report "Levers"): NGRAM tokens/s 4.9712 at c1, 0.2690 at c64;
   STANDALONE 1.6441 at c1, 0.1801 at c64. For comparison, vLLM in N3.1: ngram 4.6215 and 0.9244, draft model 2.3687
   and 0.7773. SGLang's NGRAM block plateaus at 290-327 tokens/s from c4 on.
+- **Session s4** (kernel biplob819/inference-bench-n41-s4, tag v0.5.0, 00:04:41Z to 01:13:59Z on 2026-12-12,
+  session_hours **1.155**, $0, against 1.86 h expected and 4.67 h worst case). `ibench land-sweep --plan n41 --session
+  s4`: PASS, 24 runs and 8 warm-up passes; bench minutes 44.63 (radix cache off) and 22.03 (on). One warning: the
+  checkout's docs/prereg.md differs from the one at the run's commit 14a43a9 (N5.1's amendment 4 was appended
+  after it); the prereg at the run's commit is the plan's pin, which landing checks.
+- **mid-fp16-tp1-shared-system-prompt** (radix off): PASS at every level (worst tokens/s 0.78%, TTFT 1.42%).
+  **-pc** (radix on): c1 and c4 PASS, **c16 FAIL** (tokens/s 21.68%, TTFT 31.21%), **c64 FAIL** (tokens/s 0.49%,
+  TTFT 5.15%).
+- **SGLang against vLLM, same cell** (n41-s4 against n31-s2), tokens/s at c1 and c64: radix off 0.8228 and 0.4413,
+  TTFT 2.6837 and 2.7557; radix on 1.0189 and 0.7246, TTFT 1.8014 and 2.3836. SGLang's radix-off block reaches 110.297
+  tokens/s at c64 with a 33.3 s median TTFT.
+- **Radix cache on against off, SGLang** (report "Levers"): tokens/s 1.4044, 2.2764, 3.3121, 4.6245 at c1 to c64;
+  TTFT 0.1247 to 0.1404. vLLM in N3.1: 1.1341 to 2.8164.
 - **The 2.0x engine factor is far off for AWQ**: SGLang's 7B AWQ blocks took 4.5x (TP 2) and more than 4.5x (TP 1,
   stopped) vLLM's minutes; mid-fp16-tp1-medium took 1.5x. D-19's "Reopen if" is met. Session s7 holds two more AWQ
   blocks (small- and mid-awq-int4-tp1-short), whose deadlines are sized at 2.0x too; resizing them is not done here
@@ -360,3 +373,8 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   --plan n41`). The review's s8 intro wording ("x 2 engine factor" where s8 is sized at 5.0x) is not changed: s8
   runs from v0.5.1, and changing the renderer would make HEAD's s8 differ from its pinned tagged copy and fail
   `ibench sweep notebooks --plan n41 --check`; noted here instead.
+- 2026-12-12: session s4 (from v0.5.0, COMPLETE 01:15Z; session_hours 1.155) landed with `ibench land-sweep --plan n41
+  --session s4`: PASS (one warning, the prereg appended to since, above). Compute-log row pasted from the tool; report
+  regenerated. A test now checks every landed n41 session has exactly one compute-log row with its hours, blocks and
+  partial label. `ibench sweep budget --plan n41 --session s5`: 6.66 h landed (s1-s4); s5 worst case 5.73 h; total
+  12.39 h of 20.07 h, OK. Not counted as landed: N5.1's quality s1 and voice-rag's N3.1, running on Kaggle.

@@ -160,3 +160,19 @@ def test_a_partial_block_without_tables_is_reported_partial_from_its_raw_runs_no
     assert all(r["spread_tokens_per_s_pct"] is None and r["tokens_per_s_median"] for r in rows)
     comp = [c for c in REPORT["engine_comparison"] if c["block"] == block]
     assert len(comp) == 4 and all(c["sglang_status"] == "PARTIAL" for c in comp)
+
+
+def test_every_landed_n41_session_has_its_compute_log_row_with_its_hours_and_blocks():
+    """Each session `ibench land-sweep --plan n41` landed is logged once, with the session record's hours and every
+    one of its blocks, and its row says partial exactly when the session landed partial."""
+    log = (ROOT / "docs" / "compute-log.md").read_text().splitlines()
+    sessions = sorted(RESULTS.glob("n41-s*/session.json"))
+    assert len(sessions) >= 4
+    for path in sessions:
+        s = json.loads(path.read_text())
+        rows = [ln for ln in log if f"N4.1 sweep session {s['session_id']}:" in ln]
+        assert len(rows) == 1, s["session_id"]
+        cols = rows[0].split(" | ")
+        assert cols[3] == f"{s['session_hours']:g}" and cols[4] == "0", s["session_id"]
+        assert all(b in rows[0] for b in s["blocks"]), s["session_id"]
+        assert ("PARTIAL." in rows[0]) == (path.parent / "partial.json").is_file(), s["session_id"]
