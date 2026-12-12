@@ -154,7 +154,7 @@ budget and the report.
   model's fp16 score minus 2 points ... on the point estimate"), so the +43.0 "acceptable" row agrees with it. (2) The
   report builder notes, once and next to the table, any fp16 reference whose first pass gives one label to 90% or more
   of the questions (small-fp16-tp1: "maybe" to 990 of 1000), from the records; no verdict changes (a test pins all
-  twelve). (3) The CI download risk: see "Known open item" below (a committed copy was drafted and dropped before
+  twelve). (3) The CI download risk: see "Known open item" above (a committed copy was drafted and dropped before
   any push). Also: the contract test now compares each session's logged hours with its session.json. The report rebuilt
   with `ibench quality report`.
 - 2026-12-12: the review of that first draft was NOT READY on its committed PQA-L copy (no MIT notice beside it; it broke

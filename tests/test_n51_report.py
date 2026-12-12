@@ -272,7 +272,8 @@ def test_a_second_fp16_pass_that_stopped_early_drops_the_first_pass_score(landed
 
 
 # ---------------------------------------------------------------- review of 6bded92: the header states amendment 4's
-# rule, a reference that gives one label to most questions is noted in the report, CI keeps PQA-L cached.
+# rule, a reference that gives one label to most questions is noted in the report, and PQA-L stays out of the repo (the
+# contract test loads it through EvalKit's cache).
 
 def _rep(rule="point", **extra):
     base = {"eval_set": "pubmedqa/pqa_l", "evalkit_version": "0.4.1", "questions": 1000, "rule": rule,
@@ -326,8 +327,7 @@ def test_a_reference_that_gives_one_label_to_most_questions_is_noted_once_withou
         [(r["config"], r["verdict"], r["verdict_reason"]) for r in plain["configs"]]
 
 
-def test_the_published_report_notes_the_05b_reference_and_keeps_every_verdict(monkeypatch):
-    _real_pqa_l(monkeypatch)
+def test_the_published_report_notes_the_05b_reference_and_keeps_every_verdict():
     rep = json.loads((ROOT / "results/n51-report/report.json").read_text())
     assert [(n["config"], n["label"], n["count"], n["of"]) for n in rep["notes"]] == [("small-fp16-tp1", "maybe", 990,
                                                                                        1000)]
