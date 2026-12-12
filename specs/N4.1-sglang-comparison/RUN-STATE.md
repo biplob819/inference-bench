@@ -87,6 +87,15 @@ tidy tables by tests/test_n41_report.py. Rule: 5% spread for tokens/s and TTFT a
 - **SGLang 7B AWQ over fp16 at TP 2** (report "Levers"; s2 against s5, different sessions): tokens/s 0.7198, 0.4847,
   0.6158, 0.7645. vLLM's was 4.7627 at c1 to 1.3093 at c64 (N3.1): with SGLang's AWQ dequantize path on the T4, AWQ is
   slower than fp16 here.
+- **Session s7** (kernel biplob819/inference-bench-n41-s7, tag v0.5.1, 04:19:52Z to 05:50:09Z on 2026-12-12,
+  session_hours **1.505**, $0, against 1.89 h expected and 4.88 h worst case). `ibench land-sweep --plan n41 --session
+  s7`: PASS against s7's own tag, 36 runs and 12 warm-up passes; bench minutes 10.93 (short), 19.12 (medium), 58.55
+  (long). The same prereg warning as s4 (the checkout's prereg has amendment 4 appended since the run's commit).
+- **small-fp16-tp1-short**: c1, c4, c16 PASS, **c64 FAIL** (tokens/s 7.70%). **-medium**: c1, c4, c64 PASS, **c16
+  FAIL** (TTFT 5.37%). **-long**: PASS at every level.
+- **SGLang against vLLM, same cell** (n41-s7 against n31-s1), tokens/s at c1, c4, c16, c64: short 0.9780, 0.9687,
+  0.3081, 0.4542; medium 0.9450, 0.8381, 0.3489, 0.4984; long 0.6020, 0.4035, 0.2938, 0.2928. SGLang's short block
+  runs 542.3 tokens/s at c16, below its 617.6 at c4.
 - **The 2.0x engine factor is far off for AWQ**: SGLang's 7B AWQ blocks took 4.5x (TP 2) and more than 4.5x (TP 1,
   stopped) vLLM's minutes; mid-fp16-tp1-medium took 1.5x. D-19's "Reopen if" is met. Session s7 holds two more AWQ
   blocks (small- and mid-awq-int4-tp1-short), whose deadlines are sized at 2.0x too; resizing them is not done here
@@ -395,3 +404,7 @@ only that zip (L-16). Kernel biplob819/inference-bench-n41-start-check version 1
   --session s5`: PASS (the prereg warning as s4). Compute-log row pasted from the tool; report regenerated. `ibench
   sweep budget --plan n41 --session s6`: 7.62 h landed (s1-s5); s6 worst case 5.68 h; total 13.30 h of 20.07 h, OK.
   Not counted as landed: N5.1's quality s2 and voice-rag's N3.1, running on Kaggle.
+- 2026-12-12: session s7 (from v0.5.1, pushed 04:21Z, COMPLETE about 05:50Z; session_hours 1.505) landed with `ibench
+  land-sweep --plan n41 --session s7`: PASS. Compute-log row pasted from the tool; report regenerated. `ibench sweep
+  budget --plan n41 --session s8 --running s6`: 9.12 h landed (s1-s5, s7); running s6 worst case 5.68 h; s8 worst case
+  4.22 h; total 19.02 h of 20.07 h, OK. s6 is queued on Kaggle and not counted as landed.
