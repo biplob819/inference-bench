@@ -1,6 +1,6 @@
 # N5.1 quality next to speed (pubmedqa/pqa_l, EvalKit 0.4.1)
 
-Score: label accuracy x 100 on 1000 questions, EvalKit's bootstrap 95% interval. Rule (point): a quantised precision is acceptable when it is within 2 points of its model's fp16 (the base prereg); int8 labelled the same way. Speed: N3.1, vLLM 0.34.0 on a T4, short cell, median tokens/s of 3 repeats (results/n31-report/report.json). A configuration with any failed request, in any pass (the second fp16 pass included), or that stopped early in any pass, is unjudged, and so are its model's quantised rows when it is the fp16 (amendment 4); failed requests are counted over every pass. PubMedQA is public and may be in the models' training data; a precision difference is within one model.
+Score: label accuracy x 100 on 1000 questions, EvalKit's bootstrap 95% interval. Rule: a quantised precision is acceptable when its score is at least its model's fp16 score minus 2 points (amendment 4, on the point estimate; the paired 95% interval is published beside it); int8 labelled the same way. Speed: N3.1, vLLM 0.34.0 on a T4, short cell, median tokens/s of 3 repeats (results/n31-report/report.json). A configuration with any failed request, in any pass (the second fp16 pass included), or that stopped early in any pass, is unjudged, and so are its model's quantised rows when it is the fp16 (amendment 4); failed requests are counted over every pass. PubMedQA is public and may be in the models' training data; a precision difference is within one model.
 
 Counts: reference 2, acceptable 4, not acceptable 2, not labelled 0, unjudged 0, not landed 4
 
@@ -18,6 +18,8 @@ Counts: reference 2, acceptable 4, not acceptable 2, not labelled 0, unjudged 0,
 | large-awq-int4-tp1 | awq-int4 | 1 | not landed |  |  |  |  |  |  |  | not landed | 41.7 | 584.7 | 0.854 | 100.3 |
 | large-gptq-int4-tp1 | gptq-int4 | 1 | not landed |  |  |  |  |  |  |  | not landed | 38.5 | 533.1 | 0.779 | 110.0 |
 | large-gptq-int8-tp1 | gptq-int8 | 1 | not landed |  |  |  |  |  |  |  | not landed | 26.1 | 462.8 | 0.676 | 133.0 |
+
+Note: small-fp16-tp1, the fp16 reference for Qwen/Qwen2.5-0.5B-Instruct, answers "maybe" to 990 of 1000 questions. The differences of that model's quantised rows mostly show which label each checkpoint answers by default, so they say little about quantisation itself.
 
 ## Noise floor (two greedy passes of each fp16)
 

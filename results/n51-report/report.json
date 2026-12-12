@@ -56,6 +56,11 @@
       },
       "state": "landed",
       "stopped": null,
+      "top_label": {
+        "count": 990,
+        "label": "maybe",
+        "of": 1000
+      },
       "tp": 1,
       "verdict": "reference",
       "verdict_reason": null
@@ -114,6 +119,7 @@
       },
       "state": "landed",
       "stopped": null,
+      "top_label": null,
       "tp": 1,
       "verdict": "acceptable",
       "verdict_reason": "point: 43.00 points against fp16, limit -2"
@@ -172,6 +178,7 @@
       },
       "state": "landed",
       "stopped": null,
+      "top_label": null,
       "tp": 1,
       "verdict": "acceptable",
       "verdict_reason": "point: -0.60 points against fp16, limit -2"
@@ -230,6 +237,7 @@
       },
       "state": "landed",
       "stopped": null,
+      "top_label": null,
       "tp": 1,
       "verdict": "acceptable",
       "verdict_reason": "point: 0.10 points against fp16, limit -2"
@@ -290,6 +298,11 @@
       },
       "state": "landed",
       "stopped": null,
+      "top_label": {
+        "count": 534,
+        "label": "yes",
+        "of": 1000
+      },
       "tp": 1,
       "verdict": "reference",
       "verdict_reason": null
@@ -348,6 +361,7 @@
       },
       "state": "landed",
       "stopped": null,
+      "top_label": null,
       "tp": 1,
       "verdict": "not acceptable",
       "verdict_reason": "point: -25.70 points against fp16, limit -2"
@@ -406,6 +420,7 @@
       },
       "state": "landed",
       "stopped": null,
+      "top_label": null,
       "tp": 1,
       "verdict": "not acceptable",
       "verdict_reason": "point: -31.90 points against fp16, limit -2"
@@ -464,6 +479,7 @@
       },
       "state": "landed",
       "stopped": null,
+      "top_label": null,
       "tp": 1,
       "verdict": "acceptable",
       "verdict_reason": "point: -0.10 points against fp16, limit -2"
@@ -497,6 +513,7 @@
         "c64": 1.0
       },
       "state": "not landed",
+      "top_label": null,
       "tp": 2,
       "verdict": "not landed",
       "verdict_reason": null
@@ -530,6 +547,7 @@
         "c64": 0.8544
       },
       "state": "not landed",
+      "top_label": null,
       "tp": 1,
       "verdict": "not landed",
       "verdict_reason": null
@@ -563,6 +581,7 @@
         "c64": 0.7789
       },
       "state": "not landed",
+      "top_label": null,
       "tp": 1,
       "verdict": "not landed",
       "verdict_reason": null
@@ -596,6 +615,7 @@
         "c64": 0.6763
       },
       "state": "not landed",
+      "top_label": null,
       "tp": 1,
       "verdict": "not landed",
       "verdict_reason": null
@@ -614,6 +634,15 @@
   "evalkit_version": "0.4.1",
   "label_int8": true,
   "metric": "label_accuracy",
+  "notes": [
+    {
+      "config": "small-fp16-tp1",
+      "count": 990,
+      "label": "maybe",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "of": 1000
+    }
+  ],
   "questions": 1000,
   "rule": "point",
   "threshold_points": 2.0

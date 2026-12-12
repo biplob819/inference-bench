@@ -27,6 +27,15 @@ Q = 12
 REAL_LOAD_CASES = quality.load_cases       # the `landed` fixture swaps in the stand-in set for this whole module
 
 
+def _real_pqa_l(monkeypatch):
+    """The real PQA-L through EvalKit's own loader and cache (~/.cache/evalkit, or EVALKIT_CACHE): it downloads on a
+    miss and verifies EvalKit's pinned sha256 on every load. The data is never committed (DATA_CARD.md, criteria.md),
+    so without it these tests fail, loudly, never skip: a download error raises, and the set must be the 1,000."""
+    cases = REAL_LOAD_CASES()
+    assert len(cases) == 1000, f"PQA-L through EvalKit's cache has {len(cases)} questions, want 1000"
+    monkeypatch.setattr(quality, "load_cases", lambda path=None: cases)
+
+
 @pytest.fixture(scope="module")
 def landed(tmp_path_factory):
     from evalkit.datasets.pubmedqa import parse_pqa_l
@@ -167,7 +176,7 @@ def test_a_partial_or_missing_configuration_and_its_quantised_rows_are_unjudged(
 # ---------------------------------------------------------------- the contract: the real sessions, once they land
 
 def test_the_sessions_are_committed_with_the_report_and_compute_log_rows(monkeypatch):
-    monkeypatch.setattr(quality, "load_cases", REAL_LOAD_CASES)    # the real PQA-L, whatever ran before
+    _real_pqa_l(monkeypatch)                                       # the real PQA-L, whatever ran before
     sessions = sorted(p.name for p in ROOT.glob("results/n51-s*") if p.is_dir())
     if not sessions:
         pytest.skip("no N5.1 session has landed yet (results/n51-s*): the GPU runs wait for the tag v0.6.0 and the quota")
@@ -186,7 +195,11 @@ def test_the_sessions_are_committed_with_the_report_and_compute_log_rows(monkeyp
     assert rep == json.loads(json.dumps(n51_report.build(ROOT, plan)))
     log = (ROOT / "docs/compute-log.md").read_text()
     for s in sessions:
-        assert sum(f"N5.1 quality session {s[4:]}:" in ln for ln in log.splitlines()) == 1, s
+        rows = [ln for ln in log.splitlines() if f"N5.1 quality session {s[4:]}:" in ln]
+        assert len(rows) == 1, s
+        hours = json.loads((ROOT / "results" / s / "session.json").read_text())["session_hours"]
+        # n51_land writes the hours as str(float) ("2.0"), so compare the numbers, not the text
+        assert float(rows[0].split(" | ")[3]) == pytest.approx(float(hours)) and rows[0].split(" | ")[4] == "0", s
 
 
 
@@ -255,3 +268,87 @@ def test_a_second_fp16_pass_that_stopped_early_drops_the_first_pass_score(landed
     assert rep["small-fp16-tp1"]["score"] is None and rep["small-fp16-tp1"]["verdict"] == "unjudged"
     assert "stopped early" in rep["small-fp16-tp1"]["verdict_reason"]
     assert rep["small-awq-int4-tp1"]["verdict"] == "unjudged"
+
+
+
+# ---------------------------------------------------------------- review of 6bded92: the header states amendment 4's
+# rule, a reference that gives one label to most questions is noted in the report, CI keeps PQA-L cached.
+
+def _rep(rule="point", **extra):
+    base = {"eval_set": "pubmedqa/pqa_l", "evalkit_version": "0.4.1", "questions": 1000, "rule": rule,
+            "threshold_points": 2.0, "label_int8": True, "counts": {"reference": 0}, "configs": [], "notes": []}
+    return {**base, **extra}
+
+
+def test_the_header_states_amendment_4s_one_sided_rule():
+    md = n51_report.markdown(_rep())
+    head = md.splitlines()[2]
+    assert ("acceptable when its score is at least its model's fp16 score minus 2 points (amendment 4, on the point "
+            "estimate; the paired 95% interval is published beside it)") in head
+    assert "within 2 points" not in head and "the base prereg" not in head
+    head = n51_report.markdown(_rep(rule="interval")).splitlines()[2]
+    assert ("acceptable when the lower end of the paired 95% interval of its difference to fp16 is at least minus 2 "
+            "points (amendment 4)") in head
+
+
+def test_a_reference_that_gives_one_label_to_most_questions_is_noted_once_without_changing_a_verdict(landed,
+                                                                                                    tmp_path,
+                                                                                                    monkeypatch):
+    repo, plan, _, _ = landed
+    assert n51_report.build(repo, plan)["notes"] == []                 # the stand-in answers spread over the labels
+    work = tmp_path / "repo"
+    shutil.copytree(repo, work)
+    path = work / "results/n51-s1/small-fp16-tp1/records-p0.jsonl"
+    rows = [json.loads(x) for x in path.read_text().splitlines()]
+    n = len(rows)
+    keep = n - max(1, n // 10)                                         # all but a tenth answer "maybe"
+    for r in rows[:keep]:
+        reply = json.loads(r["raw_text"]) if r.get("raw_text") else {"answer": "x", "citations": r.get("citations")}
+        r.update(label="maybe", raw_text=json.dumps({**reply, "label": "maybe"}))
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    rep = n51_report.build(work, plan)
+    ref = next(r for r in rep["configs"] if r["config"] == "small-fp16-tp1")
+    top = ref["top_label"]
+    assert (top["label"], top["of"]) == ("maybe", n) and top["count"] >= keep
+    assert rep["notes"] == [{"config": "small-fp16-tp1", "model": ref["model"], "label": "maybe",
+                             "count": top["count"], "of": n}]
+    md = n51_report.markdown(rep)
+    note = (f"Note: small-fp16-tp1, the fp16 reference for {ref['model']}, answers \"maybe\" to {top['count']} of {n} "
+            "questions. The differences of that model's quantised rows mostly show which label each checkpoint "
+            "answers by default, so they say little about quantisation itself.")
+    assert md.count(note) == 1
+    assert md.index("| mid-fp16-tp1 |") < md.index(note) < md.index("## Noise floor")
+    # The same records with the note switched off give the same verdicts and reasons: the note is a disclosure only.
+    monkeypatch.setattr(n51_report, "ONE_LABEL_SHARE", 2.0)
+    plain = n51_report.build(work, plan)
+    assert plain["notes"] == []
+    assert [(r["config"], r["verdict"], r["verdict_reason"]) for r in rep["configs"]] == \
+        [(r["config"], r["verdict"], r["verdict_reason"]) for r in plain["configs"]]
+
+
+def test_the_published_report_notes_the_05b_reference_and_keeps_every_verdict(monkeypatch):
+    _real_pqa_l(monkeypatch)
+    rep = json.loads((ROOT / "results/n51-report/report.json").read_text())
+    assert [(n["config"], n["label"], n["count"], n["of"]) for n in rep["notes"]] == [("small-fp16-tp1", "maybe", 990,
+                                                                                       1000)]
+    recs = [json.loads(x) for x in (ROOT / "results/n51-s1/small-fp16-tp1/records-p0.jsonl").read_text().splitlines()]
+    assert sum(r["label"] == "maybe" for r in recs) == 990                # from the landed records, not hard-coded
+    verdicts = {r["config"]: r["verdict"] for r in rep["configs"]}
+    assert verdicts == {"small-fp16-tp1": "reference", "small-awq-int4-tp1": "acceptable",
+                        "small-gptq-int4-tp1": "acceptable", "small-gptq-int8-tp1": "acceptable",
+                        "mid-fp16-tp1": "reference", "mid-awq-int4-tp1": "not acceptable",
+                        "mid-gptq-int4-tp1": "not acceptable", "mid-gptq-int8-tp1": "acceptable",
+                        "large-fp16-tp2": "not landed", "large-awq-int4-tp1": "not landed",
+                        "large-gptq-int4-tp1": "not landed", "large-gptq-int8-tp1": "not landed"}
+    md = (ROOT / "results/n51-report/report.md").read_text()
+    assert md.count("answers \"maybe\" to 990 of 1000 questions") == 1
+
+
+def test_pqa_l_stays_out_of_the_repo_and_ci_stays_w01s_step_list():
+    """The data is never committed (criteria.md, spec.md, DATA_CARD.md): the contract test reads it through EvalKit's
+    cache. The CI download risk that leaves is a known open item in the N5.1 RUN-STATE, for the owner."""
+    assert not (ROOT / "tests" / "fixtures" / "pqa_l").exists()
+    assert "never committed" in (ROOT / "DATA_CARD.md").read_text()
+    assert "actions/cache" not in (ROOT / ".github/workflows/ci.yml").read_text()
+    state = (ROOT / "specs/N5.1-quality-next-to-speed/RUN-STATE.md").read_text()
+    assert "Known open item" in state and "CI downloads PQA-L" in state

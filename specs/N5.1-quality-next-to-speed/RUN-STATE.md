@@ -14,8 +14,9 @@ skips until sessions land.
 
 ## Results so far (published as preregistered; s2 not yet run)
 Source: results/n51-report/report.md and report.json (`uv run ibench quality report`), and the records in
-results/n51-s1/. Rule (the base prereg, amendment 4): a quantised precision is acceptable when its label accuracy is
-within 2 points of its model's fp16; the report reads it one-sided (no more than 2 points below fp16).
+results/n51-s1/. Rule (amendment 4, docs/prereg.md, "Two-point rule"): on the point estimate, a quantised precision
+is acceptable when its score is at least its model's fp16 score minus 2.0, the paired 95% interval published beside it.
+The rule is one-sided as amendment 4 writes it: a score above fp16 is acceptable.
 - **Session s1** (kernel biplob819/inference-bench-n51-s1, tag v0.6.0 at a2f8104, 01:16:00Z to 01:59:46Z on
   2026-12-12, session_hours **0.729**, $0, against 1.31 h expected and 6.40 h worst case). `kaggle kernels files`
   listed only n51_s1_results.zip (orchestrator, L-16). `ibench quality land --session s1`: PASS, all 8 configurations
@@ -31,11 +32,27 @@ within 2 points of its model's fp16; the report reads it one-sided (no more than
     acceptable**; gptq-int8 68.3, -0.1, acceptable.
   - Noise floor (two greedy passes of each fp16): 0.5B 0.0 (0 changed answers), 1.5B -0.1 (1 changed).
 - The 0.5B fp16 answers almost every question "maybe", so the 0.5B differences say more about which label a
-  checkpoint defaults to than about quantisation. Its AWQ is "acceptable" at +43.0 points because the rule is read
-  one-sided; whether that reading is the prereg's is a question for the verifier, flagged, not changed here.
+  checkpoint defaults to than about quantisation. The report says so next to the table, derived from the records (an
+  fp16 reference that gives one label to 90% or more of the questions). Its AWQ is "acceptable" at +43.0 points under
+  amendment 4's one-sided rule; the report's header now quotes that rule.
 - s2 (the 7B configurations) has not run. `ibench quality budget --session s2`: landed 0.73 h + running worst 0.00 h
   + s2 worst 7.11 h against 13.51 h (OD-11); check `kaggle quota` covers 7.61 h. That run named no running sessions;
   N4.1's s5 and voice-rag's N3.1 are running on Kaggle, so `--running` must name them before s2 starts.
+
+**Known open item (low; for the owner): CI downloads PQA-L.** IB-05's contract test scores the landed records against
+the real 1,000 questions, which it loads through EvalKit's loader and cache (~/.cache/evalkit, or EVALKIT_CACHE). On
+CI the cache is empty after each fresh `uv sync`, so every run downloads PQA-L from Hugging Face; an outage or a rate
+limit there turns CI red with no code change. The test never passes without the data (it fails loudly and never
+skips), and the data is never committed (criteria.md, spec.md, DATA_CARD.md). Two ways to close it, both the owner's
+call:
+- (a) A CI cache step for ~/.cache/evalkit keyed on EvalKit's pinned sha256: a hit never downloads, a miss (first run,
+  or after GitHub evicts a cache unused for 7 days) downloads once. It loosens W0.1's CI guard
+  (tests/test_w01_harness.py: an exact step list, no `with:` inputs) to allow that one step.
+- (b) A committed, byte-identical copy as a test fixture, verified against the same sha256: CI never downloads. It
+  amends criteria.md line 7, spec.md line 68 and DATA_CARD.md ("never committed"), and needs PQA-L's MIT notice
+  committed beside the copy.
+A first draft of the review fixes took (b) without the owner; its review found it NOT READY for those reasons, and the
+draft was replaced before any push, so the copy never entered the repo's history.
 
 ## The sessions (the owner's answers, D-21: OD-2 a, OD-4 a, OD-5 a, OD-9 a, OD-11 a)
 `uv run ibench quality budget` (estimates from N3.1's measured minutes and tokens/s on the same T4s;
@@ -119,3 +136,19 @@ budget and the report.
   once IB-05 is green), and it rebuilt the report while the module's `landed` fixture still had the 12-question
   stand-in in place of PQA-L (it now pins the real loader). N4.1's s5 and voice-rag's N3.1 were running and are not
   counted as landed.
+- 2026-12-12: three findings of an independent review of 10c7e60, 6bded92 and 33b271c, fixed tests first (4 new
+  tests failed before the code; log: the builder's scratch folder, n51review-red.txt). (1) The report's header said
+  "within 2 points of its model's fp16 (the base prereg)"; it now quotes amendment 4's one-sided rule ("at least its
+  model's fp16 score minus 2 points ... on the point estimate"), so the +43.0 "acceptable" row agrees with it. (2) The
+  report builder notes, once and next to the table, any fp16 reference whose first pass gives one label to 90% or more
+  of the questions (small-fp16-tp1: "maybe" to 990 of 1000), from the records; no verdict changes (a test pins all
+  twelve). (3) The CI download risk: see "Known open item" below (a committed copy was drafted and dropped before
+  any push). Also: the contract test now compares each session's logged hours with its session.json. The report rebuilt
+  with `ibench quality report`.
+- 2026-12-12: the review of that first draft was NOT READY on its committed PQA-L copy (no MIT notice beside it; it broke
+  criteria.md line 7 and spec.md line 68, "never committed", which needs the owner). Fixed before any push, tests first
+  (1 new test failed before the change): the copy is removed and DATA_CARD.md is as at 33b271c; the contract test loads
+  PQA-L through EvalKit's cache and fails, never skips, without the 1,000 questions; the CI download risk is the known
+  open item above, with both options. The header fix, the one-label note and the hours check stay. The hours check
+  compares numbers (n51_land writes str(float), so "2.0" against 2 no longer fails a correct log); the note test now
+  proves the note changes no verdict (the same records with the note switched off give the same verdicts and reasons).

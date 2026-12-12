@@ -9,6 +9,7 @@ quality.parquet (the shared QUALITY schema), report.json and report.md.
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 from pathlib import Path
 
@@ -18,6 +19,10 @@ from . import n51, quality, quality_cli
 from .schema import validate
 
 OUT = Path("results") / "n51-report"
+# A disclosure, not a verdict: an fp16 reference whose first pass gives one label to at least this share of the
+# questions is noted in the report, since its model's differences then mostly reflect which label each checkpoint
+# answers by default.
+ONE_LABEL_SHARE = 0.9
 SPEED_LEVELS = (1, 64)
 
 
@@ -123,12 +128,26 @@ def build(repo: Path, plan: n51.Plan) -> dict:
             lv: (round(row["speed"][lv]["tokens_per_s"] / fp16_speed[lv]["tokens_per_s"], 4)
                  if row["speed"].get(lv) and fp16_speed and fp16_speed.get(lv) else None)
             for lv in row["speed"]}
+    notes = []
+    case_ids = {c.id for c in cases}
+    for c in cfgs:
+        row = rows[c.id]
+        row["top_label"] = None
+        if c.precision != "fp16" or c.id not in records or not records[c.id][0]:
+            continue
+        labels = collections.Counter(r.get("label") for r in records[c.id][0]
+                                     if r.get("case_id") in case_ids and r.get("label") is not None)
+        if labels:
+            label, count = labels.most_common(1)[0]
+            row["top_label"] = {"label": label, "count": count, "of": len(cases)}
+            if count >= ONE_LABEL_SHARE * len(cases):
+                notes.append({"config": c.id, "model": c.model, "label": label, "count": count, "of": len(cases)})
     counts = {k: sum(r["verdict"] == k for r in rows.values())
               for k in ("reference", "acceptable", "not acceptable", "not labelled", "unjudged", "not landed")}
     return {"eval_id": plan.eval_id, "rule": d["rule"], "threshold_points": plan.raw["prereg_threshold_points"],
             "label_int8": d["int8"] == "labelled", "questions": len(cases), "eval_set": quality.EVAL_SET,
             "evalkit_version": quality.EVALKIT_VERSION, "metric": quality.METRIC, "counts": counts,
-            "configs": list(rows.values())}
+            "configs": list(rows.values()), "notes": notes}
 
 
 def quality_table(rep: dict) -> pd.DataFrame:
@@ -155,11 +174,20 @@ def _f(x, nd=1):
     return "" if x is None else f"{x:.{nd}f}"
 
 
+def _rule_text(rep: dict) -> str:
+    """Amendment 4's two-point rule, as the verdicts apply it (one-sided: a gain over fp16 is acceptable)."""
+    t = f"{rep['threshold_points']:g}"
+    if rep["rule"] == "interval":
+        return (f"acceptable when the lower end of the paired 95% interval of its difference to fp16 is at least "
+                f"minus {t} points (amendment 4)")
+    return (f"acceptable when its score is at least its model's fp16 score minus {t} points (amendment 4, on the point "
+            "estimate; the paired 95% interval is published beside it)")
+
+
 def markdown(rep: dict) -> str:
     lines = [f"# N5.1 quality next to speed ({rep['eval_set']}, EvalKit {rep['evalkit_version']})", "",
-             f"Score: label accuracy x 100 on {rep['questions']} questions, EvalKit's bootstrap 95% interval. Rule "
-             f"({rep['rule']}): a quantised precision is acceptable when it is within {rep['threshold_points']:g} points "
-             "of its model's fp16 (the base prereg)" + ("; int8 labelled the same way" if rep["label_int8"] else
+             f"Score: label accuracy x 100 on {rep['questions']} questions, EvalKit's bootstrap 95% interval. Rule: "
+             f"a quantised precision is {_rule_text(rep)}" + ("; int8 labelled the same way" if rep["label_int8"] else
                                                        "; int8 not labelled") + ". Speed: N3.1, vLLM 0.34.0 on a T4, "
              "short cell, median tokens/s of 3 repeats (results/n31-report/report.json). A configuration with any "
              "failed request, in any pass (the second fp16 pass included), or that stopped early in any pass, is "
@@ -181,6 +209,10 @@ def markdown(rep: dict) -> str:
             r["verdict"] + (f" ({r['verdict_reason']})" if r.get("verdict_reason") and r["verdict"] == "unjudged" else ""),
             _f(sp1.get("tokens_per_s")), _f(sp64.get("tokens_per_s")), _f((r["speed_ratio_to_fp16"] or {}).get("c64"), 3),
             _f(sp1.get("ttft_ms_p50"))]) + " |")
+    for n in rep.get("notes") or []:
+        lines += ["", (f"Note: {n['config']}, the fp16 reference for {n['model']}, answers \"{n['label']}\" to "
+                       f"{n['count']} of {n['of']} questions. The differences of that model's quantised rows mostly show "
+                       "which label each checkpoint answers by default, so they say little about quantisation itself.")]
     floors = [r for r in rep["configs"] if r.get("noise_floor")]
     if floors:
         lines += ["", "## Noise floor (two greedy passes of each fp16)", "",
