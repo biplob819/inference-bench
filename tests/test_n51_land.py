@@ -95,6 +95,7 @@ def test_a_good_session_lands_every_configuration_and_drafts_the_row(ctx):
     landing = json.loads((dest / "landing.json").read_text())
     assert set(landing["configs"]) == {c.id for c in n51.session_configs(ctx[1], n51.decisions(ctx[1]), SESSION)}
     assert res.row.startswith("| ") and "N5.1 quality session s1" in res.row and "| 0 |" in res.row
+    assert res.row.split(" | ")[2] == "Tesla T4 x2 on the host, TP=1 configurations"     # s1 runs only TP 1
     again = _land(ctx, apply=True)
     assert any("never landed over" in p for p in again.problems)
 

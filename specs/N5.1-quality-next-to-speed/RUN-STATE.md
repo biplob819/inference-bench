@@ -1,20 +1,17 @@
 # N5.1 run state
 
-**Now:** ready for the pre-run review (2026-12-11). The owner answered OD-1 to OD-11 "Accept all (Recommended)"
-(D-21). The plan's owner slots hold those answers; amendment 4 is in docs/prereg.md (sha256 through it
-541a6a31a4bf852debb63839cb54f77844731549e09a995b04c599dffbdf76e3, pinned in the plan; N3.1's and N4.1's pins through
-their own amendments unchanged); the draft is removed; ibench is 0.6.0 and the two session notebooks
-(notebooks/kaggle/n51/n51_s1, n51_s2) are rendered from the owner's answers and pinned to tag **v0.6.0** (not created
-here). Every committed configuration passes `ibench quality run`'s guard under the committed prereg. Before the bump,
-N4.1's finished start check was pinned to v0.4.1 (6753c78) and N4.1's plan tests were made to hash the prereg
-through amendment 3 (261ed93, with s7/s8 pinned to v0.5.1 and D-19.9's post-s3 hours), both on the orchestrator's
-call, so every notebook `--check` and the suite stay green; the N2.1 fixture zips are regenerated for 0.6.0. Next: the pre-run
-review (L-9), the tag, then the sessions as the quota allows (after N4.1's). IB-05 is building; its contract proof
-skips until sessions land.
+**Now:** IB-05 is green (2026-12-12). Both sessions ran from tag v0.6.0 and are landed (results/n51-s1, n51-s2; 1.897
+Kaggle GPU hours, free), all 12 configurations scored and published in results/n51-report/, pass or fail. A fresh
+verifier passed N5.1 at 0ed7ff6: it recomputed every number in report.md independently, and the proof mutations failed
+as they should. Its minors are closed (history, 2026-12-12, last entry). The one item still open is the low CI
+download risk below, for the owner. Setup, for the record: the owner answered OD-1 to OD-11 "Accept all
+(Recommended)" (D-21); amendment 4 is in docs/prereg.md (sha256 through it
+541a6a31a4bf852debb63839cb54f77844731549e09a995b04c599dffbdf76e3, pinned in the plan); ibench 0.6.0; notebooks
+notebooks/kaggle/n51/n51_s1 and n51_s2.
 
 ## Results (published as preregistered; both sessions landed)
 Source: results/n51-report/report.md and report.json (`uv run ibench quality report`), and the records in
-results/n51-s1/. Rule (amendment 4, docs/prereg.md, "Two-point rule"): on the point estimate, a quantised precision
+results/n51-s1/ and results/n51-s2/. Rule (amendment 4, docs/prereg.md, "Two-point rule"): on the point estimate, a quantised precision
 is acceptable when its score is at least its model's fp16 score minus 2.0, the paired 95% interval published beside it.
 The rule is one-sided as amendment 4 writes it: a score above fp16 is acceptable.
 - **Session s1** (kernel biplob819/inference-bench-n51-s1, tag v0.6.0 at a2f8104, 01:16:00Z to 01:59:46Z on
@@ -168,3 +165,14 @@ budget and the report.
   quality land --session s2` (PASS; landed by the N4.1 builder on the orchestrator's request); compute-log row pasted
   from the tool; `ibench quality report` rebuilt (all 12 configurations landed). N4.1's s6 and s7 were running on
   Kaggle and are not counted.
+- 2026-12-12: a fresh verifier PASSED N5.1 / IB-05 at 0ed7ff6 (every report.md number recomputed independently; the
+  proof mutations failed as they should). Its minors, closed tests first (4 new tests failed before the code; log: the
+  builder's scratch folder, n51close-red.txt): (F1) report.md's speed columns now mark with a * each number whose
+  N3.1 cell did not pass N3.1's spread rule (small-gptq-int8-tp1 c1, large-fp16-tp2 c1 and c64, and the x fp16
+  ratios that use large-fp16-tp2 c64), with one line saying what it means and that the quality verdicts do not depend
+  on speed; a test checks report.md is exactly what the report builds from the landed records now (the verifier's
+  I2). (F2) this header brought up to date. (F3) docs/compute-log.md's s1 row said "TP=1 and TP=2 configurations";
+  s1 ran only TP 1. Corrected, and `ibench quality land` now derives the TP sizes from the session's configurations
+  (it had the text fixed); a test checks each row against its session. (I1) the logical proof also builds records
+  where fp16's two passes differ and a quantised row sits 8.3 points below fp16, so a score from the wrong pass or a
+  shifted threshold fails it. IB-05 flipped to green; converge below.

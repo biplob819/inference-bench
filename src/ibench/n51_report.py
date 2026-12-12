@@ -198,17 +198,35 @@ def markdown(rep: dict) -> str:
              ("| Configuration | Precision | TP | State | Score | 95% CI | Diff to fp16 | Diff CI | Changed answers | "
              "Schema errors | Failed requests | Verdict | Tokens/s c1 | Tokens/s c64 | x fp16 c64 | TTFT p50 c1 ms |"),
              "| " + " | ".join(["---"] * 16) + " |"]
+    by_id = {r["config"]: r for r in rep["configs"]}
+    marked = False
+
+    def mark(text: str, *cells: dict) -> str:
+        """A speed number whose N3.1 cell (or either cell of a ratio) is not a PASS gets a *; pass or fail stays
+        visible, and the line under the table says what it means."""
+        nonlocal marked
+        if text and any(c and c.get("status") != "PASS" for c in cells):
+            marked = True
+            return text + " *"
+        return text
+
     for r in rep["configs"]:
         s, dif = r["score"] or {}, r["difference"] or {}
         sp1, sp64 = r["speed"].get("c1") or {}, r["speed"].get("c64") or {}
+        ref64 = (by_id.get(r.get("reference")) or {}).get("speed", {}).get("c64") or {}
         lines.append(" | ".join([
             f"| {r['config']}", r["precision"], str(r["tp"]), r["state"], _f(s.get("score")),
             f"{_f(s.get('ci_low'))} to {_f(s.get('ci_high'))}" if s else "", _f(dif.get("delta")),
             f"{_f(dif.get('ci_low'))} to {_f(dif.get('ci_high'))}" if dif else "",
             str(dif.get("disagree", "")), str(s.get("schema_errors", "")), str(r.get("failed_requests", "")),
             r["verdict"] + (f" ({r['verdict_reason']})" if r.get("verdict_reason") and r["verdict"] == "unjudged" else ""),
-            _f(sp1.get("tokens_per_s")), _f(sp64.get("tokens_per_s")), _f((r["speed_ratio_to_fp16"] or {}).get("c64"), 3),
-            _f(sp1.get("ttft_ms_p50"))]) + " |")
+            mark(_f(sp1.get("tokens_per_s")), sp1), mark(_f(sp64.get("tokens_per_s")), sp64),
+            mark(_f((r["speed_ratio_to_fp16"] or {}).get("c64"), 3), sp64, ref64),
+            mark(_f(sp1.get("ttft_ms_p50")), sp1)]) + " |")
+    if marked:
+        lines += ["", ("A * marks a speed number whose N3.1 cell (for x fp16, either of its two cells) did not pass "
+                       "N3.1's spread rule (its repeats spread more than 5%); the median is shown as measured, and the "
+                       "quality verdicts above do not depend on speed.")]
     for n in rep.get("notes") or []:
         lines += ["", (f"Note: {n['config']}, the fp16 reference for {n['model']}, answers \"{n['label']}\" to "
                        f"{n['count']} of {n['of']} questions. The differences of that model's quantised rows mostly show "

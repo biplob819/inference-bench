@@ -103,6 +103,39 @@ def test_every_report_number_recomputes_from_the_records(landed):
         assert r["speed_ratio_to_fp16"]["c64"] == pytest.approx(
             speed[(f"{r['config']}-short", 64)]["tokens_per_s_median"] / fp16_c64, abs=1e-4)
     assert sum(rep["counts"].values()) == 12 and rep["counts"]["not landed"] == 4
+    _wrong_pass_and_threshold(repo, plan)
+
+
+def _flip(rec: dict, truth: dict) -> dict:
+    """The record with a wrong label in place of a right one (reply and label both)."""
+    wrong = next(x for x in ("yes", "no", "maybe") if x != truth[rec["case_id"]])
+    reply = json.loads(rec["raw_text"])
+    return {**rec, "label": wrong, "raw_text": json.dumps({**reply, "label": wrong})}
+
+
+def _wrong_pass_and_threshold(repo, plan):
+    """Records made to catch two mistakes the plain stand-in cannot: fp16's two passes differ (so a score taken from
+    the second pass is wrong), and a quantised row sits one question (8.3 points) below fp16, between the 2-point limit
+    and a looser one (so a shifted threshold flips its verdict)."""
+    import tempfile
+
+    truth = _truth()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "repo"
+        shutil.copytree(repo, work)
+        base = work / "results/n51-s1"
+        p0 = [json.loads(x) for x in (base / "small-fp16-tp1/records-p0.jsonl").read_text().splitlines()]
+        i = next(k for k, r in enumerate(p0) if r["error"] is None and r["label"] == truth[r["case_id"]])
+        p1 = [_flip(r, truth) if k == i else r for k, r in enumerate(p0)]
+        (base / "small-fp16-tp1/records-p1.jsonl").write_text("\n".join(json.dumps(r) for r in p1) + "\n")
+        awq = [_flip(r, truth) if k == i else r for k, r in enumerate(p0)]
+        (base / "small-awq-int4-tp1/records-p0.jsonl").write_text("\n".join(json.dumps(r) for r in awq) + "\n")
+        rep = {r["config"]: r for r in n51_report.build(work, plan)["configs"]}
+    right0 = sum(r["error"] is None and r["label"] == truth[r["case_id"]] for r in p0)
+    assert rep["small-fp16-tp1"]["score"]["score"] == pytest.approx(100 * right0 / Q)        # the first pass's
+    assert rep["small-fp16-tp1"]["noise_floor"]["delta"] == pytest.approx(-100 / Q)
+    assert rep["small-awq-int4-tp1"]["difference"]["delta"] == pytest.approx(-100 / Q)      # -8.3: past -2, not -12
+    assert rep["small-awq-int4-tp1"]["verdict"] == "not acceptable"
 
 
 def test_the_quality_table_is_the_shared_schema_and_the_files_are_written(landed):
@@ -352,3 +385,65 @@ def test_pqa_l_stays_out_of_the_repo_and_ci_stays_w01s_step_list():
     assert "actions/cache" not in (ROOT / ".github/workflows/ci.yml").read_text()
     state = (ROOT / "specs/N5.1-quality-next-to-speed/RUN-STATE.md").read_text()
     assert "Known open item" in state and "CI downloads PQA-L" in state
+
+
+
+# ---------------------------------------------------------------- the verifier's minors (N5.1 close)
+
+def _row(config, c1="PASS", c64="PASS", **kw):
+    sp = {"c1": {"tokens_per_s": 10.0, "ttft_ms_p50": 50.0, "status": c1, "landed_in": "n31-s1"},
+          "c64": {"tokens_per_s": 100.0, "ttft_ms_p50": 500.0, "status": c64, "landed_in": "n31-s1"}}
+    base = {"config": config, "role": "small", "model": "m", "precision": "fp16", "tp": 1, "state": "landed",
+            "score": None, "difference": None, "verdict": "reference", "verdict_reason": None, "speed": sp,
+            "speed_ratio_to_fp16": {"c1": 1.0, "c64": 1.0}, "reference": config, "failed_requests": 0}
+    return {**base, **kw}
+
+
+def test_a_speed_number_from_an_n31_cell_that_did_not_pass_is_marked_and_explained_once():
+    rep = _rep(configs=[_row("a-fp16-tp1"), _row("b-fp16-tp1", c1="FAIL"), _row("c-fp16-tp1", c64="FAIL")])
+    md = n51_report.markdown(rep)
+    rows = {ln.split(" | ")[0][2:]: ln.split(" | ") for ln in md.splitlines() if ln.startswith("| ") and "-tp1" in ln}
+    assert rows["a-fp16-tp1"][12:16] == ["10.0", "100.0", "1.000", "50.0 |"]
+    assert rows["b-fp16-tp1"][12:16] == ["10.0 *", "100.0", "1.000", "50.0 * |"]
+    assert rows["c-fp16-tp1"][12:16] == ["10.0", "100.0 *", "1.000 *", "50.0 |"]
+    line = ("A * marks a speed number whose N3.1 cell (for x fp16, either of its two cells) did not pass N3.1's "
+            "spread rule (its repeats spread more than 5%); the median is shown as measured, and the quality verdicts "
+            "above do not depend on speed.")
+    assert md.count(line) == 1
+    assert line not in n51_report.markdown(_rep(configs=[_row("a-fp16-tp1")]))   # said only when a cell is marked
+
+
+def test_the_published_report_marks_the_three_n31_cells_that_failed_their_spread():
+    md = (ROOT / "results/n51-report/report.md").read_text()
+    rows = {ln.split(" | ")[0][2:]: ln.split(" | ") for ln in md.splitlines()
+            if ln.startswith("| ") and "-tp" in ln and len(ln.split(" | ")) == 16}       # the main table only
+    assert len(rows) == 12
+    speed = {(c["block"], c["concurrency"]): c["status"]
+             for c in json.loads((ROOT / "results/n31-report/report.json").read_text())["cells"]}
+    marked = []
+    for cid, cols in rows.items():
+        for col, lv in ((12, 1), (13, 64), (15, 1)):
+            if cols[col].rstrip(" |").endswith("*"):
+                marked.append((cid, lv))
+            assert cols[col].rstrip(" |").endswith("*") == (speed[(f"{cid}-short", lv)] != "PASS"), (cid, lv)
+    assert sorted(set(marked)) == [("large-fp16-tp2", 1), ("large-fp16-tp2", 64), ("small-gptq-int8-tp1", 1)]
+
+
+def test_report_md_is_the_rendering_of_the_landed_records(monkeypatch):
+    """A stale report.md fails: it must be exactly what the report builds from the landed records now."""
+    _real_pqa_l(monkeypatch)
+    plan = n51.load_plan()
+    assert (ROOT / "results/n51-report/report.md").read_text() == n51_report.markdown(n51_report.build(ROOT, plan))
+
+
+def test_each_compute_log_row_names_the_tensor_parallel_sizes_its_session_ran():
+    log = (ROOT / "docs/compute-log.md").read_text().splitlines()
+    plan = n51.load_plan()
+    d = n51.decisions(plan, "owner")
+    configs = n51.configs(plan, d)
+    for s in d["kaggle"]["order"]:
+        row = next(ln for ln in log if f"N5.1 quality session {s}:" in ln)
+        roles = set(d["kaggle"]["sessions"][s])
+        sizes = sorted({c.tp for c in configs if c.role in roles})
+        want = " and ".join(f"TP={t}" for t in sizes)
+        assert row.split(" | ")[2] == f"Tesla T4 x2 on the host, {want} configurations", s

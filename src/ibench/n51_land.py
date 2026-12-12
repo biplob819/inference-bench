@@ -272,8 +272,9 @@ def _row(session: dict, plan: n51.Plan, sid: str, sha: str, tag: str, res: LandR
             s = st["scores"][0]
             first.append(f"{cid} {s['score']:.1f} [{s['ci_low']:.1f}, {s['ci_high']:.1f}]")
     driver = next(iter(session.get("gpus") or []), "").split(",")
-    return (f"| {str(session.get('started_at', ''))[:10]} | Kaggle (free tier) | Tesla T4 x2 on the host, TP=1 and "
-            f"TP=2 configurations | {session.get('session_hours')} | 0 | N5.1 quality session {sid}: vllm "
+    tps = sorted({c.tp for c in n51.configs(plan, n51.decisions(plan, "owner")) if c.id in res.states})
+    gpu = "Tesla T4 x2 on the host, " + " and ".join(f"TP={t}" for t in tps) + " configurations"
+    return (f"| {str(session.get('started_at', ''))[:10]} | Kaggle (free tier) | {gpu} | {session.get('session_hours')} | 0 | N5.1 quality session {sid}: vllm "
             f"{session.get('vllm')}, EvalKit {session.get('evalkit')}, PubMedQA PQA-L, {len(res.states)} "
             f"configurations ({states}); git {sha[:7]} (tag {tag}); prereg sha256 "
             f"{str(plan.raw['prereg_sha256'])[:12]}; driver {driver[1].strip() if len(driver) > 1 else '?'}; label "
